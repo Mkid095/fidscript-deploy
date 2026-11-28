@@ -203,9 +203,11 @@ export type EventType =
   | 'email.domain_deleted'
   | 'email.domain_verified'
   | 'email.domain_setup'
+  | 'email.domain_auto_repaired'
   | 'email.domain_recovery_started'
   | 'email.alias_created'
   | 'email.alias_deleted'
+  | 'email.alias_forwarded'
   | 'email.identity_created'
   | 'email.identity_deleted'
   | 'email.api_key_created'
@@ -297,7 +299,23 @@ export type EventType =
   | 'installation.step.health.started'
   | 'installation.step.health.validation.completed'
   | 'installation.step.health.completed'
-  | 'installation.step.health.failed';
+  | 'installation.step.health.failed'
+  // Registry events — the package-registry account, assignment and sync
+  // lifecycle. Naming: <domain>.<entity>.<verb>.
+  | 'registry.account.created'
+  | 'registry.account.connected'
+  | 'registry.account.verified'
+  | 'registry.account.verification_failed'
+  | 'registry.account.disconnected'
+  | 'registry.connection.updated'
+  | 'registry.package.assigned'
+  | 'registry.package.unassigned'
+  | 'registry.package.new'
+  | 'registry.package.version_published'
+  | 'registry.notice.dismissed'
+  | 'registry.notice.ignored'
+  | 'registry.sync.completed'
+  | 'registry.sync.failed';
 
 export interface PlatformEvent<T = unknown> {
   id: string;
