@@ -402,6 +402,21 @@ export class DeploymentCrudService {
         ...(dto.requiredEnvVars !== undefined && {
           requiredEnvVars: dto.requiredEnvVars,
         }),
+        // The gate: what a missing required variable may do. 'fail' stops
+        // the build naming it, 'warn' proceeds and says so, 'off' turns off
+        // the auto-discovered enforcement only — the manifest still binds.
+        ...(dto.envGate !== undefined && { envGate: dto.envGate }),
+        // The operator's own manifest. Names and metadata only; an empty
+        // array clears it, an absent field leaves it standing.
+        ...(dto.envRequirements !== undefined && {
+          envRequirements: dto.envRequirements.map((req) => ({
+            key: req.key,
+            ...(req.required !== undefined && { required: req.required }),
+            ...(req.stage !== undefined && { stage: req.stage }),
+            ...(req.visibility !== undefined && { visibility: req.visibility }),
+            ...(req.note !== undefined && { note: req.note }),
+          })),
+        }),
         // The commands and the port are overrides: null means "what the
         // repository says". An empty string clears an override.
         ...(dto.installCommand !== undefined && {
@@ -617,6 +632,11 @@ export class DeploymentCrudService {
           ? 'git'
           : null,
       version: release?.version || null,
+      // The environment gate's report, when the gate ran: the requirements,
+      // the misses, and the commit + config it checked — already redacted,
+      // so a panel built on it can never show a value it was not meant to.
+      // Null on deployments from before the gate existed.
+      envValidation: release?.envValidation ?? null,
     };
   }
 
@@ -669,6 +689,11 @@ export class DeploymentCrudService {
       buildTarget: c.buildTarget || null,
       startupTimeoutSeconds: c.startupTimeoutSeconds ?? 120,
       requiredEnvVars: c.requiredEnvVars ?? [],
+      // The gate and the operator's own manifest, as they stand: a null
+      // gate is the runner's 'fail' default; a null manifest means the
+      // repository's own declarations stand on their own.
+      envGate: c.envGate ?? null,
+      envRequirements: c.envRequirements ?? [],
       // The overrides, as they stand: null means "what the repository says".
       installCommand: c.installCommand || null,
       buildCommand: c.buildCommand || null,

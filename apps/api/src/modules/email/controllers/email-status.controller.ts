@@ -47,7 +47,15 @@ export class EmailStatusController {
 
     const liveChecks = email
       ? await this.mailDns.verifyEmailDns(projectId, email.domain)
-      : { dkim: false, spf: false, dmarc: false, mx: false };
+      : {
+          dkim: false,
+          spf: false,
+          dmarc: false,
+          mx: false,
+          mxActualHost: null,
+          dkimNames: [] as string[],
+          unverifiable: true,
+        };
 
     return {
       projectId,
@@ -55,11 +63,23 @@ export class EmailStatusController {
       dkim: {
         selector: email?.dkimSelector ?? null,
         publicKey: email?.dkimPublicKey ?? null,
+        // The live Stalwart record names this domain should carry — the UI
+        // can say which key is expected, not just that DKIM failed.
+        selectors: liveChecks.dkimNames ?? [],
         verified: liveChecks.dkim,
       },
       spf: { verified: liveChecks.spf },
       dmarc: { verified: liveChecks.dmarc },
-      mx: { verified: liveChecks.mx, host: email ? `mail.${email.domain}` : null },
+      mx: {
+        verified: liveChecks.mx,
+        host: email ? `mail.${email.domain}` : null,
+        // The apex MX target that is actually in the zone — a third-party
+        // host here is the "pending but wrong" state the screen must show.
+        actualHost: liveChecks.mxActualHost ?? null,
+      },
+      // True when a check could not be performed (no zone / Stalwart down)
+      // rather than when a record was actually found wrong.
+      checksUnverifiable: liveChecks.unverifiable ?? false,
       cloudflare: {
         connected: infra.cloudflare.connected,
         zoneId: infra.cloudflare.zoneId,

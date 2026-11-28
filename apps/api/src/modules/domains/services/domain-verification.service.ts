@@ -181,6 +181,10 @@ export class DomainVerificationService {
       sslEnabled: domain.sslEnabled,
       sslStatus: domain.sslStatus?.toLowerCase() ?? 'pending',
       dnsStatus: domain.dnsStatus?.toLowerCase() ?? 'pending',
+      // The reconciliation worker's own verdict — what "Check the records"
+      // actually saw, so the screen can say the truth instead of "checked".
+      healthStatus: domain.healthStatus?.toLowerCase() ?? 'pending',
+      lastVerifiedAt: domain.lastVerifiedAt,
       dnsVerifiedAt: domain.dnsVerifiedAt,
       routingVerifiedAt: domain.routingVerifiedAt,
       sslExpiresAt: domain.sslExpiresAt,

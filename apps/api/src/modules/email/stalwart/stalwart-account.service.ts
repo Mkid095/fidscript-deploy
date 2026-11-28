@@ -80,6 +80,18 @@ export class StalwartAccountService {
   }
 
   /**
+   * Does the mailbox actually sign in with this password? A JMAP session
+   * opened as the mailbox, with the password — the provider's check, not
+   * the platform's opinion.
+   */
+  async verifyMailboxAuth(
+    email: string,
+    password: string,
+  ): Promise<{ verified: boolean; detail?: string }> {
+    return this.email.verifyMailboxAuth(email, password);
+  }
+
+  /**
    * List all mailboxes in Stalwart. The provider filters by domain id
    * server-side when given; this convenience wrapper does not.
    */

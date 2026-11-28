@@ -52,6 +52,7 @@ export interface ReclaimResult {
 @Injectable()
 export class DockerSpaceService {
   private readonly logger = new Logger(DockerSpaceService.name);
+  private cached: { report: SpaceReport; at: number } | null = null;
 
   /**
    * The machine's disk, plus what the Docker daemon reports per category.
@@ -59,18 +60,34 @@ export class DockerSpaceService {
    * The daemon is the source of truth for its own space — `docker system
    * df` is the same number the operator sees, including its honest
    * "reclaimable" column.
+   *
+   * `docker system df` walks the daemon's storage on every call, so the
+   * answer is held for a few seconds — a live panel that asks every 5 s
+   * must not make the machine be asked every 5 s.
    */
   report(): SpaceReport {
+    if (this.cached && Date.now() - this.cached.at < 5_000) {
+      return this.cached.report;
+    }
     const disk = this.readDisk();
     const docker = this.readDockerSpace();
-    return { disk, docker, at: new Date().toISOString() };
+    const report: SpaceReport = { disk, docker, at: new Date().toISOString() };
+    this.cached = { report, at: Date.now() };
+    return report;
   }
 
   /**
    * Reclaim what is actually reclaimable, and measure it against the
    * machine's own disk — the only number the operator cares about.
+   *
+   * `deep` goes further than the safe sweep: the whole build cache,
+   * unused images of any age, stopped containers, unused networks. It
+   * still never touches volumes, running containers, or an image a live
+   * container uses — so it can slow the next build, but it cannot take
+   * anything down.
    */
-  reclaim(): ReclaimResult {
+  reclaim(deep = false): ReclaimResult {
+    this.cached = null; // the sweep changes the truth underneath the cache
     const before = this.readDisk();
     const steps: string[] = [];
 
@@ -88,6 +105,12 @@ export class DockerSpaceService {
 
     run('dangling images, stopped containers, unused networks', 'docker system prune -f');
     run('the build cache nothing references', 'docker builder prune -f');
+    if (deep) {
+      run('the whole build cache, live-referenced entries included', 'docker builder prune -af');
+      run('unused images of any age (never one a running container uses)', 'docker image prune -a -f');
+      run('stopped containers', 'docker container prune -f');
+      run('unused networks', 'docker network prune -f');
+    }
 
     const after = this.readDisk();
     const result: ReclaimResult = {
@@ -96,7 +119,7 @@ export class DockerSpaceService {
       report: this.report(),
     };
     this.logger.log(
-      `[space] reclaim freed ${Math.round(result.reclaimedBytes / 1024 ** 2)}MB; disk now ${result.report.disk.usedPercent}%`,
+      `[space] ${deep ? 'deep ' : ''}reclaim freed ${Math.round(result.reclaimedBytes / 1024 ** 2)}MB; disk now ${result.report.disk.usedPercent}%`,
     );
     return result;
   }

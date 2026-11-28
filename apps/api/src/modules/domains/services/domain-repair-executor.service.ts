@@ -4,7 +4,7 @@ import { PrismaService } from '@/prisma/prisma.service';
 import { EventService } from '@/modules/events/event.service';
 import { DnsProvider } from '@/modules/domains/providers/dns-provider.interface';
 import { DomainSslService } from './domain-ssl.service';
-import { DomainEmailKeyService } from './domain-email-key.service';
+import { MailDnsService } from '@/modules/email/dns/mail-dns.service';
 import {
   DomainRepairPlannerService,
   RepairType,
@@ -48,7 +48,7 @@ export class DomainRepairExecutorService {
     private prisma: PrismaService,
     private eventService: EventService,
     private ssl: DomainSslService,
-    private emailKeyService: DomainEmailKeyService,
+    private mailDns: MailDnsService,
     private config: ConfigService,
     @Inject('DNS_PROVIDER') private dnsProvider: DnsProvider,
   ) {}
@@ -194,24 +194,15 @@ export class DomainRepairExecutorService {
         break;
 
       case 'mx_recreated':
-        await this.repairMxRecord(domain);
-        break;
-
       case 'spf_recreated':
-        await this.repairSpfRecord(domain);
-        break;
-
       case 'dmarc_recreated':
-        await this.repairDmarcRecord(domain);
-        break;
-
       case 'dkim_recreated':
-        // Recreate the DKIM DNS TXT record using the EXISTING key.
-        // NEVER regenerate the key during repair — that would break DKIM
-        // continuity for existing mail receivers (Outlook, Gmail, etc.)
-        // that cache the selector→public key mapping.
-        // Key rotation must be explicitly triggered via the DKIM rotate endpoint.
-        await this.repairDkimRecord(domain);
+        // All four email records are repaired as one pass, from the email
+        // module's source of truth (the live Stalwart DKIM set + the mail
+        // host the MX should point at). Repairing them individually with
+        // each module's own copy of the "expected" values is how the two
+        // subsystems used to disagree about what DNS should hold.
+        await this.repairEmailRecords(domain);
         break;
 
       default:
@@ -308,171 +299,30 @@ export class DomainRepairExecutorService {
     }
   }
 
-  private async repairMxRecord(domain: {
-    id: string;
-    domain: string;
-    dnsMode: string;
-    dnsConnection: { provider: string } | null;
-  }) {
-    if (domain.dnsMode !== 'cloudflare_auto' || !domain.dnsConnection) {
-      throw new Error('Auto-DNS not configured — cannot auto-repair MX');
-    }
-    const zoneId = await this.dnsProvider.getZoneId(domain.domain);
-    if (!zoneId) throw new Error(`No zone for ${domain.domain}`);
-
-    // Delete any stale MX records
-    const existing = await this.dnsProvider.listRecords({
-      zoneId,
-      name: domain.domain,
-      type: 'MX',
-    });
-    await Promise.all(
-      existing.map((r) =>
-        this.dnsProvider.deleteRecord({ zoneId, recordId: r.id }),
-      ),
-    );
-
-    // Create fresh MX records
-    await this.dnsProvider.createRecord({
-      zoneId,
-      type: 'MX',
-      name: domain.domain,
-      content: `mx1.${domain.domain}`,
-      ttl: 300,
-      priority: 10,
-    });
-    await this.dnsProvider.createRecord({
-      zoneId,
-      type: 'MX',
-      name: domain.domain,
-      content: `mx2.${domain.domain}`,
-      ttl: 300,
-      priority: 20,
-    });
-    this.logger.log(`[repair] MX records recreated for ${domain.domain}`);
-  }
-
-  private async repairSpfRecord(domain: {
-    id: string;
-    domain: string;
-    dnsMode: string;
-    dnsConnection: { provider: string } | null;
-  }) {
-    if (domain.dnsMode !== 'cloudflare_auto' || !domain.dnsConnection) {
-      throw new Error('Auto-DNS not configured — cannot auto-repair SPF');
-    }
-    const zoneId = await this.dnsProvider.getZoneId(domain.domain);
-    if (!zoneId) throw new Error(`No zone for ${domain.domain}`);
-
-    const existing = await this.dnsProvider.listRecords({
-      zoneId,
-      name: domain.domain,
-      type: 'TXT',
-    });
-    await Promise.all(
-      existing.map((r) =>
-        this.dnsProvider.deleteRecord({ zoneId, recordId: r.id }),
-      ),
-    );
-
-    await this.dnsProvider.createRecord({
-      zoneId,
-      type: 'TXT',
-      name: domain.domain,
-      content: `v=spf1 mx include:${domain.domain} ~all`,
-      ttl: 300,
-    });
-    this.logger.log(`[repair] SPF record recreated for ${domain.domain}`);
-  }
-
-  private async repairDmarcRecord(domain: {
-    id: string;
-    domain: string;
-    dnsMode: string;
-    dnsConnection: { provider: string } | null;
-  }) {
-    if (domain.dnsMode !== 'cloudflare_auto' || !domain.dnsConnection) {
-      throw new Error('Auto-DNS not configured — cannot auto-repair DMARC');
-    }
-    const zoneId = await this.dnsProvider.getZoneId(domain.domain);
-    if (!zoneId) throw new Error(`No zone for ${domain.domain}`);
-
-    const existing = await this.dnsProvider.listRecords({
-      zoneId,
-      name: `_dmarc.${domain.domain}`,
-      type: 'TXT',
-    });
-    await Promise.all(
-      existing.map((r) =>
-        this.dnsProvider.deleteRecord({ zoneId, recordId: r.id }),
-      ),
-    );
-
-    await this.dnsProvider.createRecord({
-      zoneId,
-      type: 'TXT',
-      name: `_dmarc.${domain.domain}`,
-      content: `v=DMARC1; p=quarantine; rua=mailto:dmarc@${domain.domain}`,
-      ttl: 300,
-    });
-    this.logger.log(`[repair] DMARC record recreated for ${domain.domain}`);
-  }
-
   /**
-   * Recreate the DKIM DNS TXT record using the EXISTING key.
-   * This does NOT regenerate the key — it only recreates the DNS record
-   * if it's missing or corrupted. Key regeneration requires explicit
-   * rotation via the DKIM rotate endpoint (preserves receiver continuity).
+   * The email records, repaired as one pass through the email module.
+   *
+   * That module writes the values the mail system actually runs on:
+   * the A record for the mail host, the MX set normalised to it, the
+   * matching SPF, the DMARC report address, and the DKIM TXT records
+   * Stalwart currently signs with (it auto-rotates; a repair must
+   * follow whatever it wants, never a stale or platform-invented key).
    */
-  private async repairDkimRecord(domain: {
+  private async repairEmailRecords(domain: {
     id: string;
     domain: string;
-    dnsMode: string;
-    dnsConnection: { provider: string } | null;
+    projectId: string;
   }) {
-    if (domain.dnsMode !== 'cloudflare_auto' || !domain.dnsConnection) {
-      throw new Error('Auto-DNS not configured — cannot auto-repair DKIM');
-    }
-
-    // Get the DNS record info from the existing key (NO regeneration)
-    const dkimDns = await this.emailKeyService.getDnsRecord(
-      domain.id,
-      'default',
-      domain.domain,
-    );
-    if (!dkimDns) {
+    const result = await this.mailDns.setupEmailDns(domain.projectId, domain.domain);
+    const failed = [result.dkim, result.mx, result.aRecord, result.spf, result.dmarc]
+      .filter((r) => !r.ok)
+      .map((r) => r.error ?? 'unknown');
+    if (failed.length > 0) {
       throw new Error(
-        'No DKIM key found for this domain. Use the DKIM rotate endpoint to generate a new key — ' +
-          'auto-repair cannot create keys (would break DKIM continuity for existing mail receivers).',
+        `Email records not fully written for ${domain.domain}: ${failed.join('; ')}`,
       );
     }
-
-    const zoneId = await this.dnsProvider.getZoneId(domain.domain);
-    if (!zoneId) throw new Error(`No zone for ${domain.domain}`);
-
-    // Delete any stale DKIM TXT records
-    const existing = await this.dnsProvider.listRecords({
-      zoneId,
-      name: dkimDns.name,
-      type: 'TXT',
-    });
-    await Promise.all(
-      existing.map((r) =>
-        this.dnsProvider.deleteRecord({ zoneId, recordId: r.id }),
-      ),
-    );
-
-    // Recreate using the existing public key
-    await this.dnsProvider.createRecord({
-      zoneId,
-      type: 'TXT',
-      name: dkimDns.name,
-      content: dkimDns.content,
-      ttl: 3600,
-    });
-    this.logger.log(
-      `[repair] DKIM record recreated for ${domain.domain} (using existing key)`,
-    );
+    this.logger.log(`[repair] email records repaired for ${domain.domain}`);
   }
 
   // ── Event helper ──────────────────────────────────────────────────────────

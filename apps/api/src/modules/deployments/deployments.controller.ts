@@ -21,7 +21,9 @@ import { RequireScope } from '@/modules/auth/decorators/require-scope.decorator'
 import { ProjectMemberGuard } from '@/modules/auth/guards/project-member.guard';
 import { DeploymentsService } from './deployments.service';
 import { GithubWebhookService } from './services/github-webhook.service';
+import { DeploymentEnvCheckService } from './services/deployment-env-check.service';
 import { CreateDeploymentDto, UpdateBuildConfigDto, DetectFrameworkDto } from './dto/index';
+import { CheckEnvironmentDto } from './dto/check-environment.dto';
 import { PrismaService } from '@/prisma/prisma.service';
 import { CryptoService } from '@/modules/crypto/crypto.service';
 import { AuthRateLimiter } from '@/common/auth-rate-limiter.service';
@@ -49,6 +51,7 @@ export class DeploymentsController {
     private prisma: PrismaService,
     private crypto: CryptoService,
     private rateLimiter: AuthRateLimiter,
+    private envCheck: DeploymentEnvCheckService,
   ) {}
 
   /**
@@ -150,6 +153,22 @@ export class DeploymentsController {
   ) {
     const user = req.user as { userId: string };
     return this.deploymentsService.detectFramework(user.userId, projectId, dto);
+  }
+
+  @Post('deployments/env-check')
+  @RequireScope('deployments:read')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Advisory pre-flight: what the environment gate will say if a deployment runs now, given the project variables and any draft values. Read-only — it clones the source, checks, and stops.',
+  })
+  async checkEnvironment(
+    @Req() req: Request,
+    @Param('projectId') projectId: string,
+    @Body() dto: CheckEnvironmentDto,
+  ) {
+    const user = req.user as { userId: string };
+    return this.envCheck.check(projectId, dto.envVars ?? {});
   }
 
   @Get('deployments/subdomain-available')

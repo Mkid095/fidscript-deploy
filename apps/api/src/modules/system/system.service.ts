@@ -23,6 +23,11 @@ export interface ContainerStat {
   memoryPercent: number;
   /** The network it carried, in bytes. */
   networkBytes: number;
+  /**
+   * The disk its own (writable) layer is holding, in bytes — the space this
+   * container itself has written, not the shared image behind it.
+   */
+  diskBytes: number;
 }
 
 export interface SiteTraffic {
@@ -219,7 +224,7 @@ export class SystemService {
     try {
       const output = execFileSync(
         'docker',
-        ['ps', '--format', '{{json .}}'],
+        ['ps', '-s', '--format', '{{json .}}'],
         { timeout: 15_000, stdio: 'pipe' } as any,
       ).toString();
 
@@ -237,6 +242,9 @@ export class SystemService {
             memoryBytes: bytes(stat?.memory),
             memoryPercent: percent(stat?.memoryPercent),
             networkBytes: bytes(stat?.net),
+            // "-s" adds the Size column: "135kB (virtual 1.07GB)" — the first
+            // number is this container's own writable layer.
+            diskBytes: writableBytes(entry.Size),
           };
         })
         .sort((a, b) => b.memoryBytes - a.memoryBytes);
@@ -252,6 +260,34 @@ function percent(value?: string): number {
   if (!value) return 0;
   const parsed = Number.parseFloat(value.replace('%', ''));
   return Number.isFinite(parsed) ? parsed : 0;
+}
+
+/**
+ * The `docker ps -s` Size column — "135kB (virtual 1.07GB)" — read as the
+ * first number: the container's own writable layer. The "(virtual …)" part
+ * is the shared image behind it, not space this container holds.
+ *
+ * Docker's `ps` sizes use decimal units (kB, MB, GB), unlike the binary
+ * units `docker stats` reports for memory.
+ */
+function writableBytes(value?: string): number {
+  if (!value) return 0;
+  const match = value.match(/^([\d.]+)\s*([A-Za-z]+)/);
+  if (!match) return 0;
+  const parsed = Number.parseFloat(match[1]);
+  const units: Record<string, number> = {
+    B: 1,
+    kB: 1000,
+    KB: 1000,
+    MB: 1000 ** 2,
+    GB: 1000 ** 3,
+    TB: 1000 ** 4,
+    KiB: 1024,
+    MiB: 1024 ** 2,
+    GiB: 1024 ** 3,
+    TiB: 1024 ** 4,
+  };
+  return Number.isFinite(parsed) ? parsed * (units[match[2]] ?? 1) : 0;
 }
 
 /**

@@ -433,6 +433,9 @@ model Project {
   credentials          Credential[]
   storageConfig        ProjectStorageConfig?
   instantApp           ProjectInstantApp?
+  registryConnections  ProjectRegistryConnection[]
+  packageAssignments   ProjectPackageAssignment[]
+  packageNotices       PackageNotice[]
 
   @@map("projects")
   @@schema("projects")
@@ -609,6 +612,244 @@ model RegistryScopeAccess {
   @@schema("infrastructure")
 }
 
+/// A platform-managed package-registry account.
+///
+/// The registry (Verdaccio) is a separate identity system: its users live in
+/// its htpasswd file. The platform keeps an account of its own — either one
+/// it created on a project's behalf (GENERATED: the platform holds the
+/// registry password, encrypted, and can mint tokens and revoke the user)
+/// or one it connected with the owner's credentials (CONNECTED: the owner
+/// keeps the password; the platform stores an encrypted copy only to
+/// re-verify the connection later).
+///
+/// One registry account may serve several projects, independently: each
+/// project keeps its own connection, and the packages a project assigns are
+/// never inferred from what the account can publish.
+model RegistryAccount {
+  id            String  @id @default(uuid())
+  /// The registry username (an npm legal name — the email with @ read as a
+  /// dot when the platform generates one).
+  name          String  @unique @db.VarChar(255)
+  /// The account's email — where update notices go, and the seed of a
+  /// generated username.
+  email         String  @db.VarChar(255)
+  source        RegistryAccountSource @default(GENERATED)
+  /// The registry credential, encrypted with the platform's crypto key:
+  /// the generated registry password (GENERATED) or the owner's password
+  /// (CONNECTED). Never returned in the clear; only ever used to mint or
+  /// re-verify registry tokens.
+  credentialEnc String  @map("credential_enc")
+  /// When the credentials last opened the registry account for real. A
+  /// connection without a verified authentication is not "connected".
+  verifiedAt    DateTime? @map("verified_at") @db.Timestamptz
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  connections ProjectRegistryConnection[]
+
+  @@map("registry_accounts")
+  @@schema("infrastructure")
+}
+
+/// How the platform came to hold the account.
+enum RegistryAccountSource {
+  /// The platform created the registry user and generates its password.
+  GENERATED
+  /// The account existed; the owner handed over its password to connect.
+  CONNECTED
+
+  @@schema("public")
+}
+
+/// The platform's own view of what the registry holds — a cached catalogue.
+///
+/// The registry (Verdaccio) records no per-package publisher: every stored
+/// package document carries `users: {}` and no owner. Ownership of a
+/// package is therefore a platform fact, not a registry one, and this cache
+/// is the diff the watcher takes: new names, new latest versions.
+model RegistryPackageSnapshot {
+  id            String    @id @default(uuid())
+  packageName   String    @unique @map("package_name") @db.VarChar(300)
+  scope         String?   @db.VarChar(128)
+  latestVersion String?   @map("latest_version") @db.VarChar(128)
+  publishedAt   DateTime? @map("published_at")
+  description   String?   @db.VarChar(500)
+  lastCheckedAt DateTime  @default(now()) @map("last_checked_at") @db.Timestamptz
+
+  @@map("registry_package_snapshots")
+  @@schema("infrastructure")
+}
+
+/// A project's connection to a registry account.
+///
+/// Connecting an account to a project says nothing about its packages: the
+/// project then selects, explicitly, which of the account's packages are
+/// its own (ProjectPackageAssignment). The states are separate on purpose —
+/// credentials submitted is not the same as verified, and verified is not
+/// the same as catalogue-synchronized.
+model ProjectRegistryConnection {
+  id                  String  @id @default(uuid())
+  projectId           String  @map("project_id")
+  registryAccountId   String  @map("registry_account_id")
+  /// The registry's public address — what a build and a machine talk to.
+  registryUrl         String  @map("registry_url") @db.VarChar(255)
+  updatePolicy        RegistryUpdatePolicy @default(NOTIFY) @map("update_policy")
+  /// Where the account's update notices are emailed. Defaults to the
+  /// account's own address; settable per connection.
+  notifyEmail         String? @map("notify_email") @db.VarChar(255)
+  state               RegistryConnectionState @default(NOT_CONNECTED) @map("state")
+  lastVerifiedAt      DateTime? @map("last_verified_at") @db.Timestamptz
+  lastCatalogueSyncAt DateTime? @map("last_catalogue_sync_at") @db.Timestamptz
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt           DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  project Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  account RegistryAccount @relation(fields: [registryAccountId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, registryAccountId])
+  @@map("project_registry_connections")
+  @@schema("projects")
+}
+
+/// The lifecycle states of a project-registry connection, kept separate so
+/// the UI never paints one green badge for all of them.
+enum RegistryConnectionState {
+  NOT_CONNECTED
+  /// Credentials submitted, not yet checked against the registry.
+  VERIFYING
+  /// The registry accepted the credentials.
+  VERIFIED
+  /// The registry did not answer; the credentials may be fine.
+  UNREACHABLE
+  /// Verified and the catalogue has been pulled since.
+  CATALOG_SYNCED
+  /// Was working; a recent check failed.
+  DEGRADED
+  /// The connection was broken on purpose.
+  DISCONNECTED
+
+  @@schema("public")
+}
+
+/// What Fidscript does when a new compatible version of an assigned package
+/// appears. The default is NOTIFY: detect, tell the owner, change nothing.
+/// Nothing in this list ever triggers a production deployment by itself.
+enum RegistryUpdatePolicy {
+  /// Detect and record; the human decides.
+  MANUAL
+  /// Detect, record and email the owner; the human approves.
+  NOTIFY
+  /// Apply a compatible (non-major) update to the assignment automatically;
+  /// the next ordinary deployment carries it. Explicit opt-in only.
+  AUTO_COMPAT
+
+  @@schema("public")
+}
+
+/// One package a project has chosen to use.
+///
+/// The assignment is the unit of project isolation: project A's list never
+/// bleeds into project B's. Removing an assignment deletes this row — it
+/// never touches the registry (the package stays published, for everyone
+/// else) or the project's repo (the build stops merging the package in).
+model ProjectPackageAssignment {
+  id                  String  @id @default(uuid())
+  projectId           String  @map("project_id")
+  /// The registry account the package was assigned from — which catalogue
+  /// it came from. Null when it was assigned without a connected account
+  /// (an open scope).
+  registryAccountId   String? @map("registry_account_id")
+  packageName         String  @map("package_name") @db.VarChar(300)
+  packageScope        String? @map("package_scope") @db.VarChar(128)
+  /// The range the project wants, e.g. `^0.1.0`. Absent = latest.
+  desiredVersionRange String? @map("desired_version_range") @db.VarChar(128)
+  /// The version last merged into the build.
+  installedVersion    String? @map("installed_version") @db.VarChar(128)
+  /// The newest version the registry reported for the package.
+  latestVersion       String? @map("latest_version") @db.VarChar(128)
+  syncState           PackageSyncState @default(UP_TO_DATE) @map("sync_state")
+  lastError           String? @map("last_error")
+  lastSyncedAt        DateTime? @map("last_synced_at") @db.Timestamptz
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt           DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, packageName])
+  @@map("project_package_assignments")
+  @@schema("projects")
+}
+
+/// Where an assignment stands in its sync. A package is only "synchronized"
+/// once the version it points at has actually shipped in a deployment —
+/// a changed assignment is not a running update.
+enum PackageSyncState {
+  UP_TO_DATE
+  UPDATE_AVAILABLE
+  /// The update waits for a human under a notify-or-manual policy.
+  APPROVAL_REQUIRED
+  INSTALLING
+  SYNCHRONIZED
+  FAILED
+
+  @@schema("public")
+}
+
+/// A package event a project was told about — a new package under a
+/// connected account, or a new version of one it uses.
+///
+/// The uniqueness key is the de-duplication: one notice per
+/// (project, package, kind, version). A notice that is PENDING is the only
+/// one that may be surfaced; DISMISSED and IGNORED are remembered, so the
+/// owner is never asked again about that package for that project — while
+/// other projects are unaffected, and the package itself stays in the
+/// registry.
+model PackageNotice {
+  id                String  @id @default(uuid())
+  projectId          String  @map("project_id")
+  registryAccountId  String? @map("registry_account_id") @db.VarChar(36)
+  packageName         String  @map("package_name") @db.VarChar(300)
+  kind              PackageNoticeKind
+  /// For NEW_VERSION: the new version. For NEW_PACKAGE: the first known
+  /// version.
+  version           String? @db.VarChar(128)
+  state             PackageNoticeState @default(PENDING)
+  detail            Json    @default("{}")
+  actorId           String? @map("actor_id") @db.VarChar(36)
+  actedAt           DateTime? @map("acted_at") @db.Timestamptz
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, packageName, kind, version])
+  @@map("package_notices")
+  @@schema("projects")
+}
+
+enum PackageNoticeKind {
+  /// A package appeared under a connected account that this project does
+  /// not use yet.
+  NEW_PACKAGE
+  /// A new version of a package the project already uses.
+  NEW_VERSION
+
+  @@schema("public")
+}
+
+enum PackageNoticeState {
+  PENDING
+  /// The owner said "not for this project", once. The notice is closed.
+  DISMISSED
+  /// The package was assigned to the project from this notice.
+  APPLIED
+  /// The owner said "ignore this package for this project". Remembered:
+  /// no future notices for it, reversible from settings.
+  IGNORED
+
+  @@schema("public")
+}
+
 /// What a project is for.
 ///
 /// BACKEND — the application's data, users, permissions and files live in
@@ -751,6 +992,11 @@ model Release {
   // only on rows from before the identity existed (the migration links
   // them all).
   deploymentIdentityId String? @map("deployment_identity_id")
+  // The environment check's report, redacted: the requirements, the
+  // errors, the warnings, and the commit + config it ran against. No
+  // variable values survive into here — they never left the validator's
+  // own snapshot. Null on releases from before the gate existed.
+  envValidation       Json?    @map("env_validation")
   createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   project          Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
@@ -878,6 +1124,22 @@ model BuildConfig {
   /// one of these fails BEFORE the build starts, naming the variable — so a
   /// half-configured application never reaches the build stage.
   requiredEnvVars       String[] @default([]) @map("required_env_vars")
+  ///
+  /// The environment gate: what a missing required variable may do to a
+  /// deployment. 'fail' (the default for projects that never set one)
+  /// stops the build, naming the variable; 'warn' lets it proceed and says
+  /// so in the log; 'off' turns off the auto-discovered enforcement only —
+  /// the operator's own manifest still binds, and the Docker engine's
+  /// invariants never change. Existing projects were backfilled to 'off'
+  /// by the migration, so a working deployment does not start failing on
+  /// a guess.
+  envGate               String?  @map("env_gate") @db.VarChar(10)
+  ///
+  /// The operator's own requirements, on top of what the repository
+  /// declares: a manifest of keys with a required flag and a stage. Names
+  /// and metadata only — the variables' values live in the (encrypted)
+  /// project environment, never here.
+  envRequirements       Json?    @map("env_requirements")
   /// The commands a deployment runs, when the person overrides what the
   /// platform detected. Null means "use what the repository says" — the
   /// buildpack reads package.json and asks for nothing more.
@@ -1415,6 +1677,16 @@ model EmailMailbox {
   quota             BigInt   @default(10737418240)
   isActive          Boolean  @default(true) @map("is_active")
   stalwartAccountId String?  @map("stalwart_account_id") @db.VarChar(255)
+  /// The account holder's personal / recovery email — where the onboarding
+  /// instructions go. Not the mailbox address, not a credential.
+  personalEmail     String?  @map("personal_email") @db.VarChar(255)
+  /// When the onboarding email was last delivered — the difference between
+  /// "created" and "the holder has been told about it".
+  onboardingSentAt  DateTime? @map("onboarding_sent_at") @db.Timestamptz
+  /// When the mailbox last proved it can authenticate with its password —
+  /// the login test against the provider after creation or a reset. A
+  /// created mailbox without this is provisioned, not verified.
+  authVerifiedAt    DateTime? @map("auth_verified_at") @db.Timestamptz
   createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
@@ -1431,12 +1703,18 @@ model EmailMailbox {
 
 // Alias addresses that forward to mailboxes, external addresses, or webhooks.
 // Routing lives in Stalwart — platform stores management metadata.
+// An alias is a platform-managed forwarding address. The address itself is
+// created in Stalwart as a Group account (stalwartAccountId) so mail to it
+// is accepted; `targets` is where the platform routes it afterwards.
 model EmailAlias {
   id          String   @id @default(uuid())
   domainId    String   @map("domain_id")
   localPart   String   @db.VarChar(255)
   description String?  @db.Text
   isActive    Boolean  @default(true) @map("is_active")
+  // The Stalwart Group account backing this address — the part that makes
+  // the server accept mail for the local part at all.
+  stalwartAccountId String? @map("stalwart_account_id") @db.VarChar(255)
   // JSON array of forwarding targets:
   // [{ type: "mailbox", mailboxId: "uuid" }, { type: "external", address: "foo@example.com" }, { type: "webhook", url: "https://..." }]
   targets     Json     @default("[]")

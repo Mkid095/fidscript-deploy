@@ -35,11 +35,27 @@ export class StalwartJmapService {
 
   constructor(protected configService: ConfigService) {
     // Stalwart v0.15.5 uses HTTP Basic auth, NOT Bearer token.
-    // The admin token is shared with Stalwart via STALWART_ADMIN_TOKEN_FILE.
+    //
+    // The env value is often written with a trailing slash
+    // (http://fidscript_stalwart:8080/) — strip it, or the request goes to
+    // "//jmap" and Stalwart answers 404 on every call.
     const baseURL =
-      this.configService.get('STALWART_JMAP_URL', 'http://fidscript_stalwart:8080') + '/jmap';
-    const adminToken = this.configService.get('STALWART_ADMIN_TOKEN', '');
-    const credentials = basicAuthHeader('admin', adminToken);
+      this.configService.get('STALWART_JMAP_URL', 'http://fidscript_stalwart:8080').replace(/\/+$/, '') +
+      '/jmap';
+    //
+    // Credentials: the JMAP admin user + its password, the same pair the
+    // provider uses (STALWART_JMAP_USER / STALWART_JMAP_PASSWORD). The old
+    // `admin:<STALWART_ADMIN_TOKEN>` combination 401s on the v0.16 build,
+    // whose recovery admin is the JMAP user, not "admin". When only the
+    // token is present it may carry the pair itself ("user:pass"), so the
+    // password half is what authenticates.
+    const user = this.configService.get('STALWART_JMAP_USER', 'kennedygithinjioffice@gmail.com');
+    let pass = this.configService.get('STALWART_JMAP_PASSWORD', '');
+    if (!pass) {
+      const raw = this.configService.get('STALWART_ADMIN_TOKEN', '');
+      pass = raw.includes(':') ? raw.split(':').slice(1).join(':') : raw;
+    }
+    const credentials = basicAuthHeader(user, pass);
 
     this.client = this.makeClient(baseURL, credentials);
   }
@@ -78,7 +94,13 @@ export class StalwartJmapService {
 
     const payload = {
       using: capabilities,
-      methodCalls: methodCalls.map((mc, i) => [...mc, String(i)]),
+      // Callers may pass either [method, args] (id appended here) or
+      // [method, args, id]. Appending a second id produced a 4-element
+      // methodCall that Stalwart rejects with `notRequest`.
+      methodCalls: methodCalls.map((mc, i) => {
+        const id = (mc[2] ?? String(i)) as string;
+        return [mc[0], mc[1], id] as [string, Record<string, unknown>, string];
+      }),
     };
 
     try {
@@ -100,37 +122,58 @@ export class StalwartJmapService {
       return response.data;
     } catch (err: unknown) {
       if (err instanceof InternalServerErrorException) throw err;
-      const msg = err instanceof Error ? err.message : String(err);
+      // Carry the JMAP error body into the message — a bare "status code 400"
+      // tells you nothing; the response detail names the invalid call.
+      const ax = err as { response?: { status?: number; data?: unknown }; message?: string };
+      const base = ax.message ?? String(err);
+      const detail = ax.response
+        ? ` [${ax.response.status}] ${JSON.stringify(ax.response.data ?? '').slice(0, 600)}`
+        : '';
+      const sent = methodCalls
+        .map((mc) => mc[0])
+        .join(',');
+      const msg = `${base} (methods: ${sent})${detail}`;
       this.logger.error(`Stalwart JMAP call failed: ${msg}`);
       throw new InternalServerErrorException(`Stalwart JMAP call failed: ${msg}`);
     }
   }
 
   // ── Domain operations ────────────────────────────────────────────
-  // NOTE: x:Domain/set and x:Domain/get do NOT exist in Stalwart v0.15.5.
-  // They were added in v0.16. Domain management in v0.15 is done via the
-  // webadmin UI or the internal directory — there is no JMAP equivalent.
-  // For Phase 09, domain ownership is tracked in the platform database
-  // (EmailDomain model) and verified via DNS. Stalwart itself does not
-  // need to be told about domains — it accepts mail for any domain that
-  // DNS routes to it.
+  // v0.16: domains are first-class JMAP admin objects (`x:Domain/set`,
+  // `x:Domain/get`). Stalwart accepts mail for a domain only when it knows
+  // the domain, so these must actually create it — the v0.15 "no-op,
+  // Stalwart accepts any domain" assumption is wrong on this build.
 
   async createDomain(domain: string): Promise<{ id: string; name: string }> {
-    // Domains are a platform concept, not a Stalwart v0.15 concept.
-    // Stalwart accepts mail for any domain pointed at it via MX records.
-    // Return a synthetic ID derived from the domain name.
-    this.logger.warn(`createDomain called but Stalwart v0.15 has no Domain/set — using domain name as ID`);
-    return { id: domain, name: domain };
+    // Idempotent: fetch the domain list, create only if absent.
+    const existing = await this.listDomains();
+    const found = existing.find((d) => d.name === domain);
+    if (found) return found;
+    const res = await this.jmapCall([
+      [
+        'x:Domain/set',
+        { create: { newDomain: { name: domain, isEnabled: true } } },
+        'd',
+      ],
+    ]);
+    const created = res.methodResponses.find((r) => r[0] === 'x:Domain/set')?.[1] as {
+      created?: Record<string, { id?: string; name?: string }>;
+    };
+    const rec = created?.created?.newDomain;
+    const id = rec?.id ?? domain;
+    this.logger.log(`Created Stalwart domain ${domain} (id ${id})`);
+    return { id, name: domain };
   }
 
   async deleteDomain(stalwartDomainId: string): Promise<void> {
-    // No-op for v0.15. No domain delete JMAP method exists.
-    this.logger.warn(`deleteDomain called but Stalwart v0.15 has no Domain/set — no-op`);
+    await this.jmapCall([['x:Domain/set', { destroy: [stalwartDomainId] }, 'd']]);
   }
 
   async listDomains(): Promise<Array<{ id: string; name: string }>> {
-    // In v0.15, domains are not a JMAP object. Stalwart accepts mail for
-    // any domain pointed at it. Return empty — domains are tracked in the DB.
-    return [];
+    const res = await this.jmapCall([['x:Domain/get', { ids: null }, 'd']]);
+    const data = res.methodResponses.find((r) => r[0] === 'x:Domain/get')?.[1] as {
+      list?: Array<{ id: string; name: string }>;
+    };
+    return (data?.list ?? []).map((d) => ({ id: d.id, name: d.name }));
   }
 }

@@ -31,6 +31,18 @@ export interface ProviderDomain {
   isEnabled: boolean;
 }
 
+/**
+ * A DKIM record the provider currently wants in DNS.
+ * `name` is the full owner (e.g. `v1-ed25519-20261106._domainkey.acme.com`),
+ * `value` the TXT payload (e.g. `v=DKIM1; k=ed25519; h=sha256; p=...`).
+ * The set changes over time when the provider rotates keys — callers treat
+ * this as a snapshot, not a cache.
+ */
+export interface ProviderDkimRecord {
+  name: string;
+  value: string;
+}
+
 export interface ProviderMailbox {
   id: string;
   /** local-part (the part before the @). */
@@ -78,6 +90,13 @@ export interface CreateAliasInput {
   domainId: string;
   targets: ProviderAlias['targets'];
   description?: string;
+  /**
+   * The provider account ids the alias delivers to internally. Stalwart
+   * models an alias as a Group account; `accounts` is how the Group routes
+   * mail to member mailboxes. External and webhook targets are not
+   * expressible on the server — the platform routes those itself.
+   */
+  accounts?: string[];
 }
 
 export interface ProviderMessage {
@@ -102,6 +121,11 @@ export interface IEmailProvider {
   ensureDomain(input: CreateDomainInput): Promise<ProviderDomain>;
   listDomains(): Promise<ProviderDomain[]>;
   deleteDomain(id: string): Promise<void>;
+  /**
+   * The DKIM TXT records the provider currently wants published for a
+   * domain. Empty when the domain is unknown or has no keys yet.
+   */
+  listDomainDkimRecords(domainName: string): Promise<ProviderDkimRecord[]>;
 
   // ── Mailboxes ─────────────────────────────────────────────────────
   /** Create a mailbox with the given password (plaintext). */
@@ -111,6 +135,19 @@ export interface IEmailProvider {
   setMailboxPassword(id: string, newPassword: string): Promise<void>;
   setMailboxEnabled(id: string, enabled: boolean): Promise<void>;
   deleteMailbox(id: string): Promise<void>;
+  /**
+   * Does this mailbox actually sign in with this password?
+   *
+   * Provisioning said it created the mailbox; this asks the server the
+   * question only the server can answer — a JMAP session opened as the
+   * mailbox, with the password. A "created" mailbox that cannot
+   * authenticate is not webmail-ready, and this is the check that keeps
+   * the two states apart.
+   */
+  verifyMailboxAuth(
+    email: string,
+    password: string,
+  ): Promise<{ verified: boolean; detail?: string }>;
 
   // ── Aliases ───────────────────────────────────────────────────────
   createAlias(input: CreateAliasInput): Promise<ProviderAlias>;
@@ -118,6 +155,8 @@ export interface IEmailProvider {
   listAliases(domainId?: string): Promise<ProviderAlias[]>;
   // Alias targets are managed via the platform DB; routing is handled by the event bus.
   setAliasEnabled(id: string, enabled: boolean): Promise<void>;
+  /** Point an existing alias's internal delivery at new account ids. */
+  setAliasTargets(id: string, accounts: string[]): Promise<void>;
   deleteAlias(id: string): Promise<void>;
 
   // ── Message store (read paths for the inbox/outbox UI) ────────────

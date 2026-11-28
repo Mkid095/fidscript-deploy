@@ -12,6 +12,9 @@ import { InstantAppConfigService } from '@/modules/instant/services/instant-app-
 import { scrubSecrets } from './scrub-secrets';
 import { DomainReconciliationQueueService } from '@/modules/domains/services/domain-reconciliation-queue.service';
 import { deploymentContainerName } from './container-name';
+import { redactReport } from '../env/types';
+import type { EnvGateMode, EnvRequirement } from '../env/types';
+import type { Prisma } from '@prisma/client';
 
 @Injectable()
 export class DeploymentStateService implements OnModuleInit {
@@ -256,7 +259,14 @@ export class DeploymentStateService implements OnModuleInit {
       const projectEnv = await this.prisma.projectEnv.findMany({
         where: { projectId },
       });
-      const runtimeEnv = this.decryptEnvVars(projectEnv);
+      // The scopes, in precedence order: the project's own variables, then
+      // the data-plane link, then the deployment's own. The environment
+      // gate reads them side by side — a variable set at two scopes with
+      // differing values is a conflict, and the highest-precedence scope
+      // wins. Each scope keeps its own list, so the gate sees the overlap.
+      const projectVars = this.decryptEnvVars(projectEnv);
+      const instantVars: { key: string; value: string }[] = [];
+      const deployVars: { key: string; value: string }[] = [];
 
       // Link the deployment to the project's data plane. An application's
       // tables, users and permissions live in its Instant app, so it needs
@@ -267,11 +277,11 @@ export class DeploymentStateService implements OnModuleInit {
       // it deliberately.
       const instantEnv = await this.instantConfig.environmentFor(projectId);
       if (instantEnv) {
-        const set = new Set(runtimeEnv.map((e) => e.key));
+        const set = new Set(projectVars.map((e) => e.key));
         const linked = Object.entries(instantEnv).filter(
           ([key]) => !set.has(key),
         );
-        for (const [key, value] of linked) runtimeEnv.push({ key, value });
+        for (const [key, value] of linked) instantVars.push({ key, value });
         if (linked.length) {
           this.logger.log(
             `[worker] Linked ${linked.length} Instant variable(s) into the deployment: ` +
@@ -282,17 +292,25 @@ export class DeploymentStateService implements OnModuleInit {
       // Merge deploy-time env vars (from the wizard) on top of project env vars.
       // Deploy-time values take precedence so users can override without editing project settings.
       if (deployEnvVars && Object.keys(deployEnvVars).length > 0) {
-        const existing = new Map(runtimeEnv.map((e) => [e.key, e.value]));
         for (const [key, value] of Object.entries(deployEnvVars)) {
-          existing.set(key, value);
+          deployVars.push({ key, value });
         }
-        const merged = Array.from(existing, ([key, value]) => ({ key, value }));
         this.logger.log(
-          `[worker] Merged ${Object.keys(deployEnvVars).length} deploy-time env var(s) onto ${runtimeEnv.length} project env var(s)`,
+          `[worker] Merged ${deployVars.length} deploy-time env var(s) onto ${projectVars.length} project env var(s)`,
         );
-        runtimeEnv.length = 0;
-        runtimeEnv.push(...merged);
       }
+      // What the container runs on: the merge, highest scope last.
+      const merged = new Map<string, string>();
+      for (const entry of projectVars) merged.set(entry.key, entry.value);
+      for (const entry of instantVars) merged.set(entry.key, entry.value);
+      for (const entry of deployVars) merged.set(entry.key, entry.value);
+      const runtimeEnv = Array.from(merged, ([key, value]) => ({ key, value }));
+      // What the gate validates: every scope, so an overlap is visible.
+      const availableVars = [
+        ...projectVars.map((e) => ({ ...e, source: 'project' as const })),
+        ...instantVars.map((e) => ({ ...e, source: 'environment' as const })),
+        ...deployVars.map((e) => ({ ...e, source: 'deployment' as const })),
+      ];
       const buildConfig = await this.prisma.buildConfig.findUnique({
         where: { projectId },
       });
@@ -305,24 +323,6 @@ export class DeploymentStateService implements OnModuleInit {
         : null;
       const source = this.parseSource(deployment, githubCreds ?? undefined);
 
-      // A build that cannot run without a variable fails BEFORE it starts,
-      // naming the variable — in the build log, where the person will read it,
-      // not only in the api's own logs. Otherwise the operator reads a build
-      // log that says "DATABASE_URL is not defined" three hundred lines in,
-      // after three minutes of compiling — or reads nothing at all.
-      const missing = (buildConfig?.requiredEnvVars ?? []).filter(
-        (key) => !runtimeEnv.some((e) => e.key === key),
-      );
-      if (missing.length > 0) {
-        const names = missing.join(', ');
-        const message = `Missing required environment variable${missing.length === 1 ? '' : 's'}: ${names}`;
-        this.logger.error(
-          `[worker] Deployment ${deploymentId} cannot build — ${message}`,
-        );
-        await this.markFailed(deploymentId, projectId, message);
-        return;
-      }
-
       const projectType = deployment.project.type || 'DOCKER';
       const buildProvider = this.buildProviderFactory.getProvider(
         projectType,
@@ -330,7 +330,7 @@ export class DeploymentStateService implements OnModuleInit {
         deployment.project.slug,
       );
 
-      const { buildResult, deployResult } =
+      const { buildResult, deployResult, envValidation } =
         await this.buildRunner.buildAndDeploy(buildProvider, {
           deploymentId,
           releaseId: deployment.releaseId!,
@@ -339,6 +339,20 @@ export class DeploymentStateService implements OnModuleInit {
           projectType,
           source,
           envVars: runtimeEnv,
+          // The gate's snapshot, built from this same merge: the variables
+          // in every scope they are set at, the commit, and the BuildConfig
+          // revision — so the check validates exactly what the build will
+          // run on, and an overlap between scopes is visible to it.
+          availableVars,
+          envGate: (buildConfig?.envGate ?? 'fail') as EnvGateMode,
+          envRequirements: Array.isArray(buildConfig?.envRequirements)
+            ? (buildConfig!.envRequirements as unknown as EnvRequirement[])
+            : undefined,
+          requiredEnvVars: buildConfig?.requiredEnvVars,
+          commitSha: deployment.release?.commitSha || undefined,
+          configRevision: buildConfig
+            ? `${buildConfig.id}:${buildConfig.updatedAt.toISOString()}`
+            : undefined,
           buildTarget: buildConfig?.buildTarget || undefined,
           buildOverrides: {
             installCommand: buildConfig?.installCommand || undefined,
@@ -377,10 +391,23 @@ export class DeploymentStateService implements OnModuleInit {
           data: {
             buildLogs: logs.join('\n'),
             buildDurationMs: buildResult.buildDurationMs,
-            imageTag: buildResult.imageTag,
+            // A gate failure runs before any image exists, so it returns an
+            // empty tag: only a real tag overwrites the release's own, and
+            // a failed gate leaves the row's reference intact.
+            ...(buildResult.imageTag ? { imageTag: buildResult.imageTag } : {}),
             // The port the app really listens on. Traefik routes to this,
             // not to the project type's default.
             runtimePort: buildResult.port ?? null,
+            // The gate's report, redacted: no value-shaped field survives
+            // into the row, so a past result can be traced to the commit
+            // and config it checked without ever carrying a secret.
+            ...(envValidation
+              ? {
+                  envValidation: redactReport(
+                    envValidation,
+                  ) as unknown as Prisma.InputJsonValue,
+                }
+              : {}),
           },
         });
       }

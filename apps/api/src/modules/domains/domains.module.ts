@@ -47,12 +47,20 @@ import { CloudflareOAuthController } from '@/modules/domains/controllers/cloudfl
 import { EventsModule } from '@/modules/events/events.module';
 import { RedisModule } from '@/modules/redis/redis.module';
 import { AuthModule } from '@/modules/auth/auth.module';
+import { EmailModule } from '@/modules/email/email.module';
 
 @Module({
   // The deployments module owns the Traefik routing writer. It does NOT
   // import this module: the writer listens for the domain.added /
   // domain.deleted events instead, so there is no cycle between the two.
-  imports: [EventsModule, RedisModule, forwardRef(() => AuthModule)],
+  // The email module is forwardRef: its DNS writer (MailDnsService) is the
+  // source of truth the repair pipeline below must keep in step with.
+  imports: [
+    EventsModule,
+    RedisModule,
+    forwardRef(() => AuthModule),
+    forwardRef(() => EmailModule),
+  ],
   controllers: [DomainsController, DomainsZoneController, NotificationsController, DomainTemplatesController, CloudflareOAuthController],
   providers: [
     CloudflareZoneService,

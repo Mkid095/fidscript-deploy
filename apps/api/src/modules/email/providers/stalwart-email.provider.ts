@@ -44,6 +44,47 @@ interface JmapResponse {
   methodResponses: Array<[string, Record<string, unknown>, string]>;
 }
 
+/**
+ * Stalwart v0.16 returns `created.<key>` as an object `{ id }`, not a bare
+ * id string (older builds returned the string). Normalise both so callers
+ * always get the id string.
+ */
+function createdId(created: Record<string, unknown> | undefined, key: string): string | undefined {
+  const value = created?.[key];
+  if (typeof value === 'string') return value;
+  if (value && typeof value === 'object' && 'id' in value) {
+    return String((value as { id: unknown }).id);
+  }
+  return undefined;
+}
+
+/**
+ * Extract the DKIM TXT records from Stalwart's `dnsZoneFile`.
+ *
+ * Zone-file format, either single-line or parenthesised multi-line:
+ *   v1-ed25519-20261106._domainkey.acme.com. IN TXT "v=DKIM1; k=ed25519; ..."
+ *   v1-rsa-20261106._domainkey.acme.com. IN TXT (
+ *       "v=DKIM1; k=rsa; ..."
+ *   )
+ * A value may be split across several quoted strings — they concatenate.
+ * Only `._domainkey.` records are picked out; the MX/SPF/DMARC lines the
+ * server also emits are the platform's to manage (see MailDnsService).
+ */
+function parseDkimTxtRecords(zoneFile: string): Array<{ name: string; value: string }> {
+  const records: Array<{ name: string; value: string }> = [];
+  const recordRe = /([A-Za-z0-9-]+_domainkey\.[A-Za-z0-9.-]+)\.\s+IN\s+TXT\s*(\((?:[^()]*)\)|"[^"]*")/g;
+  for (const match of zoneFile.matchAll(recordRe)) {
+    const name = match[1];
+    const raw = match[2];
+    const value = (raw.match(/"[^"]*"/g) ?? [])
+      .map((chunk) => chunk.slice(1, -1))
+      .join('')
+      .trim();
+    if (value) records.push({ name, value });
+  }
+  return records;
+}
+
 @Injectable()
 export class StalwartEmailProvider implements IEmailProvider {
   private readonly logger = new Logger(StalwartEmailProvider.name);
@@ -148,7 +189,7 @@ export class StalwartEmailProvider implements IEmailProvider {
         },
       },
     });
-    const id = result.created?.newDomain;
+    const id = createdId(result.created, 'newDomain');
     if (!id) throw new InternalServerErrorException('Stalwart did not return a domain id');
     return { id, name: input.name, isEnabled: input.isEnabled ?? true };
   }
@@ -160,6 +201,42 @@ export class StalwartEmailProvider implements IEmailProvider {
 
   async deleteDomain(id: string): Promise<void> {
     await this.call('x:Domain/set', { destroy: [id] });
+  }
+
+  /**
+   * The DKIM TXT records Stalwart currently wants in DNS for a domain.
+   *
+   * Stalwart auto-generates and rotates DKIM keys per domain
+   * (`dkimManagement: Automatic` — selectors like `v1-ed25519-20261106`,
+   * never a fixed `default`). The authoritative "publish these" list is the
+   * server-composed `dnsZoneFile` on the Domain object, so it is parsed
+   * here; when it is empty the structured `x:DkimSignature/get` store is
+   * used instead. Callers publish the result as TXT records and re-read on
+   * every run, which is what follows a rotation without hardcoding.
+   */
+  async listDomainDkimRecords(domainName: string): Promise<Array<{ name: string; value: string }>> {
+    const domains = await this.listDomains();
+    const domain = domains.find((d) => d.name.toLowerCase() === domainName.toLowerCase());
+    if (!domain) return [];
+
+    const full = await this.call<{ list: Array<{ id: string; dnsZoneFile?: string }> }>(
+      'x:Domain/get',
+      { ids: [domain.id], properties: ['name', 'dnsZoneFile'] },
+    );
+    const zoneFile = full.list?.[0]?.dnsZoneFile ?? '';
+    const fromZoneFile = parseDkimTxtRecords(zoneFile);
+    if (fromZoneFile.length > 0) return fromZoneFile;
+
+    // Fallback: the signature store itself.
+    const sigs = await this.call<{
+      list: Array<{ selector: string; publicKey: string; domainId: string; stage?: string; '@type'?: string }>;
+    }>('x:DkimSignature/get', { ids: null });
+    return (sigs.list ?? [])
+      .filter((s) => s.domainId === domain.id && s.stage !== 'retired' && s.stage !== 'expired')
+      .map((s) => ({
+        name: `${s.selector}._domainkey.${domain.name}`,
+        value: `v=DKIM1; k=${s['@type']?.includes('Rsa') ? 'rsa' : 'ed25519'}; h=sha256; p=${s.publicKey}`,
+      }));
   }
 
   // ── Mailboxes ─────────────────────────────────────────────────────
@@ -178,13 +255,14 @@ export class StalwartEmailProvider implements IEmailProvider {
       },
     };
     if (input.description) value.description = input.description;
-    if (input.quotaBytes) {
-      value.quotas = { maxStorage: input.quotaBytes };
-    }
+    // NOTE: Stalwart v0.16's x:Account object has no `quotas` property —
+    // sending it makes the whole create fail with "invalidPatch: Invalid key
+    // for object property [quotas]". Quota is tracked as platform metadata
+    // (EmailMailbox.quota), not pushed to the mail server.
     const result = await this.call<{ created: Record<string, string> }>('x:Account/set', {
       create: { newAccount: value },
     });
-    const id = result.created?.newAccount;
+    const id = createdId(result.created, 'newAccount');
     if (!id) throw new InternalServerErrorException('Stalwart did not return an account id');
     return {
       id,
@@ -244,6 +322,73 @@ export class StalwartEmailProvider implements IEmailProvider {
     });
   }
 
+  /**
+   * Ask the server the question only the server can answer: does this
+   * mailbox sign in with this password?
+   *
+   * The check is a JMAP session opened as the mailbox itself — the user's
+   * own Basic credentials, not the admin's. A mailbox that was created but
+   * whose password does not open it is "created", not "verified"; this is
+   * the call that separates the two.
+   */
+  async verifyMailboxAuth(
+    email: string,
+    password: string,
+  ): Promise<{ verified: boolean; detail?: string }> {
+    const axios = require('axios');
+    const credentials = Buffer.from(`${email}:${password}`).toString('base64');
+
+    // Resolve the account's JMAP id through the admin API — Stalwart's
+    // listener answers no session GET, but Mailbox/query needs the id.
+    let accountId: string | undefined;
+    try {
+      const mailboxes = await this.listMailboxes();
+      accountId = mailboxes.find((m) => m.email === email)?.id;
+      if (!accountId) {
+        return { verified: false, detail: 'the mail server has no account for that address' };
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return { verified: false, detail: `the mail server did not answer: ${msg}` };
+    }
+
+    try {
+      // Now ask the account for its mailboxes as the mailbox itself: an
+      // address whose password does not open it will not answer the query.
+      const response = await axios.post(
+        this.baseURL + '/jmap',
+        {
+          using: ['urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:mail'],
+          methodCalls: [['Mailbox/query', { accountId }, '0']],
+        },
+        {
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Basic ${credentials}`,
+          },
+          timeout: 15000,
+        },
+      );
+      const [name, result] = response.data.methodResponses[0] as [
+        string,
+        { type?: string; description?: string },
+      ];
+      if (name !== 'Mailbox/query' || result?.type === 'error') {
+        return { verified: false, detail: `the server answered ${result?.description ?? name}` };
+      }
+      return { verified: true };
+    } catch (err) {
+      const status = (err as { response?: { status?: number } }).response?.status;
+      if (status === 401 || status === 403) {
+        return { verified: false, detail: 'the mailbox did not sign in with that password' };
+      }
+      const msg = err instanceof Error ? err.message : String(err);
+      // The server did not answer the question: neither verified nor
+      // failed — unreachable, and the caller says so.
+      return { verified: false, detail: `the mail server did not answer: ${msg}` };
+    }
+  }
+
   async setMailboxEnabled(id: string, enabled: boolean): Promise<void> {
     // v0.16: `isEnabled` is on the Account.User variant. Use the
     // generic update path with that field.
@@ -257,21 +402,24 @@ export class StalwartEmailProvider implements IEmailProvider {
   // ── Aliases ───────────────────────────────────────────────────────
 
   async createAlias(input: CreateAliasInput): Promise<ProviderAlias> {
-    // v0.16 has no top-level Alias object — an "alias" is a Group account
-    // whose name resolves to a forwarded address. We model the most
-    // common case: a group with the alias name and `accounts` field listing
-    // the destination accounts (mailbox targets) or external addresses.
-    // Webhook targets are handled by the platform event bus — no Sieve script needed.
+    // v0.16 has no top-level Alias object and — verified live on this build —
+    // the Group variant has NO forwarding field (`accounts` / `aliases`
+    // patches are rejected with invalidPatch). A Group account is therefore
+    // the "this address exists and is accepted" primitive: mail to
+    // `<name>@<domain>` no longer bounces as an unknown user. Where the
+    // mail then goes is the platform's decision (the inbound service routes
+    // every target type: mailbox, external, webhook), so the server side
+    // deliberately carries no routing of its own.
     const value: Record<string, unknown> = {
       '@type': 'Group',
       name: input.name,
       domainId: input.domainId,
     };
     if (input.description) value.description = input.description;
-    const result = await this.call<{ created: Record<string, string> }>('x:Account/set', {
+    const result = await this.call<{ created: Record<string, unknown> }>('x:Account/set', {
       create: { newAlias: value },
     });
-    const id = result.created?.newAlias;
+    const id = createdId(result.created, 'newAlias');
     if (!id) throw new InternalServerErrorException('Stalwart did not return an alias id');
     return {
       id,
@@ -310,6 +458,17 @@ export class StalwartEmailProvider implements IEmailProvider {
 
   async setAliasEnabled(id: string, enabled: boolean): Promise<void> {
     await this.setMailboxEnabled(id, enabled);
+  }
+
+  async setAliasTargets(id: string, accounts: string[]): Promise<void> {
+    // No-op on the server: this build's Group has no forwarding field
+    // (verified — `accounts`/`aliases` patches are rejected). Internal
+    // delivery is expressed by the platform when the mail is received, so
+    // changing the targets only updates the platform DB, which the caller
+    // has already done. The call exists to keep the interface stable.
+    this.logger.log(
+      `setAliasTargets(${id}, ${accounts.length} account(s)) — server has no routing field; platform routes on receipt`,
+    );
   }
 
   async deleteAlias(id: string): Promise<void> {

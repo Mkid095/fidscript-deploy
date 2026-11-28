@@ -7,16 +7,18 @@
  *
  * Existing controllers depend on this facade for backward compatibility.
  */
-import { Injectable } from '@nestjs/common';
+import { Injectable, ConflictException } from '@nestjs/common';
 import { MailboxCrudService } from './mailbox-crud.service';
 import { MailboxAccessService } from './mailbox-access.service';
 import { MailboxPermission } from './mailbox-access.service';
+import { WebmailSsoService } from './webmail-sso.service';
 
 @Injectable()
 export class EmailMailboxService {
   constructor(
     private readonly crud: MailboxCrudService,
     private readonly access: MailboxAccessService,
+    private readonly webmailSso: WebmailSsoService,
   ) {}
 
   // ── CRUD ─────────────────────────────────────────────────────────────
@@ -38,6 +40,35 @@ export class EmailMailboxService {
 
   getMailbox = (projectId: string, mailboxId: string) => this.crud.getMailbox(projectId, mailboxId);
   listMailboxes = (projectId: string, domainId?: string) => this.crud.listMailboxes(projectId, domainId);
+
+  /** The onboarding email, again — for the holder, without touching the mailbox. */
+  resendOnboarding = (projectId: string, mailboxId: string) =>
+    this.crud.resendOnboarding(projectId, mailboxId);
+
+  /**
+   * A short-lived signed link into webmail, already signed in as this
+   * mailbox. The mailbox must exist on the mail server and be active — a
+   * suspended or not-yet-provisioned mailbox cannot be signed in as.
+   */
+  issueWebmailSso = async (projectId: string, mailboxId: string) => {
+    const mailbox = await this.crud.getMailbox(projectId, mailboxId);
+    if (!mailbox.stalwartAccountId) {
+      throw new ConflictException(
+        'This mailbox has no mail-server account yet, so there is nothing to sign in as',
+      );
+    }
+    if (mailbox.isActive === false) {
+      throw new ConflictException(
+        'This mailbox is suspended. Reactivate it before signing in.',
+      );
+    }
+    const email = `${mailbox.localPart}@${mailbox.domain.domain}`;
+    return this.webmailSso.issue({
+      email,
+      accountId: mailbox.stalwartAccountId,
+      projectId,
+    });
+  };
 
   // ── Member Management ────────────────────────────────────────────────
   addMember = (mailboxId: string, projectId: string, dto: Parameters<MailboxAccessService['addMember']>[2]) =>

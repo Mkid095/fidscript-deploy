@@ -2,6 +2,7 @@ import { Module, forwardRef } from '@nestjs/common';
 import { AuthModule } from '@/modules/auth/auth.module';
 import { DeploymentsModule } from '@/modules/deployments/deployments.module';
 import { DomainsModule } from '@/modules/domains/domains.module';
+import { EmailModule } from '@/modules/email/email.module';
 import { InstantModule } from '@/modules/instant/instant.module';
 import { ApplicationCatalogueService } from './services/application-catalogue.service';
 import { RegistryCatalogueService } from './services/registry-catalogue.service';
@@ -11,11 +12,14 @@ import { ApplicationJobsService } from './services/application-jobs.service';
 import { ApplicationRuntimeService } from './services/application-runtime.service';
 import { RegistryConfigService } from './services/registry-config.service';
 import { RegistryAccountService } from './services/registry-account.service';
+import { ProjectRegistryService } from './services/project-registry.service';
+import { RegistrySyncService } from './services/registry-sync.service';
 import { VerdaccioRegistryProvider } from './services/registry-provider/verdaccio.provider';
 import { PlatformCredentialsService } from './services/platform-credentials.service';
 import { ApplicationsController } from './controllers/applications.controller';
 import { PlatformCredentialsController } from './controllers/platform-credentials.controller';
 import { AuthRegistryController } from './controllers/auth-registry.controller';
+import { ProjectRegistryController } from './controllers/project-registry.controller';
 
 /**
  * The applications an operator can have on a platform.
@@ -35,11 +39,21 @@ import { AuthRegistryController } from './controllers/auth-registry.controller';
     forwardRef(() => AuthModule),
     // For the shell runner: an install runs the installer's own commands.
     DeploymentsModule,
+    // The registry's update notices are the platform's mail: the watcher
+    // writes them over the Stalwart submission the email module owns.
+    forwardRef(() => EmailModule),
     // The credentials screen says what InstantDB answers with, and holds
     // the client that proves the platform's token works.
     InstantModule,
   ],
-  controllers: [ApplicationsController, PlatformCredentialsController, AuthRegistryController],
+  controllers: [
+    ApplicationsController,
+    PlatformCredentialsController,
+    AuthRegistryController,
+    // The registry at project level: a project's own slice of the shared
+    // registry — its accounts, its package choices, its update policy.
+    ProjectRegistryController,
+  ],
   providers: [
     ApplicationCatalogueService,
     RegistryCatalogueService,
@@ -53,6 +67,12 @@ import { AuthRegistryController } from './controllers/auth-registry.controller';
     // The registry's own account, linked to the platform's user: the password
     // the platform generates, encrypted, and the token it mints with it.
     RegistryAccountService,
+    // The registry at project level: connections, assignments, update
+    // policy — the project's own slice of the shared registry.
+    ProjectRegistryService,
+    // The registry's pulse, watched: new packages and new versions,
+    // noticed for the projects that care, on the projects' own terms.
+    RegistrySyncService,
     // The registry's wire protocol behind the provider seam: the platform's
     // one concrete registry is Verdaccio, and the account service speaks to
     // it only through this.

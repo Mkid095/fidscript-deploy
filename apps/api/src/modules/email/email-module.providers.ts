@@ -7,6 +7,7 @@ import { IEmailProvider, EMAIL_PROVIDER } from './providers/i-email-provider';
 import { StalwartEmailProvider } from './providers/stalwart-email.provider';
 import { MailDnsService } from './dns/mail-dns.service';
 import { DkimService } from './dns/dkim.service';
+import { EmailDnsWatchService } from './services/email-dns-watch.service';
 import { SmtpSendService } from './smtp/smtp-send.service';
 import { SmtpSendPrecheckService } from './smtp/smtp-send-precheck.service';
 import { StalwartJmapService } from './stalwart/stalwart-core.service';
@@ -33,6 +34,7 @@ import {
   EmailWebhookSubscriptionService, EmailWebhookSubscriptionCrudService, EmailWebhookDispatchService,
 } from './services/email-webhook-split-index';
 import { WebhookSignatureService } from './services/webhook-signature.service';
+import { WebmailSsoService } from './services/webmail-sso.service';
 import { EmailInboundService } from './services/inbound.service';
 import { EmailCatchallCrudService } from './services/email-catchall-crud.service';
 import { EmailCatchallDeliveryService } from './services/email-catchall-delivery.service';
@@ -80,11 +82,11 @@ export const emailProviders = [
   BounceParserService, BounceRuleMatcherService,
   EmailWebhookSubscriptionService, EmailWebhookSubscriptionCrudService, EmailWebhookDispatchService,
   EmailInboundService,
-  WebhookSignatureService, EmailCatchallCrudService, EmailCatchallDeliveryService, SmtpSendService, SmtpSendPrecheckService,
+  WebhookSignatureService, WebmailSsoService, EmailCatchallCrudService, EmailCatchallDeliveryService, SmtpSendService, SmtpSendPrecheckService,
   BounceHandlerService, RateLimitService,
   EmailRateLimitService, EmailRateLimitStoreService, EmailRateLimitCheckerService,
   MailboxCleanupService, DomainCleanupService,
-  MailDnsService, DkimService,
+  MailDnsService, DkimService, EmailDnsWatchService,
   StalwartJmapService, StalwartAccountService, StalwartIdentityService,
   StalwartEmailProvider, { provide: EMAIL_PROVIDER, useExisting: StalwartEmailProvider },
   WebhookService, EmailMailboxListService, EmailBootstrapService, PlatformMailService, MailConsoleService,

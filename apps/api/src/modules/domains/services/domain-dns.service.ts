@@ -202,11 +202,11 @@ export class DomainDnsService {
     if (same.length > 0) {
       const record = same[0];
       if (record.content === opts.content) {
-        await this.trackRecord(opts, record);
+        await this.trackRecord(opts, record.id, record);
         return 'unchanged';
       }
       await provider.updateRecord({ ...opts, recordId: record.id });
-      await this.trackRecord(opts, record);
+      await this.trackRecord(opts, record.id, record);
       return 'updated';
     }
 
@@ -223,15 +223,17 @@ export class DomainDnsService {
         (blocking.type === 'A' && blocking.content === serverIp) ||
         (blocking.type === 'CNAME' && blocking.content === opts.content);
       if (pointsAtPlatform) {
-        await this.trackRecord(opts, blocking);
+        await this.trackRecord(opts, blocking.id, blocking);
         return 'unchanged';
       }
       await provider.updateRecord({ ...opts, recordId: blocking.id });
-      await this.trackRecord(opts, blocking);
+      await this.trackRecord(opts, blocking.id, blocking);
       return 'updated';
     }
 
-    await provider.createRecord({
+    // The provider assigns the id the release step updates against — keep it,
+    // or a restore has to create a duplicate instead of writing back in place.
+    const created = await provider.createRecord({
       zoneId: opts.zoneId,
       type: opts.type,
       name: opts.name,
@@ -240,7 +242,7 @@ export class DomainDnsService {
       proxied: opts.proxied,
       priority: opts.priority,
     });
-    await this.trackRecord(opts, null);
+    await this.trackRecord(opts, created?.id ?? null, null);
     return 'created';
   }
 
@@ -255,7 +257,8 @@ export class DomainDnsService {
    */
   private async trackRecord(
     opts: CreateRecordOpts & { domainId?: string },
-    replacedFrom: DnsRecord | null,
+    providerRecordId: string | null,
+    original: DnsRecord | null,
   ) {
     if (!opts.domainId) return;
     const checksum = crypto
@@ -286,11 +289,14 @@ export class DomainDnsService {
           managedBy: 'platform',
           source: 'deployment',
           checksum,
+          // The release step updates against this provider record, not by
+          // name: without it a restore creates a duplicate.
+          providerRecordId,
           // The first write remembers what stood there before (or nothing).
-          originalValue: replacedFrom ? replacedFrom.content : null,
-          originalTtl: replacedFrom?.ttl ?? null,
-          originalPriority: replacedFrom?.priority ?? null,
-          originalProxied: replacedFrom?.proxied ?? null,
+          originalValue: original ? original.content : null,
+          originalTtl: original?.ttl ?? null,
+          originalPriority: original?.priority ?? null,
+          originalProxied: original?.proxied ?? null,
           lastSyncedAt: new Date(),
         },
       });
@@ -306,12 +312,15 @@ export class DomainDnsService {
       proxied: opts.proxied ?? false,
       checksum,
       lastSyncedAt: new Date(),
+      // The provider record the platform now owns, so a restore can write
+      // back in place.
+      providerRecordId: providerRecordId ?? existing.providerRecordId,
     };
-    if (replacedFrom && existing.originalValue === null) {
-      patch.originalValue = replacedFrom.content;
-      patch.originalTtl = replacedFrom.ttl ?? null;
-      patch.originalPriority = replacedFrom.priority ?? null;
-      patch.originalProxied = replacedFrom.proxied ?? null;
+    if (original && existing.originalValue === null) {
+      patch.originalValue = original.content;
+      patch.originalTtl = original.ttl ?? null;
+      patch.originalPriority = original.priority ?? null;
+      patch.originalProxied = original.proxied ?? null;
     }
     await this.prisma.managedDnsRecord.update({
       where: { id: existing.id },

@@ -40,4 +40,31 @@ describe('the build-config limits, at the edge', () => {
   it('leaves the limits out when nobody set them', () => {
     expect(problems({ port: 3000 })).toHaveLength(0);
   });
+
+  it('accepts each gate mode and a manifest of named requirements', () => {
+    expect(problems({ envGate: 'fail' })).toHaveLength(0);
+    expect(problems({ envGate: 'warn' })).toHaveLength(0);
+    expect(problems({ envGate: 'off' })).toHaveLength(0);
+    expect(
+      problems({
+        envRequirements: [
+          { key: 'DATABASE_URL', required: true, stage: 'runtime', visibility: 'private' },
+          { key: 'PORT' },
+        ],
+      }),
+    ).toHaveLength(0);
+  });
+
+  it('refuses a gate mode that is not one of the three', () => {
+    expect(problems({ envGate: 'skip' as never })).toContain('envGate');
+  });
+
+  it('refuses a manifest row without a name, and a row with a stage that is not a stage', () => {
+    expect(problems({ envRequirements: [{ required: true }] as never })).toContain(
+      'envRequirements',
+    );
+    expect(
+      problems({ envRequirements: [{ key: 'A', stage: 'nightly' as never }] }),
+    ).toContain('envRequirements');
+  });
 });

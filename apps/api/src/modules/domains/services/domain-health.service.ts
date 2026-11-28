@@ -7,6 +7,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '@/prisma/prisma.service';
 import { EventService } from '@/modules/events/event.service';
+import { DkimService } from '@/modules/email/dns/dkim.service';
 import { DomainChecksService } from './domain-checks.service';
 import { DomainAccessService } from './domain-access.service';
 import { DomainDnsService } from './domain-dns.service';
@@ -23,6 +24,7 @@ export class DomainHealthService {
     private checks: DomainChecksService,
     private access: DomainAccessService,
     private dns: DomainDnsService,
+    private dkimService: DkimService,
   ) {}
 
   async checkHealth(domainId: string) {
@@ -259,6 +261,7 @@ export class DomainHealthService {
       ttl?: number;
       status: 'ok' | 'missing' | 'pending';
       category: 'deployment' | 'email' | 'verification';
+      notes?: string;
     }> = [];
     const isApex = domain.apexDomain;
 
@@ -304,12 +307,13 @@ export class DomainHealthService {
       category: 'verification',
     });
 
-    // Email records (MX)
+    // Email records — the values the email module actually writes
+    // (MailDnsService.setupEmailDns). The health check and the writer must
+    // agree, or a "broken" record is one the repair will keep rewriting.
     records.push({
-      type: 'MX',
-      name: '@',
-      value: `mx1.${domain.domain}`,
-      priority: 10,
+      type: 'A',
+      name: `mail.${domain.domain}`,
+      value: this.config.get<string>('SERVER_IP', ''),
       ttl: 300,
       status: 'pending',
       category: 'email',
@@ -317,8 +321,8 @@ export class DomainHealthService {
     records.push({
       type: 'MX',
       name: '@',
-      value: `mx2.${domain.domain}`,
-      priority: 20,
+      value: `mail.${domain.domain}`,
+      priority: 10,
       ttl: 300,
       status: 'pending',
       category: 'email',
@@ -328,33 +332,147 @@ export class DomainHealthService {
     records.push({
       type: 'TXT',
       name: '@',
-      value: `v=spf1 mx include:${domain.domain} ~all`,
+      value: 'v=spf1 mx ~all',
       ttl: 300,
       status: 'pending',
       category: 'email',
     });
 
-    // DKIM record
-    records.push({
-      type: 'TXT',
-      name: `default._domainkey.${domain.domain}`,
-      value: 'v=DKIM1; k=ed25519; p=...',
-      ttl: 300,
-      status: 'pending',
-      category: 'email',
-    });
+    // DKIM records — the ones Stalwart currently signs with (it rotates
+    // them), not a hardcoded selector.
+    let liveDkim: Array<{ name: string; value: string }> = [];
+    try {
+      liveDkim = await this.dkimService.listDkimRecords(domain.domain);
+    } catch {
+      /* Stalwart unreachable — the row below says so honestly */
+    }
+    if (liveDkim.length > 0) {
+      for (const record of liveDkim) {
+        records.push({
+          type: 'TXT',
+          name: record.name,
+          value: record.value,
+          ttl: 300,
+          status: 'pending',
+          category: 'email',
+        });
+      }
+    } else {
+      records.push({
+        type: 'TXT',
+        name: `?._domainkey.${domain.domain}`,
+        value: 'v=DKIM1; (from the mail server; unavailable now)',
+        ttl: 300,
+        status: 'pending',
+        category: 'email',
+      });
+    }
 
     // DMARC record
     records.push({
       type: 'TXT',
       name: '_dmarc',
-      value: 'v=DMARC1; p=quarantine; rua=mailto:dmarc@deploy.fidscript.com',
+      value: `v=DMARC1; p=quarantine; rua=mailto:dmarc@${domain.domain}; pct=100`,
       ttl: 300,
       status: 'pending',
       category: 'email',
     });
 
+    // ── The status each record actually holds, right now ──────────────────
+    // The record list above is what the domain SHOULD hold. This is what it
+    // DOES hold. A connected account's zone is the authority — it is read
+    // straight from the provider, so a record the platform just wrote shows
+    // as live without waiting for the public resolvers to catch up. Without
+    // a connection the platform can only ask the open internet (DoH), and
+    // a network failure says "can't tell", not "missing".
+    await this.resolveRecordStatuses(domain, projectId, records);
+
     return { domainId, domain: domain.domain, records };
+  }
+
+  /**
+   * Fill in the real status of each wished record: `ok` where the value is
+   * live, `missing` where it is not, `pending` only where it cannot be told.
+   * Mutates `records` in place and sets a short `notes` line explaining
+   * anything that is not simply `ok`.
+   */
+  private async resolveRecordStatuses(
+    domain: { domain: string; apexDomain: boolean; dnsMode: string },
+    projectId: string,
+    records: Array<{
+      type: string;
+      name: string;
+      value: string;
+      category: 'deployment' | 'email' | 'verification';
+      status: 'ok' | 'missing' | 'pending';
+      notes?: string;
+    }>,
+  ): Promise<void> {
+    // The provider's zone, when the account is connected — authoritative.
+    let live: Map<string, Set<string>> | null = null;
+    const provider = await this.dns
+      .getProjectProvider(projectId)
+      .catch(() => null);
+    if (provider) {
+      try {
+        const zoneId = await provider.getZoneId(domain.domain);
+        if (zoneId) {
+          const zoneRecords = await provider.listRecords({ zoneId });
+          live = new Map();
+          for (const record of zoneRecords) {
+            const key = `${record.type}:${record.name}`;
+            const values = live.get(key) ?? new Set<string>();
+            values.add(record.content);
+            live.set(key, values);
+          }
+        }
+      } catch {
+        live = null;
+      }
+    }
+
+    // The full name a record lives at. Deployment records (the apex A or the
+    // non-apex CNAME) always sit at the domain itself; the rest are relative
+    // to the zone, where a bare label is a subdomain and a dotted name is
+    // already full.
+    const wantedFor = (record: (typeof records)[number]): string => {
+      if (record.category === 'deployment') return domain.domain;
+      if (record.name === '@') return domain.domain;
+      if (!record.name.includes('.')) return `${record.name}.${domain.domain}`;
+      return record.name;
+    };
+
+    for (const record of records) {
+      const wanted = wantedFor(record);
+      if (live) {
+        // The provider's zone: presence is a fact, not a guess.
+        const values = live.get(`${record.type}:${wanted}`);
+        if (values && values.has(record.value)) {
+          record.status = 'ok';
+        } else {
+          record.status = 'missing';
+          record.notes = 'Not in the connected account’s zone yet.';
+        }
+        continue;
+      }
+
+      // No connected account: ask the open internet.
+      const { values, definite } = await this.checks.dohLookup(
+        wanted,
+        record.type,
+      );
+      if (values.includes(record.value)) {
+        record.status = 'ok';
+      } else if (definite) {
+        record.status = 'missing';
+        record.notes =
+          'Not visible to public DNS yet — it may still be propagating, or not set.';
+      } else {
+        record.status = 'pending';
+        record.notes =
+          'Could not be checked right now — no DNS account is connected and the lookup failed.';
+      }
+    }
   }
 
   async autoConfigureDnsRecords(

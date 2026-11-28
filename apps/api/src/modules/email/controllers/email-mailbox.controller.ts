@@ -59,13 +59,27 @@ export class EmailMailboxController {
   }
 
   @Post(':mailboxId/reset-password')
-  @ApiOperation({ summary: 'Reset mailbox password — returns new password once' })
+  @ApiOperation({ summary: 'Replace the mailbox password — the person’s new one, or a generated one; the provider confirms it signs in' })
   resetMailboxPassword(
     @Param('projectId') projectId: string,
     @Param('mailboxId') mailboxId: string,
     @Body() dto: ResetMailboxPasswordDto,
   ) {
     return this.mailboxService.resetMailboxPassword(projectId, mailboxId, dto);
+  }
+
+  @Post(':mailboxId/resend-onboarding')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Send the account setup instructions to the holder’s personal email again' })
+  resendOnboarding(@Param('projectId') projectId: string, @Param('mailboxId') mailboxId: string) {
+    return this.mailboxService.resendOnboarding(projectId, mailboxId);
+  }
+
+  @Post(':mailboxId/webmail-sso')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Mint a short-lived signed link that opens webmail already signed in as this mailbox' })
+  issueWebmailSso(@Param('projectId') projectId: string, @Param('mailboxId') mailboxId: string) {
+    return this.mailboxService.issueWebmailSso(projectId, mailboxId);
   }
 
   @Delete(':mailboxId')

@@ -10,7 +10,8 @@ import { RegistryCatalogueService } from './registry-catalogue.service';
  */
 function makeService(domain = 'fidscript.com') {
   const config = { get: jest.fn((key: string, fallback?: string) => (key === 'PLATFORM_DOMAIN' ? domain : fallback)) };
-  return new RegistryCatalogueService(config as any);
+  const prisma = { registryScopeAccess: { findMany: jest.fn(async () => []) } };
+  return new RegistryCatalogueService(config as any, prisma as any);
 }
 
 describe('the package manager', () => {

@@ -31,6 +31,10 @@ import { DockerfileBuildProvider } from './providers/dockerfile-build.provider';
 import { NodeBuildpackProvider } from './providers/node-buildpack.provider';
 import { BuildProviderFactory } from './providers/build-provider.factory';
 import { DockerBuildWorkspaceService } from './providers/docker-build-workspace.service';
+import { RegistryPackageOverlayService } from './runner/registry-package-overlay.service';
+import { EnvDiscoveryService } from './env/discovery.service';
+import { EnvValidationService } from './env/validation.service';
+import { DeploymentEnvCheckService } from './services/deployment-env-check.service';
 import { StorageModule } from '@/modules/storage/storage.module';
 import { AppAuthModule } from '@/modules/app-auth/app-auth.module';
 import { AuthModule } from '@/modules/auth/auth.module';
@@ -84,6 +88,16 @@ import { DomainsModule } from '@/modules/domains/domains.module';
     BuildConcurrencyService,
     DeploymentGcService,
     DockerBuildWorkspaceService,
+    // The project's chosen registry packages, merged into each build's
+    // manifest — the write the platform makes next to its own Dockerfile.
+    RegistryPackageOverlayService,
+    // The environment layer: discovery and validation, shared by the
+    // pre-flight endpoint and the runner gate — one engine, both voices.
+    EnvDiscoveryService,
+    EnvValidationService,
+    // The advisory pre-flight: the gate's own check, run before a build
+    // so the operator reads the misses without a failed deployment.
+    DeploymentEnvCheckService,
     DockerfileBuildProvider,
     NodeBuildpackProvider,
     BuildProviderFactory,

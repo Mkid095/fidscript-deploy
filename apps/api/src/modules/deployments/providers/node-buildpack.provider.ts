@@ -143,6 +143,16 @@ export class NodeBuildpackProvider implements BuildProvider {
     return this.detect(ws);
   }
 
+  /**
+   * The framework id the environment layer classifies with — the same
+   * detection, stripped to the id; 'unknown' means "the adapters stay
+   * generic, the operator's manifest stands on its own".
+   */
+  async detectFrameworkId(ws: string): Promise<string | undefined> {
+    const info = await this.detect(ws);
+    return info.framework === 'unknown' ? undefined : info.framework;
+  }
+
   /** Convert a FrameworkInfo into the API-facing BuildPlan shape. */
   toBuildPlan(info: FrameworkInfo): BuildPlan {
     const meta = FRAMEWORK_META[info.framework] ?? FRAMEWORK_META.unknown;

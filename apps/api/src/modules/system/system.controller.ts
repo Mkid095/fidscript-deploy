@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Param, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Post, Param, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 
 import { PlatformAdminGuard } from '@/modules/auth/guards/platform-admin.guard';
@@ -62,9 +62,9 @@ export class SystemController {
   @Post('space/reclaim')
   @ApiOperation({
     summary:
-      'Reclaim what is actually reclaimable — dangling images, stopped containers, unused networks, and build cache nothing references. Volumes, tagged images and running containers are never touched.',
+      'Reclaim space. mode "safe" (default): dangling images, stopped containers, unused networks, unreferenced build cache. mode "deep": all of that plus the entire build cache, unused images of any age, and unused networks. Volumes and running containers are never touched.',
   })
-  async spaceReclaim() {
-    return this.space.reclaim();
+  async spaceReclaim(@Body() body: { mode?: 'safe' | 'deep' }) {
+    return this.space.reclaim(body?.mode === 'deep');
   }
 }

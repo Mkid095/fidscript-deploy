@@ -64,9 +64,23 @@ export class EmailSyncPollService {
     const changesResp = await this.stalwart.jmapCall([
       ['Email/queryChanges', { accountId, sinceState, maxChanges: BATCH_SIZE, fetchRecords: false }, '0'],
     ]);
-    return changesResp.methodResponses[0]?.[1] as {
-      newState: string; createdIds: string[]; updatedIds: string[];
+    // JMAP's queryChanges reports `added`/`removed`/`newQueryState` —
+    // not createdIds/updatedIds. `added` entries may be id strings or
+    // {id, index} objects, depending on the implementation.
+    const raw = changesResp.methodResponses[0]?.[1] as {
+      newQueryState?: string;
+      added?: Array<string | { id?: string; index?: number }>;
+      removed?: Array<string | { id?: string; index?: number }>;
     } | null;
+    if (!raw) return null;
+    const parseIds = (
+      list: Array<string | { id?: string; index?: number }> | undefined,
+    ) => (list ?? []).map((x) => (typeof x === 'string' ? x : x.id ?? ''));
+    return {
+      newState: raw.newQueryState ?? '',
+      createdIds: parseIds(raw.added),
+      updatedIds: [],
+    };
   }
 
   private async fetchEmails(accountId: string, ids: string[]): Promise<EmailRow[] | null> {

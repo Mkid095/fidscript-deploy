@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '@/prisma/prisma.service';
 import { EventService } from '@/modules/events/event.service';
-import { MailDnsService } from '@/modules/email/dns/mail-dns.service';
+import { MailDnsService, EmailDnsSetupResult } from '@/modules/email/dns/mail-dns.service';
 import { DomainCleanupService } from '@/modules/email/services/domain-cleanup.service';
 import { CreateEmailDomainDto } from '@/modules/email/dto/create-email-domain.dto';
 import * as crypto from 'crypto';
@@ -129,10 +129,14 @@ export class EmailDomainService {
       });
     }
 
-    // Write the four records through the project's own connection.
+    // Write the five records through the project's own connection. Each
+    // record type reports independently — a DKIM hiccup can no longer
+    // silently leave the MX unpublished (the old abort-the-whole-write
+    // shape is how a domain sat on a third-party relay for months).
+    let dnsResult: EmailDnsSetupResult | null = null;
     let setupError: string | null = null;
     try {
-      await this.mailDnsService.setupEmailDns(projectId, name);
+      dnsResult = await this.mailDnsService.setupEmailDns(projectId, name);
     } catch (err) {
       // No connection, or a zone we cannot reach: the records could not be
       // written, so say what is missing rather than failing opaquely.
@@ -143,6 +147,11 @@ export class EmailDomainService {
     // until this says otherwise.
     const checks = await this.mailDnsService.verifyEmailDns(projectId, name);
     const allVerified = checks.dkim && checks.spf && checks.dmarc && checks.mx;
+    const allRecordsOk =
+      dnsResult !== null &&
+      [dnsResult.dkim, dnsResult.mx, dnsResult.aRecord, dnsResult.spf, dnsResult.dmarc].every(
+        (r) => r.ok,
+      );
     // VERIFIED is a claim: it means the records were written and are
     // waiting for confirmation. A write that failed is not a claim — the
     // domain stays PENDING, and what failed is said out loud below.
@@ -153,12 +162,16 @@ export class EmailDomainService {
         spfVerified: checks.spf,
         dmarcVerified: checks.dmarc,
         mxVerified: checks.mx,
-        status:
-          allVerified
-            ? 'ACTIVE'
-            : setupError === null && emailDomain.status === 'PENDING'
-              ? 'VERIFIED'
-              : emailDomain.status,
+        ...(checks.dkimNames.length > 0
+          ? {
+              dkimSelector: checks.dkimNames[0].split('._domainkey.')[0] ?? null,
+            }
+          : {}),
+        status: allVerified
+          ? 'ACTIVE'
+          : allRecordsOk && emailDomain.status === 'PENDING'
+            ? 'VERIFIED'
+            : emailDomain.status,
         ...(allVerified ? { verifiedAt: new Date() } : {}),
       },
     });
@@ -166,7 +179,12 @@ export class EmailDomainService {
     await this.eventService.emit(
       'email.domain_setup',
       projectId,
-      { domainId: emailDomain.id, domain: name, ...checks, status: emailDomain.status },
+      {
+        domainId: emailDomain.id,
+        domain: name,
+        ...checks,
+        status: emailDomain.status,
+      },
       {},
     );
 
@@ -177,10 +195,22 @@ export class EmailDomainService {
       spf: checks.spf,
       dkim: checks.dkim,
       dmarc: checks.dmarc,
+      // Where the apex MX actually points — a third-party host is the
+      // "pending but wrong" state the screen must be able to name.
+      mxActualHost: checks.mxActualHost,
       // The records' own truth: whether they were written at all, and what
       // stopped a write that did not go through. A record that was not
       // written is not "verified" — the screen says so.
-      recordsWritten: setupError === null,
+      recordsWritten: allRecordsOk,
+      recordDetails: dnsResult
+        ? {
+            dkim: dnsResult.dkim,
+            mx: dnsResult.mx,
+            aRecord: dnsResult.aRecord,
+            spf: dnsResult.spf,
+            dmarc: dnsResult.dmarc,
+          }
+        : null,
       ...(setupError ? { error: setupError } : {}),
     };
   }
@@ -204,7 +234,12 @@ export class EmailDomainService {
       const dnsResult = await this.mailDnsService.setupEmailDns(projectId, domain.domain);
       await this.prisma.emailDomain.update({
         where: { id: domainId },
-        data: { status: 'VERIFIED', ownershipToken: null, dkimPublicKey: dnsResult.dkimPublicKey },
+        data: {
+          status: 'VERIFIED',
+          ownershipToken: null,
+          // The live Stalwart key this run published (rotates over time).
+          dkimPublicKey: dnsResult.dkimRecords[0]?.value ?? null,
+        },
       });
       await this.eventService.emit('email.domain_verified', projectId, {
         domainId, domain: domain.domain, step: 'ownership',
@@ -222,7 +257,11 @@ export class EmailDomainService {
           spfVerified: result.spf,
           dmarcVerified: result.dmarc,
           mxVerified: result.mx,
-          dkimSelector: result.dkim ? 'default' : null,
+          // The selector Stalwart actually signs with (rotates over time),
+          // not a hardcoded 'default' that exists on no key of this build.
+          dkimSelector: result.dkim
+            ? (result.dkimNames[0]?.split('._domainkey.')[0] ?? null)
+            : null,
           ...(allVerified ? { status: 'ACTIVE', verifiedAt: new Date() } : {}),
         },
       });

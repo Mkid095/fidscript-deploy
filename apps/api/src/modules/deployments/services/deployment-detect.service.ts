@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { DockerBuildWorkspaceService } from '@/modules/deployments/providers/docker-build-workspace.service';
 import { NodeBuildpackProvider } from '@/modules/deployments/providers/node-buildpack.provider';
 import { UserGithubService } from '@/modules/app-auth/services/user-github.service';
+import { parseEnvFileText, ENV_EXAMPLE_FILES } from '@/modules/deployments/env/parse';
 
 /**
  * What is in a repository.
@@ -16,13 +17,12 @@ import { UserGithubService } from '@/modules/app-auth/services/user-github.servi
  * network than the deployment it describes.
  */
 
-/** The files a repository uses to say which variables it wants. */
-const ENV_EXAMPLE_FILES = ['.env.example', '.env.sample', '.env.template'];
-
 /**
- * The variable names a `.env.example` asks for — the names only, never a
- * value: an example file's placeholder is not a secret, but it is not a
- * value either, and the wizard's rows are for the operator to fill.
+ * The variable names a repository's env example files ask for — the names
+ * only, never a value: an example file's placeholder is not a secret, but
+ * it is not a value either, and the wizard's rows are for the operator to
+ * fill. The same parser the deployment's environment gate reads with, so
+ * what the wizard offers is exactly what the gate will check.
  */
 export function readEnvExampleKeys(workspace: string): string[] {
   const keys = new Set<string>();
@@ -31,14 +31,7 @@ export function readEnvExampleKeys(workspace: string): string[] {
     if (!existsSync(path)) continue;
     try {
       const text = readFileSync(path, 'utf8');
-      for (const line of text.split('\n')) {
-        const trimmed = line.trim();
-        if (!trimmed || trimmed.startsWith('#')) continue;
-        const eq = trimmed.indexOf('=');
-        if (eq <= 0) continue;
-        const key = trimmed.slice(0, eq).trim().replace(/^export\s+/, '');
-        if (/^[A-Z][A-Z0-9_]*$/.test(key)) keys.add(key);
-      }
+      for (const entry of parseEnvFileText(text)) keys.add(entry.key);
     } catch {
       // A file that cannot be read is not a failure of detection.
     }

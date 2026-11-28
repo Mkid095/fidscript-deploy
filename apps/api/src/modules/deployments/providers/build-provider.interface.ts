@@ -87,6 +87,16 @@ export interface BuildProvider {
   name: string;
 
   /**
+   * The framework id the provider detected in the source tree, when it
+   * knows one — the environment layer's adapters classify with it
+   * (a public bundler variable means something different in Next.js than
+   * in a plain service). Providers that do not detect a framework leave
+   * it absent, and the classification falls back to the generic one:
+   * nothing is assumed, and the operator's manifest says what is required.
+   */
+  detectFrameworkId?(workspace: string): Promise<string | undefined>;
+
+  /**
    * Validate that the source can be built by this provider.
    * Called before build starts — should fail fast with a descriptive message.
    * @throws Error with a user-friendly message if validation fails

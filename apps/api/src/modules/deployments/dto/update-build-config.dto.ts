@@ -3,11 +3,54 @@ import {
   IsOptional,
   IsNumber,
   IsArray,
+  IsIn,
+  IsBoolean,
+  IsEnum,
+  ValidateNested,
   Max,
   Min,
 } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
+import {
+  EnvRequirement,
+  EnvGateMode,
+} from '@/modules/deployments/env/types';
 
+/**
+ * One row of the operator's own requirements manifest.
+ *
+ * The names and the metadata only: which variable, whether the deployment
+ * may not proceed without it, and the stage at which it is needed. The
+ * value of the variable is set in the (encrypted) project environment and
+ * never travels here — the manifest is a promise about a name, not a
+ * secret under a name.
+ */
+export class EnvRequirementDto {
+  @ApiPropertyOptional({ description: 'The variable name, e.g. "DATABASE_URL".' })
+  @IsString()
+  key: string;
+
+  @ApiPropertyOptional({ description: 'Whether the deployment may not proceed without it.' })
+  @IsBoolean()
+  @IsOptional()
+  required?: boolean;
+
+  @ApiPropertyOptional({ description: 'The stage it is needed at: build, runtime, or both.' })
+  @IsEnum(['build', 'runtime', 'both'])
+  @IsOptional()
+  stage?: EnvRequirement['stage'];
+
+  @ApiPropertyOptional({ description: 'Who may read its value: public, private, or internal.' })
+  @IsEnum(['public', 'private', 'internal'])
+  @IsOptional()
+  visibility?: EnvRequirement['visibility'];
+
+  @ApiPropertyOptional({ description: 'A short note an operator can read.' })
+  @IsString()
+  @IsOptional()
+  note?: string;
+}
 /**
  * Update build configuration.
  *
@@ -38,6 +81,32 @@ export class UpdateBuildConfigDto {
   @IsString({ each: true })
   @IsOptional()
   requiredEnvVars?: string[];
+
+  @ApiPropertyOptional({
+    description:
+      'The environment gate: what a missing required variable may do to a ' +
+      'deployment. "fail" stops the build naming it (the default for new ' +
+      'projects); "warn" proceeds and says so in the log; "off" turns off ' +
+      'the auto-discovered enforcement only — the operator manifest and the ' +
+      'Docker engine still bind.',
+    enum: ['fail', 'warn', 'off'],
+  })
+  @IsIn(['fail', 'warn', 'off'])
+  @IsOptional()
+  envGate?: EnvGateMode;
+
+  @ApiPropertyOptional({
+    description:
+      'The operator own requirements, on top of what the repository declares. ' +
+      'Names and metadata only; the values live in the project environment. ' +
+      'An empty array clears the manifest.',
+    type: [EnvRequirementDto],
+  })
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => EnvRequirementDto)
+  @IsOptional()
+  envRequirements?: EnvRequirementDto[];
 
   @ApiPropertyOptional({ description: 'Override: the dependency install command (e.g. "npm ci")' })
   @IsString()

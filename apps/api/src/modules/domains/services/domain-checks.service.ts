@@ -230,6 +230,38 @@ export class DomainChecksService {
   }
 
   /**
+   * What the public internet sees for one (name, type), right now.
+   *
+   * `definite` says whether the answer is trustworthy: a 200 (answers or
+   * none) and a DoH NXDOMAIN/SERVFAIL (3xx) are definite; a network failure
+   * is not, and the caller must say "can't tell" rather than guess. This is
+   * the manual-domain fallback for a record's live status — the provider's
+   * own zone is the authority when the account is connected, and this is the
+   * best the platform can do when it is not.
+   */
+  async dohLookup(
+    name: string,
+    type: string,
+  ): Promise<{ values: string[]; definite: boolean }> {
+    try {
+      const resp = await this.dnsQuery(name, type);
+      const values = (resp.data?.Answer ?? []).map((a: any) =>
+        String(a.data ?? ''),
+      );
+      return { values, definite: true };
+    } catch (err) {
+      // DoH reports NXDOMAIN/SERVFAIL/NOTAUTH as 3xx, and axios throws on
+      // any non-2xx: an absent record is a definite "missing", a dead
+      // network is not.
+      const status = (err as any)?.response?.status;
+      if (typeof status === 'number' && status >= 300 && status < 400) {
+        return { values: [], definite: true };
+      }
+      return { values: [], definite: false };
+    }
+  }
+
+  /**
    * Returns all relevant DNS record types for fingerprinting a domain.
    * Used by DomainReconciliationService to detect DNS changes.
    */

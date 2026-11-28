@@ -33,7 +33,10 @@ import { emailProviders } from './email-module.providers';
 
 @Module({
   imports: [
-    DomainsModule,
+    // forwardRef: the domains module's repair pipeline uses the email
+    // module's DNS writer (MailDnsService) as the source of truth, so the
+    // two import each other and both declare the edge as forwardRef.
+    forwardRef(() => DomainsModule),
     forwardRef(() => QueuesModule),
     forwardRef(() => StorageModule),
     InfrastructureModule,

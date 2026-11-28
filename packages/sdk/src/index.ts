@@ -57,6 +57,7 @@ import { GithubModule } from './modules/github';
 import { InstallationModule } from './modules/installation';
 import { InstantModule } from './modules/instant';
 import { ApplicationsModule } from './modules/applications';
+import { RegistryModule } from './modules/registry';
 import { OverviewModule } from './modules/overview';
 import { WhatsappModule } from './modules/whatsapp';
 import { NotificationsModule } from './modules/notifications';
@@ -71,8 +72,9 @@ import {
 export { FidscriptClient, FidscriptClientOptions };
 export { FidscriptError, AuthError, NotFoundError, ValidationError, RateLimitError };
 export type { PlatformOverview, OverviewProject, OverviewDeployment, OverviewAlert, OverviewActivity } from './modules/overview';
-export { AuthModule, ProjectsModule, DeploymentsModule, StorageModule, DatabasesModule, DomainsModule, EmailModule, FunctionsModule, QueuesModule, CronModule, RealtimeModule, MonitoringModule, LoggingModule, TemplatesModule, GithubModule, InstallationModule, NotificationsModule, InstantModule, ApplicationsModule, OverviewModule, WhatsappModule };
+export { AuthModule, ProjectsModule, DeploymentsModule, StorageModule, DatabasesModule, DomainsModule, EmailModule, FunctionsModule, QueuesModule, CronModule, RealtimeModule, MonitoringModule, LoggingModule, TemplatesModule, GithubModule, InstallationModule, NotificationsModule, InstantModule, ApplicationsModule, OverviewModule, WhatsappModule, RegistryModule };
 export type { Application, InstallJob } from './modules/applications';
+export type { ProjectRegistryOverview, RegistryConnectionView, CataloguePackage, CatalogueResult, RegistryConfiguration } from './modules/registry';
 export type { InstantAppStatus, InstantClientConfig } from './modules/instant';
 export type { WhatsappInstance, WhatsappState } from './modules/whatsapp';
 export { AdminMailboxModule, AdminAttachmentConfigModule, AdminMailConnectionModule, type PlatformMailboxMessage, type PlatformMailboxSummary, type PlatformMailboxesResponse, type CreatePlatformMailboxResponse, type ListPlatformMessagesResponse, type AdminSendMailResponse, type AdminAttachmentConfig, type StorageBackend, type MailboxMessage, type EmailDomain, type EmailDomainCreated, type Mailbox, type EmailAlias, type MailConnectionInfo };
@@ -108,6 +110,8 @@ export interface FidscriptSDK {
   overview: OverviewModule;
   /** The WhatsApp platform, from the operator's side. */
   whatsapp: WhatsappModule;
+  /** The registry, at project level: the project's slice of the platform's. */
+  registry: RegistryModule;
 }
 
 export function createFidscript(options: {
@@ -141,5 +145,6 @@ export function createFidscript(options: {
     applications: new ApplicationsModule(client),
     overview: new OverviewModule(client),
     whatsapp: new WhatsappModule(client),
+    registry: new RegistryModule(client),
   };
 }

@@ -106,6 +106,20 @@ export class DomainCleanupService {
    * Put a released domain's zone back: restore the originals the platform
    * overwrote, remove the records the platform created.
    */
+  /**
+   * Put one domain's zone back the way it was, without deleting the domain
+   * row. Cross-project take-over uses it: the name moves to a new project,
+   * and the previous owner's captured records go back to what stood there.
+   */
+  async releaseDomain(projectId: string, domainId: string): Promise<void> {
+    const domain = await this.prisma.domain.findUnique({
+      where: { id: domainId },
+      select: { id: true, domain: true, dnsMode: true, isCustom: true },
+    });
+    if (!domain) return;
+    await this.releaseRecords(projectId, domain);
+  }
+
   private async releaseRecords(projectId: string, domain: { id: string; domain: string; dnsMode: string; isCustom: boolean }) {
     const records = await this.prisma.managedDnsRecord.findMany({
       where: { domainId: domain.id, managedBy: 'platform' },

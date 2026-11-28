@@ -49,7 +49,12 @@ export class EmailSyncEmailMapperService {
   mapEmailRow(email: EmailRow): MappedEmail | null {
     const blobId: string = email.id ?? '';
     if (!blobId) return null;
-    const jmapMessageId: string = (email.messageId as string) ?? email.id ?? '';
+    // JMAP `messageId` is a string[] (RFC 5321 allows several Message-ID
+    // headers); Stalwart returns it as an array — take the first.
+    const rawId = email.messageId;
+    const jmapMessageId: string = Array.isArray(rawId)
+      ? rawId[0] ?? ''
+      : (rawId as string) ?? email.id ?? '';
 
     const rawFrom = Array.isArray(email.from) ? email.from[0] : email.from;
     const rawTo = Array.isArray(email.to) ? email.to[0] : email.to;

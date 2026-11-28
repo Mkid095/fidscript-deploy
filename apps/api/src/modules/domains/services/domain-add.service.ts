@@ -4,6 +4,7 @@ import { PrismaService } from '@/prisma/prisma.service';
 import { EventService } from '@/modules/events/event.service';
 import { DomainMxService } from '@/modules/domains/services/domain-mx.service';
 import { DomainCloudflareAutoService } from '@/modules/domains/services/domain-cloudflare-auto.service';
+import { DomainCleanupService } from '@/modules/domains/services/domain-cleanup.service';
 import { DomainListService } from './domain-list.service';
 import { DomainAccessService } from './domain-access.service';
 import { reservedHostReason } from './reserved-hosts';
@@ -18,6 +19,7 @@ export class DomainAddService {
     private eventService: EventService,
     private domainMxService: DomainMxService,
     private cloudflareAuto: DomainCloudflareAutoService,
+    private cleanup: DomainCleanupService,
     private listService: DomainListService,
     private access: DomainAccessService,
     private configService: ConfigService,
@@ -85,6 +87,14 @@ export class DomainAddService {
       // old row's routing pointer drops, its linked mail is stood down, and
       // the row is released. The create below registers the name under this
       // project and re-points its records to this project's host.
+      //
+      // First, the old project's zone goes back: every record the platform
+      // wrote there is restored to its captured original (or removed), so a
+      // name moved between projects never leaves the previous owner's DNS
+      // in a half-taken state.
+      await this.cleanup
+        .releaseDomain(takenElsewhere.projectId, takenElsewhere.id)
+        .catch(() => undefined);
       await this.prisma.domain.update({
         where: { id: takenElsewhere.id },
         data: { deploymentId: null, isPrimary: false },
