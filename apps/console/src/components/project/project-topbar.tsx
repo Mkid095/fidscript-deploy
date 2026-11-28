@@ -1,95 +1,96 @@
 'use client';
 
-import { useState } from 'react';
 import Link from 'next/link';
-import { Check, Copy, ShieldCheck } from 'lucide-react';
+import { usePathname } from 'next/navigation';
+import { ChevronRight } from 'lucide-react';
+
+import { CopyButton } from '@/components/design/ui';
 
 /**
- * The project's top bar.
+ * The project's top bar, in the new design.
  *
- * It is the place the work lives: which project, and what is live on the
- * platform right now. It sits above the screen; the screen scrolls beneath
- * it. The way to the next deployment is the deployments screen itself —
- * the bar does not duplicate it.
- *
- * It names the **project**, not the screen: the screen's own title is the
- * page's, so this bar and the page are one bar a level apart, not one
- * title said twice.
+ * The breadcrumb says where the screen sits — Projects, the project, the
+ * screen — and the right side carries the address the project answers
+ * under, with the way to copy it. What is live on the platform right now
+ * sits in the same bar, in the small state.
  */
+const PAGE_LABELS: Array<{ match: string; label: string }> = [
+  { match: 'overview', label: 'Overview' },
+  { match: 'members', label: 'Members' },
+  { match: 'activity', label: 'Activity' },
+  { match: 'backend', label: 'Backend' },
+  { match: 'connect', label: 'Connect' },
+  { match: 'deployments', label: 'Deployments' },
+  { match: 'domains', label: 'Domains' },
+  { match: 'databases', label: 'Databases' },
+  { match: 'functions', label: 'Functions' },
+  { match: 'email', label: 'Email' },
+  { match: 'packages', label: 'Packages' },
+  { match: 'monitoring', label: 'Monitoring' },
+  { match: 'logs', label: 'Logs' },
+  { match: 'settings', label: 'Settings' },
+  { match: 'whatsapp', label: 'WhatsApp' },
+];
+
 export function ProjectTopbar({
   projectName,
+  projectSlug,
   liveUrl,
   liveState,
 }: {
   projectName: string;
+  projectSlug: string;
   /** The project's live application's address, when one is up. */
   liveUrl: string | null;
   liveState: 'live' | 'building' | 'none';
 }) {
-  const [copied, setCopied] = useState(false);
+  const pathname = usePathname();
+  const segment =
+    pathname
+      .split('/')
+      .filter((part) => part !== 'projects' && part !== projectSlug)[0] ??
+    '';
+  const page = PAGE_LABELS.find((entry) => segment.startsWith(entry.match));
 
-  const copy = async () => {
-    if (!liveUrl) return;
-    try {
-      await navigator.clipboard.writeText(liveUrl);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      /* the clipboard is not available — nothing to do */
-    }
-  };
+  const apex = `https://${projectSlug}.apps.${
+    process.env.NEXT_PUBLIC_PLATFORM_DOMAIN ?? 'fidscript.com'
+  }`;
 
   return (
-    <div className="border-b border-rail bg-surface px-4 py-3 sm:px-6">
-      <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-4">
-        {/* Which project, and the way back to them all. */}
-        <nav
-          aria-label="Breadcrumb"
-          className="flex min-w-0 items-center gap-2 text-xs font-mono text-text-dim"
+    <div className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-zinc-200 bg-white/80 px-6 backdrop-blur-xs dark:border-zinc-800/80 dark:bg-zinc-950/80 lg:px-10">
+      <div className="flex min-w-0 items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+        <Link
+          href="/projects"
+          className="hover:text-zinc-900 dark:hover:text-zinc-100"
         >
-          <Link href="/projects" className="transition-colors hover:text-text">
-            Projects
-          </Link>
-          <span aria-hidden>/</span>
-          <span className="truncate text-sm font-semibold text-text">
-            {projectName}
-          </span>
-        </nav>
+          Projects
+        </Link>
+        <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+        <Link
+          href={`/projects/${projectSlug}/overview`}
+          className="truncate font-medium text-zinc-900 dark:text-zinc-100"
+        >
+          {projectName}
+        </Link>
+        {page ? (
+          <>
+            <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">{page.label}</span>
+          </>
+        ) : null}
+      </div>
 
-        {/* What is live, and the way to the next deployment. */}
-        <div className="flex shrink-0 items-center gap-2.5">
-          {liveState === 'live' && liveUrl ? (
-            <div className="hidden items-center gap-2 rounded-lg border border-rail bg-surface-2 px-3 py-1.5 font-mono text-xs sm:flex">
-              <ShieldCheck className="size-3.5 text-success" aria-hidden />
-              <Link
-                href={liveUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="max-w-[200px] truncate text-text-muted transition-colors hover:text-text"
-              >
-                {liveUrl.replace(/^https?:\/\//, '')}
-              </Link>
-              <button
-                type="button"
-                onClick={copy}
-                aria-label="Copy the address"
-                className="text-text-dim transition-colors hover:text-text"
-              >
-                {copied ? (
-                  <Check className="size-3.5 text-success" aria-hidden />
-                ) : (
-                  <Copy className="size-3.5" aria-hidden />
-                )}
-              </button>
-            </div>
-          ) : liveState === 'building' ? (
-            <span className="hidden font-mono text-xs text-warning sm:inline">
-              building…
-            </span>
-          ) : null}
-        </div>
+      <div className="flex shrink-0 items-center gap-2">
+        {liveState === 'building' ? (
+          <span className="font-mono text-xs text-amber-600 dark:text-amber-400">
+            building…
+          </span>
+        ) : null}
+        <span className="hidden font-mono text-xs text-zinc-500 sm:inline dark:text-zinc-400">
+          {apex.replace(/^https?:\/\//, '')}
+        </span>
+        <CopyButton value={liveUrl ?? apex} label="Copy URL" />
       </div>
     </div>
   );
 }
-

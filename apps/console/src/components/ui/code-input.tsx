@@ -96,6 +96,7 @@ export function CodeInput({
           autoComplete={i === 0 ? 'one-time-code' : 'off'}
           maxLength={length}
           disabled={disabled}
+          autoFocus={i === 0 && autoFocus}
           aria-label={`Digit ${i + 1} of ${length}`}
           className="h-11 w-full rounded-md border border-rail bg-surface-2 text-center font-mono text-base font-semibold text-text transition-colors focus:border-accent disabled:opacity-50"
         />

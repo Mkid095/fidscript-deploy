@@ -107,12 +107,14 @@ export async function clearBackupDestinationAction(): Promise<{
  * references. Volumes, tagged images and running containers are never
  * touched.
  */
-export async function reclaimSpaceAction(): Promise<{
+export async function reclaimSpaceAction(
+  mode: 'safe' | 'deep' = 'safe',
+): Promise<{
   error?: string;
   reclaimedBytes?: number;
 }> {
   try {
-    const result = await reclaimSpace();
+    const result = await reclaimSpace(mode);
     revalidatePath('/system');
     return { reclaimedBytes: result.reclaimedBytes };
   } catch (err) {

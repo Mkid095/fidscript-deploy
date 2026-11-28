@@ -2,16 +2,21 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 
 import { getProject } from '@/lib/api/project';
-import { getDomains } from '@/lib/api/resources';
-import { getDeployment, getDeploymentLogs } from '@/lib/api/resources';
-import { Card, SectionHeader } from '@/components/ui/card';
-import { Page } from '@/components/ui/page';
-import { Badge } from '@/components/ui/feedback';
-import { Button } from '@/components/ui/button';
+import {
+  getDeployment,
+  getDeploymentLogs,
+  getDomains,
+} from '@/lib/api/resources';
+import { StatusLabel } from '@/components/design/ui';
+import {
+  STATUS_LABEL,
+  toDeployStatus,
+} from '@/lib/deployments/status';
 import { DeploymentActions } from '@/components/project/deployment-actions';
 import { DeploymentLiveLog } from '@/components/project/deployment-live-log';
 import { DeploymentBuildSection } from '@/components/project/deployment-build-section';
 import { DeploymentDomains } from '@/components/project/deployment-domains';
+import { DeploymentEnvironmentPanel } from '@/components/project/deployment-env-panel';
 
 export const metadata = { title: 'Deployment' };
 
@@ -42,38 +47,48 @@ export default async function DeploymentPage({
   const domains = await getDomains(project.id).catch(() => []);
   const base = `/projects/${project.slug}`;
 
+  const status = toDeployStatus(deployment.status);
+  const stopped = deployment.status.toUpperCase() === 'STOPPED';
+
   return (
-    <Page
-      title={deployment.release?.version ?? 'The deployment'}
-      description={`${deployment.status.toLowerCase()} · ${
-        deployment.release?.branch ?? 'no branch'
-      }`}
-    >
-      <section>
-        <SectionHeader title="What it is" />
-        <Card className="divide-y divide-rail">
+    <div className="mx-auto max-w-7xl space-y-6 px-6 py-8 lg:px-10">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+          {deployment.release?.version ?? 'The deployment'}
+        </h1>
+        <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
+          {stopped ? 'stopped' : deployment.status.toLowerCase()} ·{' '}
+          {deployment.release?.branch ?? 'no branch'}
+        </p>
+      </div>
+
+      {/* What it is */}
+      <section className="rounded-lg border border-zinc-200 bg-white p-6 dark:border-zinc-800/80 dark:bg-zinc-900/40">
+        <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+          What it is
+        </h2>
+        <div className="mt-4 divide-y divide-zinc-200 dark:divide-zinc-800/80">
           <Row term="Status">
-            <Badge
-              tone={
-                deployment.status.toUpperCase() === 'SUCCESS'
-                  ? 'success'
-                  : deployment.status.toUpperCase() === 'FAILED'
-                    ? 'danger'
-                    : 'warning'
-              }
-            >
-              {deployment.status.toLowerCase()}
-            </Badge>
+            <StatusLabel
+              status={status}
+              labelOverride={stopped ? 'Stopped' : STATUS_LABEL[status]}
+            />
           </Row>
           <Row term="Commit">
             <span className="font-mono text-xs">
-              {deployment.release?.commitSha?.slice(0, 7) ?? '—'}
+              {deployment.release?.commitSha?.slice(0, 8) ?? '—'}
             </span>
           </Row>
-          <Row term="Message">{deployment.release?.commitMessage ?? '—'}</Row>
-          <Row term="Repository">{deployment.release?.sourceUrl ?? '—'}</Row>
+          <Row term="Message">
+            {deployment.release?.commitMessage ?? '—'}
+          </Row>
+          <Row term="Repository">
+            {deployment.release?.sourceUrl ?? '—'}
+          </Row>
           <Row term="Made">
-            {new Date(deployment.createdAt).toLocaleString()}
+            <span className="font-mono text-xs tabular-nums">
+              {new Date(deployment.createdAt).toLocaleString()}
+            </span>
           </Row>
           <Row term="Answers at">
             {deployment.deploymentUrl ? (
@@ -81,7 +96,7 @@ export default async function DeploymentPage({
                 href={deployment.deploymentUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="text-accent hover:underline"
+                className="text-orange-600 hover:underline dark:text-orange-400"
               >
                 {deployment.deploymentUrl}
               </a>
@@ -89,12 +104,15 @@ export default async function DeploymentPage({
               '—'
             )}
           </Row>
-        </Card>
+        </div>
       </section>
 
-      <section>
-        <SectionHeader title="What can be done" />
-        <Card className="p-4">
+      {/* What can be done */}
+      <section className="rounded-lg border border-zinc-200 bg-white p-6 dark:border-zinc-800/80 dark:bg-zinc-900/40">
+        <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+          What can be done
+        </h2>
+        <div className="mt-4">
           <DeploymentActions
             projectId={project.id}
             deploymentId={deployment.id}
@@ -103,73 +121,98 @@ export default async function DeploymentPage({
             gitUrl={deployment.release?.sourceUrl ?? null}
             branch={deployment.release?.branch ?? null}
           />
-          <div className="mt-4 flex flex-wrap gap-2 border-t border-rail pt-4">
-            <Link href={`${base}/domains`}>
-              <Button variant="secondary" size="sm">
-                Add a domain
-              </Button>
-            </Link>
-            <Link href={`${base}/deployments`}>
-              <Button variant="ghost" size="sm">
-                All deployments
-              </Button>
-            </Link>
-          </div>
-        </Card>
+        </div>
+        <div className="mt-4 flex flex-wrap gap-2 border-t border-zinc-200 pt-4 dark:border-zinc-800/80">
+          <Link
+            href={`${base}/domains`}
+            className="rounded-md border border-zinc-200 px-3.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-800"
+          >
+            Add a domain
+          </Link>
+          <Link
+            href={`${base}/deployments`}
+            className="rounded-md border border-zinc-200 px-3.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-800"
+          >
+            All deployments
+          </Link>
+        </div>
       </section>
 
-      <section>
-        <SectionHeader
-          title="The names it answers on"
-          description="Its own address under the platform's domain, and any name of the project's that is pointed here."
-        />
-        <Card className="p-4">
+      {/* The names it answers on */}
+      <section className="rounded-lg border border-zinc-200 bg-white p-6 dark:border-zinc-800/80 dark:bg-zinc-900/40">
+        <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+          The names it answers on
+        </h2>
+        <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+          Its own address under the platform&apos;s domain, and any name of
+          the project&apos;s that is pointed here.
+        </p>
+        <div className="mt-4">
           <DeploymentDomains
             projectId={project.id}
             deploymentId={deployment.id}
             domains={domains.map((entry) => ({
               id: entry.id,
               domain: entry.domain,
-              deploymentId:
-                (entry as { deploymentId?: string | null }).deploymentId ??
-                null,
+              deploymentId: entry.deploymentId ?? null,
             }))}
           />
-        </Card>
+        </div>
       </section>
 
+      {/* The application's log */}
       <section>
-        <SectionHeader
-          title="The application's log"
-          description="What it writes while it runs."
-        />
-        <DeploymentLiveLog
-          projectSlug={project.slug}
-          deploymentId={deployment.id}
-        />
+        <div>
+          <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+            The application&rsquo;s log
+          </h2>
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">
+            What it writes while it runs.
+          </p>
+        </div>
+        <div className="mt-3">
+          <DeploymentLiveLog
+            projectSlug={project.slug}
+            deploymentId={deployment.id}
+          />
+        </div>
       </section>
 
+      {/* The build log */}
       <section>
-        <SectionHeader
-          title="The build log"
-          description="What the build said, while it says it — and why it ended the way it ended."
-        />
-        <DeploymentBuildSection
-          projectId={project.id}
-          deploymentId={deployment.id}
-          initialStatus={deployment.status}
-          initialLogs={logs ?? ''}
-        />
+        <div>
+          <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+            The build log
+          </h2>
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">
+            What the build said, while it says it — and why it ended the
+            way it ended.
+          </p>
+        </div>
+        <div className="mt-3 space-y-3">
+          <DeploymentEnvironmentPanel
+            envValidation={deployment.envValidation}
+            projectSlug={project.slug}
+          />
+          <DeploymentBuildSection
+            projectId={project.id}
+            deploymentId={deployment.id}
+            initialStatus={deployment.status}
+            initialLogs={logs ?? ''}
+          />
+        </div>
       </section>
-    </Page>
+    </div>
   );
 }
 
 function Row({ term, children }: { term: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-4 px-4 py-2.5">
-      <span className="text-sm text-text-muted">{term}</span>
-      <span className="min-w-0 truncate text-sm text-text">{children}</span>
+    <div className="flex items-center justify-between gap-4 py-2.5">
+      <span className="text-xs text-zinc-500 dark:text-zinc-400">{term}</span>
+      <span className="min-w-0 truncate text-right text-xs text-zinc-900 dark:text-zinc-100">
+        {children}
+      </span>
     </div>
   );
 }

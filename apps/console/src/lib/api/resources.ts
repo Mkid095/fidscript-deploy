@@ -17,6 +17,17 @@ export interface Deployment {
   deploymentUrl: string | null;
   createdAt: string;
   completedAt: string | null;
+  /** The commit the release was built from, when the source is git. */
+  commitSha?: string | null;
+  /** The version the release was tagged, when set. */
+  version?: string | null;
+  /**
+   * The environment gate's report, when the gate ran and the deployment
+   * did not pass it: the requirements, the misses, and the commit + config
+   * it checked. Redacted — names and verdicts, never values. Absent on
+   * deployments from before the gate, and on ones that passed.
+   */
+  envValidation?: import('./types').EnvValidationResult | null;
   release?: {
     version: string | null;
     branch: string | null;
@@ -74,8 +85,14 @@ export interface Function {
 export interface ProjectEvent {
   id: string;
   type: string;
-  payload?: unknown;
-  createdAt: string;
+  /** When it happened — the platform's own clock, ISO. */
+  timestamp: string;
+  resourceType: string;
+  resourceId: string;
+  projectId?: string | null;
+  actorId?: string | null;
+  /** The event's details, when it has any. */
+  metadata?: unknown;
 }
 
 /** The project's deployments, newest first. */
@@ -246,6 +263,25 @@ export interface BuildConfig {
   memoryLimitMb: number | null;
   /** The container's CPU ceiling in millicpus; null means the platform default (1000). */
   cpuLimitMillicpu: number | null;
+  /**
+   * The environment gate: what a missing required variable may do to a
+   * deployment. 'fail' (the default when unset) stops the build, naming it;
+   * 'warn' proceeds and says so; 'off' turns off the auto-discovered
+   * enforcement only — the operator's own requirements still bind.
+   */
+  envGate: string | null;
+  /**
+   * The operator's own requirements, on top of what the repository
+   * declares. Names and metadata only — the values live in the encrypted
+   * project environment, never here.
+   */
+  envRequirements: Array<{
+    key: string;
+    required?: boolean;
+    stage?: 'build' | 'runtime' | 'both';
+    visibility?: 'public' | 'private' | 'internal';
+    note?: string;
+  }>;
 }
 
 export async function getBuildConfig(

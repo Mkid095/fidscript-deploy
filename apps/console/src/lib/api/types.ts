@@ -70,6 +70,42 @@ export interface DeploymentSummary {
   completedAt: string | null;
 }
 
+/**
+ * The environment layer's report, as the platform stores and sends it.
+ *
+ * Names and verdicts only — a requirement says which variable and where it
+ * was found; the report says what is missing or conflicting. A value the
+ * operator set never reaches this shape, on the wire or in the row, so a
+ * panel built on it can never leak a secret it is not meant to show.
+ */
+export interface EnvValidationResult {
+  ok: boolean;
+  framework?: string;
+  /** The build target the check ran for, or 'root'. */
+  service: string;
+  gate: 'fail' | 'warn' | 'off';
+  requirements: Array<{
+    key: string;
+    source: string;
+    classification: 'required' | 'optional' | 'conditional';
+    required: boolean;
+    stage: 'build' | 'runtime' | 'both';
+    visibility: 'public' | 'private' | 'internal';
+    framework?: string;
+    note?: string;
+  }>;
+  errors: Array<{ code: string; key?: string; message: string }>;
+  warnings: Array<{ code: string; key?: string; message: string }>;
+  checkedAt: string;
+  environment: 'production' | 'preview' | 'development';
+  /** The release's source SHA, when the check ran against a commit. */
+  commitSha?: string;
+  /** The BuildConfig revision the check ran against. */
+  configRevision?: string;
+  /** The names of the variables present in the checked environment. */
+  setKeys: string[];
+}
+
 export interface AlertSummary {
   id: string;
   projectId: string;

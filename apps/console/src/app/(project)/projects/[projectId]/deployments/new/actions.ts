@@ -66,9 +66,27 @@ export async function updateBuildTargetAction(
 }
 
 /**
+ * One row of the operator's own requirements manifest — which variables a
+ * deployment may not proceed without. Names and metadata only: the values
+ * of the variables are the ones set in the environment step, encrypted on
+ * the platform, and never sent here.
+ */
+export interface EnvRequirementInput {
+  key: string;
+  required?: boolean;
+  stage?: 'build' | 'runtime' | 'both';
+  visibility?: 'public' | 'private' | 'internal';
+  note?: string;
+}
+
+/**
  * The build's own settings — the monorepo app, and the commands and the
  * port a deployment runs when the person overrides what was detected. An
  * absent or empty command means "what the repository says".
+ *
+ * The environment layer travels with it: the gate (what a miss may do),
+ * and the operator's own requirements on top of what the repository
+ * declares. An empty array clears the manifest; absent leaves it standing.
  */
 export async function updateBuildConfigAction(
   projectId: string,
@@ -78,6 +96,9 @@ export async function updateBuildConfigAction(
     buildCommand?: string;
     startCommand?: string;
     port?: number | null;
+    envGate?: 'fail' | 'warn' | 'off';
+    requiredEnvVars?: string[];
+    envRequirements?: EnvRequirementInput[];
   },
 ): Promise<{ ok?: boolean; error?: string }> {
   try {
@@ -87,6 +108,21 @@ export async function updateBuildConfigAction(
       ...(input.buildCommand !== undefined ? { buildCommand: input.buildCommand } : {}),
       ...(input.startCommand !== undefined ? { startCommand: input.startCommand } : {}),
       ...(input.port !== undefined ? { port: input.port } : {}),
+      ...(input.envGate !== undefined ? { envGate: input.envGate } : {}),
+      ...(input.requiredEnvVars !== undefined
+        ? { requiredEnvVars: input.requiredEnvVars }
+        : {}),
+      ...(input.envRequirements !== undefined
+        ? {
+            envRequirements: input.envRequirements.map((req) => ({
+              key: req.key,
+              ...(req.required !== undefined ? { required: req.required } : {}),
+              ...(req.stage !== undefined ? { stage: req.stage } : {}),
+              ...(req.visibility !== undefined ? { visibility: req.visibility } : {}),
+              ...(req.note !== undefined ? { note: req.note } : {}),
+            })),
+          }
+        : {}),
     });
     return { ok: true };
   } catch (err) {
@@ -95,6 +131,39 @@ export async function updateBuildConfigAction(
         err instanceof Error
           ? err.message
           : 'The application could not be set.',
+    };
+  }
+}
+
+/**
+ * The environment pre-flight: what the gate will say if a deployment runs
+ * now, given the project variables and the draft values the operator is
+ * holding. Read-only — it reads the source, checks, and stops.
+ */
+export async function checkEnvironmentAction(
+  projectId: string,
+  draftEnvVars: Record<string, string>,
+): Promise<{
+  ok?: boolean;
+  report?: import('@/lib/api/types').EnvValidationResult;
+  missing?: string[];
+  error?: string;
+}> {
+  try {
+    const result = await api.post<{
+      report: import('@/lib/api/types').EnvValidationResult;
+      missing: string[];
+    }>(
+      `/projects/${projectId}/deployments/env-check`,
+      Object.keys(draftEnvVars).length > 0 ? { envVars: draftEnvVars } : {},
+    );
+    return { ok: true, report: result.report, missing: result.missing };
+  } catch (err) {
+    return {
+      error:
+        err instanceof Error
+          ? err.message
+          : 'The environment could not be checked.',
     };
   }
 }

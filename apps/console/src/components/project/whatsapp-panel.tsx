@@ -2,9 +2,6 @@
 
 import { useState, useTransition } from 'react';
 
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Card } from '@/components/ui/card';
 import { Badge, EmptyState, ErrorState } from '@/components/ui/feedback';
 
 import {
@@ -59,70 +56,80 @@ export function WhatsappPanel({
     });
   };
 
+  const inputClass =
+    'w-full px-3 py-1.5 text-xs rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 focus:outline-none focus:ring-2 focus:ring-orange-500/40';
+  const ghostButton =
+    'px-3.5 py-1.5 text-xs font-medium rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors disabled:opacity-40';
+
   if (!state || !state.connected) {
     return (
-      <Card className="p-4">
+      <section className="p-6 rounded-lg border border-zinc-200 dark:border-zinc-800/80 bg-white dark:bg-zinc-900/40">
         <div className="max-w-xl space-y-3">
-          <p className="text-sm text-text-muted">
-            The messaging itself lives in the WhatsApp platform. It is created
-            with the project — an instance of its own, waiting for pairing. When
-            that attempt failed, this is the way back; the pasted key below is
-            the other way, for a key that is not the platform&apos;s.
+          <p className="text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+            The messaging itself lives in the WhatsApp platform. It is
+            created with the project — an instance of its own, waiting for
+            pairing. When that attempt failed, this is the way back; the
+            pasted key below is the other way, for a key that is not the
+            platform&apos;s.
           </p>
           <div className="flex flex-wrap items-center gap-3">
-            <Button
-              variant="primary"
-              size="sm"
+            <button
+              type="button"
               onClick={provisionIdentity}
-              loading={pending}
+              disabled={pending}
+              className="px-4 py-2 text-xs font-medium rounded-md bg-orange-500 hover:bg-orange-600 disabled:opacity-40 text-white"
             >
-              Create the project&apos;s instance
-            </Button>
+              {pending ? 'Working…' : 'Create the project’s instance'}
+            </button>
             {consoleUrl ? (
               <a
                 href={consoleUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="text-xs text-accent hover:underline"
+                className="text-xs font-medium text-orange-600 dark:text-orange-400 hover:underline"
               >
                 The WhatsApp console
               </a>
             ) : null}
           </div>
-          <Input
-            label="The WhatsApp API key"
-            type="password"
-            placeholder="The key from your WhatsApp account"
-            value={apiKey}
-            onChange={(event) => setApiKey(event.target.value)}
-            autoComplete="off"
-            hint="It is kept by the platform, encrypted, and is used for nothing else."
-          />
+          <div>
+            <input
+              type="password"
+              placeholder="The key from your WhatsApp account"
+              value={apiKey}
+              onChange={(event) => setApiKey(event.target.value)}
+              autoComplete="off"
+              className={inputClass}
+            />
+            <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+              It is kept by the platform, encrypted, and is used for nothing
+              else.
+            </p>
+          </div>
           {state?.error ? <ErrorState message={state.error} /> : null}
           {error ? <ErrorState message={error} /> : null}
-          <Button
-            variant="secondary"
-            size="sm"
+          <button
+            type="button"
             onClick={connect}
-            loading={pending}
-            disabled={!apiKey.trim()}
+            disabled={!apiKey.trim() || pending}
+            className={ghostButton}
           >
-            Connect it with a key instead
-          </Button>
+            {pending ? 'Working…' : 'Connect it with a key instead'}
+          </button>
         </div>
-      </Card>
+      </section>
     );
   }
 
   return (
     <div className="space-y-3">
-      <Card className="p-4">
+      <section className="p-6 rounded-lg border border-zinc-200 dark:border-zinc-800/80 bg-white dark:bg-zinc-900/40">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-sm font-medium text-text">
+            <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
               {state.instance ? state.instance.name : 'Connected'}
             </p>
-            <p className="mt-0.5 text-xs text-text-dim">
+            <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
               {state.instance
                 ? `${state.instance.status}${state.instance.number ? ` · ${state.instance.number}` : ''}`
                 : 'No instance has been chosen yet.'}
@@ -133,23 +140,23 @@ export function WhatsappPanel({
               {state.reachable ? 'connected' : 'not answering'}
             </Badge>
             {!state.instance ? (
-              <Button
-                variant="secondary"
-                size="sm"
+              <button
+                type="button"
                 onClick={provisionIdentity}
-                loading={pending}
+                disabled={pending}
+                className={ghostButton}
               >
                 Create the project&apos;s instance
-              </Button>
+              </button>
             ) : null}
-            <Button
-              variant="ghost"
-              size="sm"
+            <button
+              type="button"
               onClick={disconnect}
-              loading={pending}
+              disabled={pending}
+              className={ghostButton}
             >
               Disconnect
-            </Button>
+            </button>
           </div>
         </div>
         {state.error ? (
@@ -157,38 +164,38 @@ export function WhatsappPanel({
             <ErrorState message={state.error} />
           </div>
         ) : null}
-      </Card>
+      </section>
 
-      <section>
-        <Card>
-          {state.instances.length === 0 ? (
-            <EmptyState
-              title="No instances"
-              body="The key sees no instances. Make one in the WhatsApp console, and it appears here."
-            />
-          ) : (
-            <ul className="divide-y divide-rail">
-              {state.instances.map((entry) => (
-                <li
-                  key={entry.name}
-                  className="flex items-center justify-between gap-3 px-4 py-3"
+      <section className="rounded-lg border border-zinc-200 dark:border-zinc-800/80 bg-white dark:bg-zinc-900/40">
+        {state.instances.length === 0 ? (
+          <EmptyState
+            title="No instances"
+            body="The key sees no instances. Make one in the WhatsApp console, and it appears here."
+          />
+        ) : (
+          <ul className="divide-y divide-zinc-200 dark:divide-zinc-800/80">
+            {state.instances.map((entry) => (
+              <li
+                key={entry.name}
+                className="flex items-center justify-between gap-3 px-4 py-3"
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-sm text-zinc-900 dark:text-zinc-100">
+                    {entry.name}
+                  </p>
+                  <p className="truncate text-xs text-zinc-500 dark:text-zinc-400">
+                    {entry.number ?? 'no number yet'}
+                  </p>
+                </div>
+                <Badge
+                  tone={entry.status === 'connected' ? 'success' : 'warning'}
                 >
-                  <div className="min-w-0">
-                    <p className="truncate text-sm text-text">{entry.name}</p>
-                    <p className="truncate text-xs text-text-dim">
-                      {entry.number ?? 'no number yet'}
-                    </p>
-                  </div>
-                  <Badge
-                    tone={entry.status === 'connected' ? 'success' : 'warning'}
-                  >
-                    {entry.status}
-                  </Badge>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
+                  {entry.status}
+                </Badge>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
     </div>
   );

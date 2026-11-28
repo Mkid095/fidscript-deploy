@@ -1,8 +1,9 @@
 'use client';
 
 import { useEffect, useRef, useState, useTransition } from 'react';
+import { Check, CheckCircle2 } from 'lucide-react';
 
-import { ErrorState } from '@/components/ui/feedback';
+import type { GithubRepo } from '@/lib/api/integrations';
 import { DeploymentSourceStep } from '@/components/project/deployment-source-step';
 import {
   DeploymentConfigureStep,
@@ -47,19 +48,26 @@ const noOverrideValues: Record<OverrideKey, string> = {
  * A new deployment.
  *
  * Source, detect, configure, deploy — the four steps the guide names. The
- * repository is read, the framework is found, the variables are set, and
- * then the platform does the work while the page watches it. Every setting
- * the wizard shows is the platform's own: what was detected says so, and an
- * override is typed over it, never invented.
+ * repository is read for real, the framework is found by the platform,
+ * the variables are set, and then the platform does the work while the
+ * page watches it. Every setting the wizard shows is the platform's own.
  */
 export function DeploymentWizard({
   projectId,
   projectSlug,
+  requiredKeys = [],
+  envGate = 'fail',
   domains = [],
   liveDeploymentLabel,
+  repos = [],
+  githubAccount,
 }: {
   projectId: string;
   projectSlug: string;
+  /** The variables a deployment may not proceed without (names only). */
+  requiredKeys?: string[];
+  /** What a missing required variable may do: stop the build, or warn. */
+  envGate?: 'fail' | 'warn' | 'off';
   /** The project's own domains — one of them can answer for this deployment. */
   domains?: Array<{
     id: string;
@@ -69,6 +77,10 @@ export function DeploymentWizard({
   }>;
   /** What is up right now, if anything. A new deployment replaces it. */
   liveDeploymentLabel?: string | null;
+  /** The repositories the connected GitHub account can reach. */
+  repos?: GithubRepo[];
+  /** The connected GitHub account, when there is one. */
+  githubAccount?: { connected: boolean; username: string | null };
 }) {
   const [step, setStep] = useState(0);
   const [gitUrl, setGitUrl] = useState('');
@@ -88,9 +100,9 @@ export function DeploymentWizard({
   const [detectStep, setDetectStep] = useState(0);
   const deployRef = useRef<(() => void) | undefined>(undefined);
 
-  // The detection runs for real while the checklist animates: the ticks
-  // keep their own time, and the plan's arrival ends the list wherever it
-  // is — a fast repository is not made to wait for the theatre.
+  // The detection runs for real while the checklist moves: the ticks keep
+  // their own time, and the plan's arrival ends the list wherever it is —
+  // a fast repository is not made to wait for the theatre.
   useEffect(() => {
     if (step !== 1) return;
     if (detectStep >= DETECT_STEPS.length) return;
@@ -99,8 +111,8 @@ export function DeploymentWizard({
   }, [step, detectStep]);
 
   // The detection reads the repository the step names — the one the person
-  // pressed, when they pressed it, so a click on a repository goes straight
-  // to the reading without a stop at the next button.
+  // pressed, when they pressed it, so a click on a repository goes
+  // straight to the reading without a stop at the next button.
   const detect = (url = gitUrl, repoBranch = branch) => {
     setError(null);
     setDetectStep(0);
@@ -169,35 +181,56 @@ export function DeploymentWizard({
   };
 
   return (
-    <div className="space-y-6">
-      <ol className="flex items-center gap-2 text-xs">
-        {STEPS.map((label, index) => (
-          <li key={label} className="flex items-center gap-2">
-            <span
-              className={`flex size-5 items-center justify-center rounded-full border text-[10px] ${
-                index <= step
-                  ? 'border-accent bg-accent/10 text-accent'
-                  : 'border-rail text-text-dim'
-              }`}
-            >
-              {index < step ? '✓' : index + 1}
+    <div className="space-y-6 rounded-lg border border-zinc-200 bg-white p-6 dark:border-zinc-800/80 dark:bg-zinc-900/40">
+      {/* The stepper */}
+      <div className="flex flex-wrap items-center gap-3 border-b border-zinc-200 pb-4 text-xs dark:border-zinc-800/80">
+        {STEPS.map((label, index) => {
+          const done = index < step;
+          const current = index === step;
+          return (
+            <span key={label} className="inline-flex items-center gap-3">
+              <span
+                className={`inline-flex items-center gap-2 font-medium transition-colors ${
+                  current
+                    ? 'text-zinc-900 dark:text-zinc-100'
+                    : done
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-zinc-400 dark:text-zinc-500'
+                }`}
+              >
+                <span
+                  className={`flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-mono ${
+                    current
+                      ? 'bg-orange-500 text-white'
+                      : done
+                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                        : 'bg-zinc-100 text-zinc-500 dark:bg-zinc-800'
+                  }`}
+                >
+                  {done ? <Check className="h-3 w-3" /> : index + 1}
+                </span>
+                <span>{label}</span>
+              </span>
+              {index < STEPS.length - 1 ? (
+                <span className="text-zinc-300 dark:text-zinc-700">·</span>
+              ) : null}
             </span>
-            <span className={index === step ? 'text-text' : 'text-text-dim'}>
-              {label}
-            </span>
-            {index < STEPS.length - 1 ? (
-              <span className="text-text-dim">·</span>
-            ) : null}
-          </li>
-        ))}
-      </ol>
+          );
+        })}
+      </div>
 
-      {error ? <ErrorState message={error} /> : null}
+      {error ? (
+        <div className="rounded-md border border-rose-500/30 bg-rose-500/5 px-4 py-3 text-xs text-rose-600 dark:text-rose-400">
+          {error}
+        </div>
+      ) : null}
 
       {step === 0 ? (
         <DeploymentSourceStep
           gitUrl={gitUrl}
           branch={branch}
+          repos={repos}
+          githubAccount={githubAccount}
           onChange={(next) => {
             setGitUrl(next.gitUrl);
             setBranch(next.branch);
@@ -223,6 +256,8 @@ export function DeploymentWizard({
           onEnvRows={setEnvRows}
           suggestions={suggestions}
           onSuggestionsUsed={() => setSuggestions([])}
+          requiredKeys={requiredKeys}
+          envGate={envGate}
           subdomain={subdomain}
           onSubdomain={setSubdomain}
           buildTarget={buildTarget}
@@ -242,24 +277,24 @@ export function DeploymentWizard({
           replaceWarning={
             liveDeploymentLabel ? (
               <div
-                className={`rounded-lg border px-4 py-3 text-sm ${
+                className={`rounded-md border px-4 py-3 text-xs ${
                   confirmReplace
-                    ? 'border-danger/40 bg-danger/5 text-danger'
-                    : 'border-warning/40 bg-warning/5 text-text'
+                    ? 'border-rose-500/40 bg-rose-500/5 text-rose-600 dark:text-rose-400'
+                    : 'border-amber-500/40 bg-amber-500/5 text-zinc-900 dark:text-zinc-100'
                 }`}
               >
                 {confirmReplace ? (
                   <p>
                     This replaces{' '}
-                    <span className="font-medium">{liveDeploymentLabel}</span> —
-                    the live application comes down while the new one builds.
-                    Press the button again to take it over.
+                    <span className="font-medium">{liveDeploymentLabel}</span>{' '}
+                    — the live application comes down while the new one
+                    builds. Press the button again to take it over.
                   </p>
                 ) : (
                   <p>
-                    <span className="font-medium">{liveDeploymentLabel}</span> is
-                    up now. This deployment takes its place — one application
-                    answers on the project&apos;s name at a time.
+                    <span className="font-medium">{liveDeploymentLabel}</span>{' '}
+                    is up now. This deployment takes its place — one
+                    application answers on the project&apos;s name at a time.
                   </p>
                 )}
               </div>
@@ -273,7 +308,9 @@ export function DeploymentWizard({
           projectId={projectId}
           projectSlug={projectSlug}
           deploymentId={deploymentId}
-          deployLabel={confirmReplace ? `replacing ${liveDeploymentLabel}` : undefined}
+          deployLabel={
+            confirmReplace ? `replacing ${liveDeploymentLabel}` : undefined
+          }
           frameworkLabel={plan?.frameworkLabel}
           onRetry={deploy}
           remainingApps={(plan?.apps ?? []).filter(
@@ -293,7 +330,6 @@ export function DeploymentWizard({
   );
 }
 
-
 /**
  * The reading of the repository, as a checklist.
  *
@@ -310,47 +346,41 @@ function DetectChecklist({
   failed: boolean;
 }) {
   return (
-    <div className="rounded-xl border border-rail bg-surface p-6">
-      <p className="text-base font-semibold tracking-tight text-text">
-        Reading the repository
-      </p>
-      <p className="mt-0.5 truncate text-xs text-text-dim">{repoLabel}</p>
-      <ul className="mt-4 space-y-2.5 font-mono text-xs">
+    <div className="space-y-5">
+      <div>
+        <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+          Reading the repository
+        </h2>
+        <p className="mt-0.5 font-mono text-xs text-zinc-500 dark:text-zinc-400">
+          {repoLabel}
+        </p>
+      </div>
+
+      <div className="space-y-2.5">
         {DETECT_STEPS.map((label, index) => {
           const done = !failed && index < current;
-          const active = !failed && index === current;
           return (
-            <li
+            <div
               key={label}
-              className={`flex items-center gap-3 rounded-lg border p-3 ${
+              className={`flex items-center gap-3 rounded-md border px-4 py-3 font-mono text-xs transition-colors ${
                 done
-                  ? 'border-success/30 bg-success/10 text-success'
-                  : active
-                    ? 'border-accent/40 bg-surface-3 text-accent-soft'
-                    : 'border-rail bg-surface-2 text-text-dim'
+                  ? 'border-emerald-500/30 bg-emerald-500/5 text-emerald-600 dark:text-emerald-400'
+                  : 'border-zinc-200 text-zinc-400 dark:border-zinc-800'
               }`}
             >
-              {done ? (
-                <span className="flex size-4 flex-shrink-0 items-center justify-center rounded-full bg-success/20 text-[10px] font-bold">
-                  ✓
-                </span>
-              ) : active ? (
-                <span
-                  className="inline-block size-4 flex-shrink-0 animate-spin rounded-full border-2 border-accent border-t-transparent"
-                  aria-hidden
-                />
-              ) : (
-                <span className="size-4 flex-shrink-0 text-center text-rail-light">
-                  ·
-                </span>
-              )}
+              <CheckCircle2
+                className={`h-4 w-4 shrink-0 ${
+                  done ? 'opacity-100' : 'opacity-25'
+                }`}
+              />
               <span>{label}</span>
-            </li>
+            </div>
           );
         })}
-      </ul>
+      </div>
+
       {failed ? (
-        <p className="mt-3 text-xs text-danger">
+        <p className="text-xs text-rose-600 dark:text-rose-400">
           The repository could not be read — the error is above. Fix the
           address or the branch and try again.
         </p>

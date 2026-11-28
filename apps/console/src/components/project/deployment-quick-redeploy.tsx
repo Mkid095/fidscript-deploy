@@ -4,8 +4,6 @@ import { useState, useTransition } from 'react';
 
 import Link from 'next/link';
 
-import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { redeployAction } from '@/app/(project)/projects/[projectId]/deployments/actions';
 
 /**
@@ -44,39 +42,35 @@ export function QuickRedeploy({
   };
 
   return (
-    <Card className="mb-3 p-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-sm font-medium text-text">
-            {lastFailed
-              ? `The last attempt (${version}) failed — the same source, tried again.`
-              : `Already at ${version} — the same source, the newest commit.`}
-          </p>
-          <p className="mt-0.5 text-xs text-text-dim">
-            One press builds it. The wizard below is for when the source, the
-            branch or the settings change.
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
-          <Link
-            href={`/projects/${projectSlug}/deployments`}
-            className="text-xs text-accent hover:underline"
-          >
-            The deployments
-          </Link>
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={redeploy}
-            disabled={pending || !gitUrl}
-          >
-            {pending ? 'Building…' : 'Redeploy'}
-          </Button>
-        </div>
+    <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800/80 dark:bg-zinc-900/40">
+      <div className="min-w-0">
+        <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
+          {lastFailed
+            ? `The last attempt (${version}) failed — the same source, tried again.`
+            : `Already at ${version} — the same source, the newest commit.`}
+        </p>
+        <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+          One press builds it. The wizard below is for when the source, the
+          branch or the settings change.
+        </p>
       </div>
-      {error ? (
-        <p className="mt-2 text-xs text-danger">{error}</p>
-      ) : null}
-    </Card>
+      <div className="flex items-center gap-3">
+        <Link
+          href={`/projects/${projectSlug}/deployments`}
+          className="text-xs text-orange-600 hover:underline dark:text-orange-400"
+        >
+          The deployments
+        </Link>
+        <button
+          type="button"
+          onClick={redeploy}
+          disabled={pending || !gitUrl}
+          className="rounded-md bg-orange-500 px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-orange-600 disabled:opacity-40"
+        >
+          {pending ? 'Building…' : 'Redeploy'}
+        </button>
+      </div>
+      {error ? <p className="w-full text-xs text-rose-600 dark:text-rose-400">{error}</p> : null}
+    </section>
   );
 }

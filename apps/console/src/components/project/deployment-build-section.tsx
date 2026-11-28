@@ -3,7 +3,11 @@
 import { useEffect, useState } from 'react';
 
 import { browserApi } from '@/lib/api/browser';
-import { Badge } from '@/components/ui/feedback';
+import { StatusLabel } from '@/components/design/ui';
+import {
+  STATUS_LABEL,
+  toDeployStatus,
+} from '@/components/deployment/deployment-slide-over';
 import { BuildLogViewer } from '@/components/project/build-log-viewer';
 
 interface DeploymentSnapshot {
@@ -59,11 +63,11 @@ export function DeploymentBuildSection({
         if (!cancelled) {
           setLogs((current) =>
             (log.logs ?? '').length >= current.length
-              ? (log.logs ?? '')
+              ? log.logs ?? ''
               : current,
           );
         }
-        const done = ['SUCCESS', 'FAILED', 'STOPPED', 'CANCELLED'].includes(
+        const done = ['SUCCESS', 'READY', 'FAILED', 'STOPPED', 'CANCELLED'].includes(
           deployment.status.toUpperCase(),
         );
         if (!done) timer = setTimeout(poll, 2500);
@@ -79,19 +83,19 @@ export function DeploymentBuildSection({
     };
   }, [projectId, deploymentId]);
 
-  const tone =
-    status.toUpperCase() === 'SUCCESS'
-      ? 'success'
-      : status.toUpperCase() === 'FAILED'
-        ? 'danger'
-        : 'warning';
+  const mapped = toDeployStatus(status);
 
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-2">
-        <Badge tone={tone}>{status.toLowerCase()}</Badge>
+        <StatusLabel
+          status={mapped}
+          labelOverride={
+            status.toUpperCase() === 'STOPPED' ? 'Stopped' : STATUS_LABEL[mapped]
+          }
+        />
         {status.toUpperCase() === 'SUCCESS' && durationMs ? (
-          <span className="text-xs text-text-dim">
+          <span className="text-xs text-zinc-500 dark:text-zinc-400">
             built in {Math.round(durationMs / 100) / 10}s
           </span>
         ) : null}

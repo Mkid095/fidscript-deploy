@@ -38,13 +38,17 @@ export const email: DocPage = {
       heading: 'Mailboxes',
       paragraphs: [
         'A mailbox is an address the mail arrives at, and a place it is read. It belongs to a domain, so the domain comes first.',
-        'The password is set once and never shown again — the platform keeps only its hash.',
+        'The password is the mailbox’s credential — not the platform account’s, not the domain’s, not the server’s. The person may bring their own, or let the platform generate one; either way it is shown exactly once, and the platform keeps no readable copy.',
+        '“Created” and “ready” are different: after the mailbox is made, the platform asks the mail server the question only the server can answer — does that password actually sign in? Webmail is ready when that check has confirmed it. The setup screen shows the three steps as three separate states, and says which of them is true.',
+        'When the mailbox is made for someone else, the screen asks for their personal email and can send the account’s setup instructions there — the address, the webmail door, and how to sign in. The instructions never carry the password; the password is the one-time secret shown on the screen that made it, and the holder is told to set their own from the webmail. A delivery that did not go through is said so, and the instructions can be sent again from the mailbox’s row.',
+        'A password change is the same contract: the new one — theirs or generated — is set on the mail server, and the server confirms it signs in before the screen says so.',
       ],
     },
     {
       heading: 'Aliases',
       paragraphs: [
         'An alias is an address that forwards somewhere else: to a mailbox, to another address, or to a webhook. It is how a project answers at an address it does not read.',
+        'Removing an alias removes the forwarding address only. The mailbox it forwards to — and the mail already there — are untouched; the confirmation says exactly that.',
       ],
     },
     {

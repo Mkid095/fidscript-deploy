@@ -3,11 +3,7 @@
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 
-import { Button } from '@/components/ui/button';
-import { Switch } from '@/components/ui/switch';
-import { ErrorState } from '@/components/ui/feedback';
 import { ConfirmDialog } from '@/components/ui/dialog';
-import { useToast } from '@/components/ui/toast';
 
 import {
   destroyDeploymentAction,
@@ -17,6 +13,9 @@ import {
   setAutoDeployAction,
   stopDeploymentAction,
 } from '@/app/(project)/projects/[projectId]/deployments/actions';
+
+const GHOST =
+  'rounded-md border border-zinc-200 dark:border-zinc-800 px-3.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50 dark:text-zinc-300 dark:hover:bg-zinc-800';
 
 /**
  * What can be done to a deployment.
@@ -42,24 +41,20 @@ export function DeploymentActions({
   branch?: string | null;
 }) {
   const router = useRouter();
-  const toast = useToast();
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [pending, startTransition] = useTransition();
 
   const run = (
     action: () => Promise<{ ok?: boolean; error?: string }>,
-    message?: string,
   ) => {
     setError(null);
     startTransition(async () => {
       const result = await action();
       if (result.error) {
         setError(result.error);
-        toast.error('That did not work', result.error);
         return;
       }
-      if (message) toast.success(message);
       router.refresh();
     });
   };
@@ -75,74 +70,68 @@ export function DeploymentActions({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         {running ? (
-          <Button
-            variant="outline"
-            size="sm"
-            loading={pending}
+          <button
+            type="button"
+            disabled={pending}
             onClick={() =>
               run(() => stopDeploymentAction(projectId, deploymentId))
             }
+            className={GHOST}
           >
             Stop it
-          </Button>
+          </button>
         ) : null}
         {stopped ? (
-          <Button
-            variant="outline"
-            size="sm"
-            loading={pending}
+          <button
+            type="button"
+            disabled={pending}
             onClick={() =>
               run(() => restartDeploymentAction(projectId, deploymentId))
             }
+            className={GHOST}
           >
             Start it again
-          </Button>
+          </button>
         ) : null}
-        <Button
-          variant="outline"
-          size="sm"
-          loading={pending}
+        <button
+          type="button"
+          disabled={pending}
           onClick={() =>
             run(() => rollbackDeploymentAction(projectId, deploymentId))
           }
+          className={GHOST}
         >
           Roll back
-        </Button>
-        <Button
-          variant="secondary"
-          size="sm"
-          loading={pending}
-          disabled={!gitUrl}
+        </button>
+        <button
+          type="button"
+          disabled={!gitUrl || pending}
           onClick={() =>
-            run(
-              () =>
-                redeployAction(projectId, {
-                  gitUrl: gitUrl ?? '',
-                  branch: branch ?? 'main',
-                }),
-              'It is building again.',
+            run(() =>
+              redeployAction(projectId, {
+                gitUrl: gitUrl ?? '',
+                branch: branch ?? 'main',
+              }),
             )
           }
+          className={GHOST}
         >
           Deploy it again
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => setConfirming(!confirming)}
+        </button>
+        <button
+          type="button"
+          onClick={() => setConfirming(true)}
+          className="rounded-md border border-rose-500/40 px-3.5 py-1.5 text-xs font-medium text-rose-600 hover:bg-rose-500/5 dark:border-rose-500/40 dark:text-rose-400"
         >
           Remove it
-        </Button>
+        </button>
       </div>
 
       <ConfirmDialog
         open={confirming}
         onClose={() => setConfirming(false)}
         onConfirm={() =>
-          run(
-            () => destroyDeploymentAction(projectId, deploymentId),
-            'The deployment was removed.',
-          )
+          run(() => destroyDeploymentAction(projectId, deploymentId))
         }
         title="Remove this deployment?"
         body="The container, the image and the record are gone. This cannot be undone."
@@ -150,14 +139,31 @@ export function DeploymentActions({
         pending={pending}
       />
 
-      <Switch
-        label="Deploy on every push"
-        description="When the branch is pushed to, a new deployment is made."
-        checked={autoDeploy}
-        onChange={(next) => run(() => setAutoDeployAction(projectId, next))}
-      />
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          role="switch"
+          aria-checked={autoDeploy}
+          disabled={pending}
+          onClick={() => run(() => setAutoDeployAction(projectId, !autoDeploy))}
+          className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
+            autoDeploy ? 'bg-orange-500' : 'bg-zinc-300 dark:bg-zinc-700'
+          }`}
+        >
+          <span
+            className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+              autoDeploy ? 'translate-x-4' : 'translate-x-0'
+            }`}
+          />
+        </button>
+        <span className="text-xs text-zinc-700 dark:text-zinc-300">
+          Deploy on every push
+        </span>
+      </div>
 
-      {error ? <ErrorState message={error} /> : null}
+      {error ? (
+        <p className="text-xs text-rose-600 dark:text-rose-400">{error}</p>
+      ) : null}
     </div>
   );
 }

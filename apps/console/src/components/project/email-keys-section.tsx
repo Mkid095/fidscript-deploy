@@ -1,25 +1,39 @@
 'use client';
 
 import { useState, useTransition } from 'react';
+import { KeyRound, Plus, Trash2 } from 'lucide-react';
 
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Card } from '@/components/ui/card';
-import { EmptyState, ErrorState } from '@/components/ui/feedback';
-import { Dialog } from '@/components/ui/dialog';
-import { CodeBlock } from '@/components/ui/code-block';
+import { CopyButton } from '@/components/design/ui';
 
 import {
   createEmailKeyAction,
   deleteEmailKeyAction,
 } from '@/app/(project)/projects/[projectId]/email/actions';
 
+import {
+  CARD,
+  DIVIDE,
+  EMPTY,
+  ERROR_BOX,
+  INPUT,
+  LABEL,
+  MONO,
+  OK_BOX,
+  OK_TEXT,
+  SUB,
+  TITLE,
+  BTN,
+  BTN_GHOST,
+  BTN_ICON,
+  BTN_PRIMARY,
+} from './email-design';
+
 /**
  * The keys that send mail.
  *
  * A key is shown once, when it is made — the platform keeps only its hash,
- * so it cannot be shown again. The show-once panel is a dialog: it stands
- * over the page, and the key is copied from there.
+ * so it cannot be shown again. The show-once panel stands under the form,
+ * and the key is copied from there.
  */
 export function EmailKeysSection({
   projectId,
@@ -55,76 +69,106 @@ export function EmailKeysSection({
   };
 
   return (
-    <div className="space-y-3">
-      <Card>
-        {keys.length === 0 ? (
-          <EmptyState
-            title="No key yet"
-            body="A key sends mail on this project's behalf, from a script or an application."
-          />
-        ) : (
-          <ul className="divide-y divide-rail">
-            {keys.map((key) => (
-              <li
-                key={key.id}
-                className="flex items-center justify-between gap-3 px-4 py-3"
-              >
-                <div className="min-w-0">
-                  <p className="truncate text-sm text-text">{key.name}</p>
-                  <p className="text-xs text-text-dim">
-                    made {new Date(key.createdAt).toLocaleDateString()}
-                  </p>
-                </div>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => remove(key.id)}
-                  loading={pending}
-                >
-                  Remove
-                </Button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Card>
-
-      <Card>
-        <div className="max-w-xl space-y-4 p-4">
-          <Input
-            label="Name"
-            hint="What the key is for — 'the website', 'the nightly report'."
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            placeholder="The website"
-          />
-
-          {error ? <ErrorState message={error} /> : null}
-
-          <Button
-            variant="primary"
-            onClick={create}
-            loading={pending}
-            disabled={!name.trim()}
-          >
-            Make a key
-          </Button>
+    <section className={CARD}>
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-200 dark:border-zinc-800/80 px-6 py-4">
+        <div>
+          <h2 className={TITLE}>Sending keys</h2>
+          <p className={`mt-0.5 ${SUB}`}>
+            A key sends mail on this project&apos;s behalf, from a script or an application.
+          </p>
         </div>
-      </Card>
+        <span className="text-xs font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
+          {keys.length} key{keys.length === 1 ? '' : 's'}
+        </span>
+      </div>
 
-      <Dialog
-        open={made !== null}
-        onClose={() => setMade(null)}
-        title="Copy your key now"
-        description="It is shown once and cannot be recovered. Store it somewhere safe."
-        footer={
-          <Button variant="primary" onClick={() => setMade(null)}>
-            I have saved it
-          </Button>
-        }
-      >
-        {made !== null ? <CodeBlock code={made} label="The key" /> : null}
-      </Dialog>
-    </div>
+      {keys.length === 0 ? (
+        <div className={EMPTY}>
+          No key yet. A key sends mail on this project&apos;s behalf.
+        </div>
+      ) : (
+        <div className={DIVIDE}>
+          {keys.map((key) => (
+            <div
+              key={key.id}
+              className="flex items-center justify-between gap-3 px-6 py-3 text-xs"
+            >
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <KeyRound className="h-3.5 w-3.5 shrink-0 text-orange-500" />
+                  <span className="truncate font-semibold text-zinc-900 dark:text-zinc-100">
+                    {key.name}
+                  </span>
+                </div>
+                <div className={`mt-0.5 ${SUB}`}>
+                  made {new Date(key.createdAt).toLocaleDateString()}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => remove(key.id)}
+                className={BTN_ICON}
+                aria-label={`Remove key ${key.name}`}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="border-t border-zinc-200 dark:border-zinc-800/80 p-6">
+        <div className="max-w-xl space-y-4">
+          <div>
+            <label className={LABEL} htmlFor="key-name">
+              Name
+            </label>
+            <input
+              id="key-name"
+              type="text"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              placeholder="What the key is for — 'the website', 'the nightly report'"
+              className={INPUT}
+            />
+          </div>
+
+          {error ? <div className={ERROR_BOX}>{error}</div> : null}
+
+          <button
+            type="button"
+            onClick={create}
+            disabled={!name.trim() || pending}
+            className={`${BTN} ${BTN_PRIMARY} px-3 py-1.5`}
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>{pending ? 'Making…' : 'Make a key'}</span>
+          </button>
+        </div>
+      </div>
+
+      {made !== null ? (
+        <div className={`${OK_BOX} mx-6 mb-6`}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className={`${OK_TEXT} text-xs`}>
+              The key is shown once and cannot be recovered. Copy it now.
+            </p>
+            <div className="flex items-center gap-2">
+              <CopyButton value={made} label="Copy key" />
+              <button
+                type="button"
+                onClick={() => setMade(null)}
+                className={`${BTN} ${BTN_GHOST} px-3 py-1`}
+              >
+                I have saved it
+              </button>
+            </div>
+          </div>
+          <p className={`mt-2 break-all ${MONO} text-xs text-zinc-900 dark:text-zinc-100`}>
+            {made}
+          </p>
+        </div>
+      ) : null}
+    </section>
   );
 }

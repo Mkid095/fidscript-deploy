@@ -194,6 +194,58 @@ export async function saveBuildResourcesAction(
 }
 
 /**
+ * The environment gate and the operator's own requirements: what a missing
+ * required variable may do to a deployment, and which variables a
+ * deployment may not proceed without. Names and metadata only — the values
+ * are set in the environment step and encrypted on the platform.
+ */
+export async function saveEnvironmentGateAction(
+  projectId: string,
+  input: {
+    envGate?: 'fail' | 'warn' | 'off';
+    requiredEnvVars?: string[];
+    envRequirements?: Array<{
+      key: string;
+      required?: boolean;
+      stage?: 'build' | 'runtime' | 'both';
+      visibility?: 'public' | 'private' | 'internal';
+      note?: string;
+    }>;
+  },
+): Promise<{ ok?: boolean; error?: string }> {
+  try {
+    await api.patch(`/projects/${projectId}/build-config`, {
+      ...(input.envGate !== undefined ? { envGate: input.envGate } : {}),
+      ...(input.requiredEnvVars !== undefined
+        ? { requiredEnvVars: input.requiredEnvVars }
+        : {}),
+      ...(input.envRequirements !== undefined
+        ? {
+            envRequirements: input.envRequirements.map((req) => ({
+              key: req.key,
+              ...(req.required !== undefined ? { required: req.required } : {}),
+              ...(req.stage !== undefined ? { stage: req.stage } : {}),
+              ...(req.visibility !== undefined
+                ? { visibility: req.visibility }
+                : {}),
+              ...(req.note !== undefined ? { note: req.note } : {}),
+            })),
+          }
+        : {}),
+    });
+    revalidatePath(`/projects/${projectId}/deployments`);
+    return { ok: true };
+  } catch (err) {
+    return {
+      error:
+        err instanceof Error
+          ? err.message
+          : 'The environment settings could not be saved.',
+    };
+  }
+}
+
+/**
  * Apply the saved settings to what is running **now**: the live container
  * is re-run from the same image under the new ceilings. Not a new version —
  * the envelope changes, the application does not.

@@ -2,12 +2,11 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Copy, ExternalLink, Check, X } from 'lucide-react';
+import { Check, Copy, ExternalLink, X } from 'lucide-react';
 
 import { browserApi } from '@/lib/api/browser';
-import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/feedback';
 import { BuildLogViewer } from '@/components/project/build-log-viewer';
+import { StatusLabel } from '@/components/design/ui';
 
 interface Deployment {
   id: string;
@@ -31,6 +30,7 @@ function phaseOf(status: string): { index: number; failed: boolean } {
     case 'DEPLOYING':
       return { index: 2, failed: false };
     case 'SUCCESS':
+    case 'READY':
       return { index: 3, failed: false };
     default:
       // FAILED, STOPPED, CANCELED — the phase it stopped in says which.
@@ -49,6 +49,7 @@ function progressOf(status: string): number {
     case 'DEPLOYING':
       return 82;
     case 'SUCCESS':
+    case 'READY':
       return 100;
     default:
       return 45;
@@ -83,11 +84,13 @@ function confetti() {
       [
         { transform: 'translateY(0) rotate(0deg)', opacity: 0.95 },
         {
-          transform: `translateY(100vh) rotate(${Math.random() > 0.5 ? 360 : -360}deg)`,
+          transform: `translateY(100vh) rotate(${
+            Math.random() > 0.5 ? 360 : -360
+          }deg)`,
           opacity: 0,
         },
       ],
-      { duration: fall, easing: 'cubic-bezier(0.4, 0, 1, 1)' },
+      { duration: fall, easing: 'cubic-bezier(0.4, 0, 1, 0)' },
     ).onfinish = () => piece.remove();
   }
   window.setTimeout(() => container.remove(), 2200);
@@ -135,7 +138,10 @@ export function DeploymentProgressStep({
   useEffect(() => {
     setElapsed(0);
     const startedAt = Date.now();
-    const clock = setInterval(() => setElapsed(Math.floor((Date.now() - startedAt) / 1000)), 1000);
+    const clock = setInterval(
+      () => setElapsed(Math.floor((Date.now() - startedAt) / 1000)),
+      1000,
+    );
     return () => clearInterval(clock);
   }, [deploymentId]);
 
@@ -168,6 +174,7 @@ export function DeploymentProgressStep({
         const finishedStatus = (result.status ?? '').toUpperCase();
         if (
           finishedStatus === 'SUCCESS' ||
+          finishedStatus === 'READY' ||
           finishedStatus === 'FAILED' ||
           finishedStatus === 'STOPPED'
         ) {
@@ -195,10 +202,14 @@ export function DeploymentProgressStep({
 
   const status = (deployment?.status ?? 'PENDING').toUpperCase();
   const finished =
-    status === 'SUCCESS' || status === 'FAILED' || status === 'STOPPED';
+    status === 'SUCCESS' ||
+    status === 'READY' ||
+    status === 'FAILED' ||
+    status === 'STOPPED';
   const { index: phase, failed } = phaseOf(status);
   const failedMessage =
     deployment?.error ?? (failed ? 'The build did not finish.' : null);
+  const stageWord = PHASES[phase];
 
   // The confetti fires the first time the build lands, and only that time.
   const firedRef = useRef(false);
@@ -221,100 +232,82 @@ export function DeploymentProgressStep({
   };
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <p className="truncate text-sm font-medium text-text">
-            {deployLabel
-              ? `Deploying — ${deployLabel}`
-              : deployment?.release?.version ?? 'The deployment'}
-          </p>
-          {deployment?.release?.branch ? (
-            <p className="text-xs text-text-dim">
-              branch {deployment.release.branch}
-            </p>
-          ) : null}
+    <div className="space-y-5">
+      <div className="flex items-center justify-between">
+        <div className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+          {deployLabel ? `Deploying — ${deployLabel}` : 'The deployment'}
         </div>
-        <div className="flex items-center gap-2">
-          <Badge
-            tone={
-              status === 'SUCCESS'
-                ? 'success'
-                : status === 'FAILED'
-                  ? 'danger'
-                  : 'warning'
-            }
-          >
-            {status === 'SUCCESS' ? 'ready' : status.toLowerCase()}
-          </Badge>
-          {!finished ? (
-            <span className="font-mono text-xs text-text-dim">{elapsed}s</span>
-          ) : null}
+        <div className="font-mono text-xs tabular-nums text-orange-600 dark:text-orange-400">
+          {stageWord}
+          {!finished ? ` · ${elapsed}s` : ''}
         </div>
       </div>
 
       {/* The bar, and the phases it walks */}
       <div>
         <div
-          className={`h-1.5 overflow-hidden rounded-full bg-surface-2 ${
-            failed ? 'opacity-70' : ''
-          }`}
+          className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800"
           role="progressbar"
           aria-valuenow={progressOf(status)}
           aria-valuemax={100}
         >
           <div
-            className={`h-full rounded-full transition-[width] duration-500 ${
-              failed ? 'bg-danger' : status === 'SUCCESS' ? 'bg-success' : 'bg-accent'
+            className={`h-full rounded-full transition-all duration-500 ${
+              failed
+                ? 'bg-rose-500'
+                : status === 'SUCCESS' || status === 'READY'
+                  ? 'bg-emerald-500'
+                  : 'bg-orange-500'
             }`}
             style={{ width: `${progressOf(status)}%` }}
           />
         </div>
-        <ol className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+
+        <div className="mt-3 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
           {PHASES.map((name, position) => {
             const done = !failed && position < phase;
-            const current = !failed && position === phase;
+            const active = !failed && position === phase;
             const isFailedHere = failed && position === phase;
             return (
-              <li
+              <div
                 key={name}
-                className={`flex items-center gap-2 rounded-lg border px-3 py-2 font-mono text-xs ${
+                className={`rounded-md border px-3 py-2 text-center font-medium ${
                   isFailedHere
-                    ? 'border-danger/40 bg-danger/10 text-danger'
+                    ? 'border-rose-500/40 bg-rose-500/10 text-rose-600 dark:text-rose-400'
                     : done
-                      ? 'border-success/30 bg-success/10 text-success'
-                      : current
-                        ? 'border-accent/40 bg-accent/10 text-accent-soft'
-                        : 'border-rail bg-surface-2 text-text-dim'
+                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                      : active
+                        ? 'border-orange-500/40 bg-orange-500/10 text-orange-600 dark:text-orange-400'
+                        : 'border-zinc-200 text-zinc-400 dark:border-zinc-800'
                 }`}
               >
-                {isFailedHere ? (
-                  <X className="size-3.5 flex-shrink-0" aria-hidden />
-                ) : done ? (
-                  <Check className="size-3.5 flex-shrink-0" aria-hidden />
-                ) : current ? (
-                  <span
-                    className="inline-block size-3 flex-shrink-0 animate-spin rounded-full border-2 border-accent border-t-transparent"
-                    aria-hidden
-                  />
-                ) : (
-                  <span className="inline-block size-2 flex-shrink-0 rounded-full bg-rail-light" aria-hidden />
-                )}
-                <span className="truncate">{name}</span>
-              </li>
+                <span className="inline-flex items-center gap-1.5">
+                  {isFailedHere ? (
+                    <X className="h-3.5 w-3.5" aria-hidden />
+                  ) : done ? (
+                    <Check className="h-3.5 w-3.5" aria-hidden />
+                  ) : active ? (
+                    <span
+                      className="inline-block size-3 animate-spin rounded-full border-2 border-orange-500 border-t-transparent"
+                      aria-hidden
+                    />
+                  ) : null}
+                  {name}
+                </span>
+              </div>
             );
           })}
-        </ol>
+        </div>
       </div>
 
-      {error ? <p className="text-xs text-danger">{error}</p> : null}
+      {error ? <p className="text-xs text-rose-600 dark:text-rose-400">{error}</p> : null}
 
       {failed && failedMessage ? (
-        <div className="rounded-lg border border-danger/40 bg-danger/5 px-4 py-3">
-          <p className="text-sm font-medium text-danger">
+        <div className="rounded-md border border-rose-500/40 bg-rose-500/5 px-4 py-3">
+          <p className="text-sm font-medium text-rose-600 dark:text-rose-400">
             The deployment did not finish.
           </p>
-          <p className="mt-1 text-xs leading-relaxed text-text-muted">
+          <p className="mt-1 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
             {failedMessage} The error is in the last lines of the log below —
             fix it in the repository, change the build settings, or start the
             same deployment again.
@@ -324,108 +317,103 @@ export function DeploymentProgressStep({
 
       <BuildLogViewer logs={logs} status={status} />
 
-      {status === 'SUCCESS' && deployment?.deploymentUrl ? (
-        <div className="space-y-4 rounded-xl border border-success/30 bg-surface p-5">
+      {(status === 'SUCCESS' || status === 'READY') &&
+      deployment?.deploymentUrl ? (
+        <div className="space-y-4 rounded-lg border border-emerald-500/30 bg-white p-5 dark:bg-zinc-900/40 dark:border-emerald-500/30">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 className="text-base font-semibold tracking-tight text-text">
+              <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                 Your deployment is live
               </h3>
-              <p className="mt-0.5 text-xs text-text-muted">
+              <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
                 Built in {elapsed}s
                 {frameworkLabel ? ` · ${frameworkLabel}` : ''}
                 {deployment.release?.branch ? ` · ${deployment.release.branch}` : ''}
               </p>
             </div>
-            <Badge tone="success">live</Badge>
+            <StatusLabel status="success" />
           </div>
 
-          {/* The address, the way a person will open it. */}
-          <div className="overflow-hidden rounded-lg border border-rail">
-            <div className="flex items-center gap-2 border-b border-rail bg-surface-2 px-3 py-2">
-              <span className="flex gap-1.5" aria-hidden>
-                <span className="size-2.5 rounded-full bg-danger/80" />
-                <span className="size-2.5 rounded-full bg-warning/80" />
-                <span className="size-2.5 rounded-full bg-success/80" />
-              </span>
-              <span className="truncate font-mono text-xs text-text-muted">
-                {deployment.deploymentUrl.replace(/^https?:\/\//, '')}
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-2 bg-surface px-3 py-3">
+          <div className="flex items-center justify-between gap-2">
+            <a
+              href={deployment.deploymentUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="truncate font-mono text-sm font-medium text-emerald-600 hover:underline dark:text-emerald-400"
+            >
+              {deployment.deploymentUrl}
+            </a>
+            <div className="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                onClick={copyUrl}
+                className="inline-flex items-center gap-1.5 rounded-md border border-zinc-200 bg-white px-3.5 py-1.5 text-xs font-medium text-zinc-900 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
+              >
+                {copied ? (
+                  <Check className="h-3 w-3 text-emerald-500" />
+                ) : (
+                  <Copy className="h-3 w-3 text-zinc-400" />
+                )}
+                <span>{copied ? 'Copied' : 'Copy'}</span>
+              </button>
               <a
                 href={deployment.deploymentUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="truncate font-mono text-sm font-semibold text-success"
+                className="inline-flex items-center gap-1.5 rounded-md bg-orange-500 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-orange-600"
               >
-                {deployment.deploymentUrl}
+                <ExternalLink className="h-3 w-3" />
+                <span>Visit</span>
               </a>
-              <div className="flex shrink-0 items-center gap-2">
-                <Button variant="secondary" size="sm" onClick={copyUrl}>
-                  {copied ? (
-                    <Check className="size-3.5 text-success" aria-hidden />
-                  ) : (
-                    <Copy className="size-3.5" aria-hidden />
-                  )}
-                  {copied ? 'Copied' : 'Copy'}
-                </Button>
-                <a
-                  href={deployment.deploymentUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  <Button variant="primary" size="sm">
-                    <ExternalLink className="size-3.5" aria-hidden />
-                    Visit
-                  </Button>
-                </a>
-              </div>
             </div>
           </div>
 
           {remainingApps.length > 0 ? (
-            <div className="rounded-lg border border-rail bg-surface-2 p-3">
-              <p className="text-xs text-text-muted">
+            <div className="rounded-md border border-zinc-200 p-3 dark:border-zinc-800">
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
                 The repository also holds{' '}
                 {remainingApps.map((app, index) => (
                   <span key={app.path}>
                     {index > 0 ? ', ' : ''}
-                    <span className="font-medium text-text">{app.name}</span>
-                    <span className="text-text-dim">
+                    <span className="font-medium text-zinc-900 dark:text-zinc-100">
+                      {app.name}
+                    </span>
+                    <span className="text-zinc-500 dark:text-zinc-400">
                       {' '}
                       ({app.frameworkLabel})
                     </span>
                   </span>
                 ))}
-                . This project deploys one application at a time — the next one
-                is configured the same way.
+                . This project deploys one application at a time — the next
+                one is configured the same way.
               </p>
               <div className="mt-2 flex flex-wrap gap-2">
                 {remainingApps.map((app) => (
-                  <Button
+                  <button
                     key={app.path}
-                    variant="secondary"
-                    size="sm"
+                    type="button"
                     onClick={() => onDeployAnother?.(app.path)}
+                    className="rounded-md border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-800"
                   >
                     Deploy {app.name} next
-                  </Button>
+                  </button>
                 ))}
               </div>
             </div>
           ) : null}
 
-          <div className="flex flex-wrap gap-2">
-            <Link href={`/projects/${projectSlug}/domains`}>
-              <Button variant="secondary" size="sm">
-                Add a domain
-              </Button>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Link
+              href={`/projects/${projectSlug}/domains`}
+              className="rounded-md border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-800"
+            >
+              Add a domain
             </Link>
-            <Link href={`/projects/${projectSlug}/deployments`}>
-              <Button variant="ghost" size="sm">
-                All deployments
-              </Button>
+            <Link
+              href={`/projects/${projectSlug}/deployments`}
+              className="rounded-md border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-800"
+            >
+              View deployment history
             </Link>
           </div>
         </div>
@@ -433,9 +421,13 @@ export function DeploymentProgressStep({
 
       {failed && onRetry ? (
         <div className="flex flex-wrap gap-2">
-          <Button variant="primary" size="sm" onClick={onRetry}>
+          <button
+            type="button"
+            onClick={onRetry}
+            className="rounded-md bg-orange-500 px-4 py-2 text-xs font-medium text-white hover:bg-orange-600"
+          >
             Deploy again
-          </Button>
+          </button>
         </div>
       ) : null}
     </div>

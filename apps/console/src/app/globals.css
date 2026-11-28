@@ -17,38 +17,38 @@
 /* ── The two themes ─────────────────────────────────────────────────────── */
 
 :root {
-  /* The surfaces, from the page up. */
-  --canvas: #f4f5f7;
+  /* The surfaces, from the page up. The FIDSCRIPTUI zinc scale. */
+  --canvas: #fafafa;
   --surface: #ffffff;
-  --surface-2: #f4f5f7;
-  --surface-3: #eceef1;
-  --well: #eef0f3;
+  --surface-2: #f4f4f5;
+  --surface-3: #e4e4e7;
+  --well: #f4f4f5;
 
   /* The lines. */
-  --rail: #e4e7ec;
-  --rail-light: #cfd4dc;
+  --rail: #e4e4e7;
+  --rail-light: #d4d4d8;
 
   /* The words. */
-  --text: #16181d;
-  --text-muted: #5b6069;
-  --text-dim: #878d97;
+  --text: #18181b;
+  --text-muted: #52525b;
+  --text-dim: #71717a;
 
-  /* The meanings. */
-  --accent: #f2611d;
-  --accent-hover: #d94f12;
-  --accent-soft: #e0692f;
-  --success: #0f8a52;
-  --warning: #b45309;
-  --danger: #c62828;
-  --info: #1d6fd0;
+  /* The meanings. The accent is the action colour — orange 500. */
+  --accent: #f97316;
+  --accent-hover: #ea580c;
+  --accent-soft: #fb923c;
+  --success: #10b981;
+  --warning: #f59e0b;
+  --danger: #f43f5e;
+  --info: #0ea5e9;
 
   /* The focus ring: the accent, set off the surface by the canvas. */
   --focus-ring: 0 0 0 2px var(--canvas), 0 0 0 4px var(--accent);
 
-  /* The radii. */
+  /* The radii, on Tailwind's own scale so rounded-lg is 8px everywhere. */
   --radius-sm: 4px;
   --radius-md: 6px;
-  --radius-lg: 10px;
+  --radius-lg: 8px;
   --radius-xl: 12px;
   --radius-full: 9999px;
 
@@ -74,26 +74,26 @@
 }
 
 .dark {
-  --canvas: #08090d;
-  --surface: #0e1118;
-  --surface-2: #141824;
-  --surface-3: #181e2e;
-  --well: #07080c;
+  --canvas: #0a0a0a;
+  --surface: #18181b;
+  --surface-2: #1f1f23;
+  --surface-3: #27272a;
+  --well: #0f0f11;
 
-  --rail: #1e2433;
-  --rail-light: #232838;
+  --rail: #27272a;
+  --rail-light: #3f3f46;
 
-  --text: #e2e8f0;
-  --text-muted: #94a3b8;
-  --text-dim: #64748b;
+  --text: #f4f4f5;
+  --text-muted: #a1a1aa;
+  --text-dim: #71717a;
 
-  --accent: #ff6a1a;
-  --accent-hover: #ff782e;
-  --accent-soft: #ff8d4d;
+  --accent: #f97316;
+  --accent-hover: #fb923c;
+  --accent-soft: #fb923c;
   --success: #34d399;
   --warning: #fbbf24;
-  --danger: #f87171;
-  --info: #60a5fa;
+  --danger: #fb7185;
+  --info: #38bdf8;
 }
 
 /* ── Tailwind's mapping ─────────────────────────────────────────────────── */
@@ -131,6 +131,7 @@
   --shadow-lg: var(--elevation-lg);
 
   --font-sans: var(--font-geist-sans);
+  --font-display: var(--font-jakarta-display);
   --font-mono: var(--font-geist-mono);
 }
 
@@ -147,8 +148,18 @@ html {
 body {
   background: var(--canvas);
   color: var(--text);
-  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  font-family: var(--font-geist-sans), system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
+}
+
+/* Display type. The guide's second face drives the headings and anything
+   marked font-display; the body stays on DM Sans. */
+h1,
+h2,
+h3,
+.font-display {
+  font-family: var(--font-jakarta-display), system-ui, -apple-system,
+    sans-serif;
 }
 
 /* The focus ring, everywhere, on one rule. A browser's own outline is

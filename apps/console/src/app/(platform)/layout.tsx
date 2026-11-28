@@ -3,6 +3,7 @@ import { headers } from 'next/headers';
 
 import { sessionUser } from '@/lib/api/platform';
 import { listProjects } from '@/lib/api/projects';
+import { PlatformTopBar } from '@/components/platform/platform-topbar';
 import { PlatformSidebar } from '@/components/platform/platform-sidebar';
 import { ResponsiveSidebar } from '@/components/shell/responsive-sidebar';
 
@@ -42,13 +43,16 @@ export default async function PlatformLayout({
   }
 
   return (
-    <div className="flex h-screen overflow-hidden bg-canvas">
+    <div className="flex h-screen overflow-hidden bg-zinc-50 dark:bg-zinc-950">
       <ResponsiveSidebar>
         <PlatformSidebar name={user.name} email={user.email} />
       </ResponsiveSidebar>
-      <main className="scroll-area min-w-0 flex-1 overflow-y-auto">
-        {children}
-      </main>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <PlatformTopBar />
+        <main className="scroll-area min-h-0 flex-1 overflow-y-auto">
+          {children}
+        </main>
+      </div>
     </div>
   );
 }

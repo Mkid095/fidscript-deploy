@@ -29,11 +29,24 @@ export interface EmailStatus {
   dkim: {
     selector: string | null;
     publicKey: string | null;
+    /** The live record names the mail server wants published (rotates). */
+    selectors: string[];
     verified: boolean;
   };
   spf: { verified: boolean };
   dmarc: { verified: boolean };
-  mx: { verified: boolean; host: string | null };
+  mx: {
+    verified: boolean;
+    /** The platform mail host, e.g. mail.<domain>. */
+    host: string | null;
+    /**
+     * The apex MX target actually in the zone — a third-party host here
+     * means mail lands somewhere else entirely, even when verified=false.
+     */
+    actualHost: string | null;
+  };
+  /** True when a check could not run (no zone / mail server down). */
+  checksUnverifiable: boolean;
   cloudflare: { connected: boolean; zoneId: string | null };
   status: string;
   smtpHost: string | null;
@@ -41,13 +54,26 @@ export interface EmailStatus {
   jmapUrl: string | null;
 }
 
+/** Where an alias routes its mail: into a project mailbox, out to an
+ *  external address, or to a webhook. */
+export interface AliasTarget {
+  type: 'mailbox' | 'external' | 'webhook';
+  mailboxId?: string;
+  address?: string;
+  url?: string;
+}
+
 export interface EmailAlias {
   id: string;
   domainId: string;
   localPart: string;
-  destination: string;
+  description: string | null;
   isActive: boolean;
+  /** Where the mail is routed. The platform's own record of the routing. */
+  targets: AliasTarget[];
   createdAt: string;
+  /** The domain name, attached by the page when it lists the project's mail. */
+  domain?: string;
 }
 
 export interface EmailMessage {
@@ -82,6 +108,14 @@ export interface EmailMailbox {
   quota: number | string;
   isActive: boolean;
   createdAt: string;
+  /** The account holder's personal / recovery email — where onboarding goes. */
+  personalEmail?: string | null;
+  /** Set when the mailbox proved it signs in with its password. */
+  authVerifiedAt?: string | null;
+  /** Set when the account setup instructions were last delivered. */
+  onboardingSentAt?: string | null;
+  /** The domain name, attached by the page when it lists the project's mail. */
+  domain?: string;
 }
 
 /** How the mail of this project stands. */

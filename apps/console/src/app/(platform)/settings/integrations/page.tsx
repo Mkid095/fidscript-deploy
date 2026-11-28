@@ -3,10 +3,8 @@ import Link from 'next/link';
 import { getGithubConnection } from '@/lib/api/integrations';
 import { listProjects } from '@/lib/api/projects';
 import { getDnsConnection } from '@/lib/api/domains';
-import { Card, SectionHeader } from '@/components/ui/card';
-import { Page } from '@/components/ui/page';
 import { Badge, EmptyState } from '@/components/ui/feedback';
-import { SettingsNav } from '@/components/platform/settings-nav';
+import { SettingsTabs } from '@/components/platform/settings-tabs';
 import { GithubConnection } from '@/components/platform/github-connection';
 
 export const metadata = { title: 'Integrations · Settings' };
@@ -32,31 +30,35 @@ export default async function IntegrationsSettingsPage() {
   );
 
   return (
-    <Page
-      title="Integrations"
-      description="The accounts the platform holds for you — kept privately, and used for you."
-    >
-      <SettingsNav />
+      <div className="mx-auto max-w-7xl space-y-6 px-6 py-8 lg:px-10">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+            Settings
+          </h1>
+          <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
+            The accounts the platform holds for you — kept privately, and used for you.
+          </p>
+        </div>
 
-      <section>
-        <SectionHeader
-          title="GitHub"
-          description="Where your code lives, and where the deployments come from."
-        />
-        <GithubConnection
+        <SettingsTabs />
+
+      <section className="rounded-lg border border-zinc-200 bg-white p-6 dark:border-zinc-800/80 dark:bg-zinc-900/40">
+        <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">GitHub</h2>
+        <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">Where your code lives, and where the deployments come from.</p>
+        <div className="mt-4">
+          <GithubConnection
           connected={github.connected}
           username={github.username}
           avatarUrl={github.avatarUrl}
           scopes={github.scopes}
         />
+        </div>
       </section>
 
-      <section>
-        <SectionHeader
-          title="Cloudflare"
-          description="The account that holds your domains — one per project, because it writes that project's records."
-        />
-        <Card>
+      <section className="rounded-lg border border-zinc-200 bg-white p-6 dark:border-zinc-800/80 dark:bg-zinc-900/40">
+        <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Cloudflare</h2>
+        <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">The account that holds your domains — one per project, because it writes the records of that project.</p>
+        <div className="mt-4">
           {projects.length === 0 ? (
             <EmptyState
               title="No projects yet"
@@ -98,8 +100,8 @@ export default async function IntegrationsSettingsPage() {
               ))}
             </ul>
           )}
-        </Card>
+        </div>
       </section>
-    </Page>
+    </div>
   );
 }

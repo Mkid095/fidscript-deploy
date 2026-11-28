@@ -31,7 +31,7 @@ export function passwordProblems(password: string): string[] {
   return problems;
 }
 
-export function RegisterForm() {
+export function RegisterForm({ embedded = false }: { embedded?: boolean }) {
   const router = useRouter();
 
   const [firstName, setFirstName] = useState('');
@@ -90,12 +90,14 @@ export function RegisterForm() {
 
   return (
     <form onSubmit={submit} className="space-y-4">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight text-text">
-          Create an account
-        </h1>
-        <p className="mt-1 text-sm text-text-muted">On this platform.</p>
-      </div>
+      {embedded ? null : (
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight text-text">
+            Create an account
+          </h1>
+          <p className="mt-1 text-sm text-text-muted">On this platform.</p>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Input
@@ -162,12 +164,14 @@ export function RegisterForm() {
         {submitting ? 'Creating…' : 'Create the account'}
       </Button>
 
-      <p className="pt-1 text-center text-xs text-text-muted">
-        Already have an account?{' '}
-        <Link href="/login" className="transition hover:text-text">
-          Sign in
-        </Link>
-      </p>
+      {embedded ? null : (
+        <p className="pt-1 text-center text-xs text-text-muted">
+          Already have an account?{' '}
+          <Link href="/login" className="transition hover:text-text">
+            Sign in
+          </Link>
+        </p>
+      )}
     </form>
   );
 }

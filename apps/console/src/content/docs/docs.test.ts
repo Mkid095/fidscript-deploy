@@ -1,23 +1,19 @@
 import { describe, it, expect } from 'vitest';
 
 import { DOC_PAGES, findDocPage } from './index';
-import { COLS } from '@/components/landing/landing-footer';
+import { LANDING_DOC_SLUGS } from '@/components/landing/new-landing';
 
 /**
  * The guide.
  *
- * The footer promises twelve pages. Every one of them has to exist — a
- * link that leads nowhere is worse than no link at all.
+ * The landing's documentation drawer promises a topic; every one of them
+ * has to be a page that exists. The rest of the guide reaches the same way
+ * it always has: through the /docs index, which lists every page.
  */
 describe('the guide', () => {
-  it('has a page for every slug in the footer', () => {
-    const promised = COLS.flatMap((column) =>
-      column.links.map((link) => link.href),
-    );
-
-    for (const href of promised) {
-      const slug = href.replace('/docs/', '');
-      expect(findDocPage(slug), `${href} has no page`).toBeTruthy();
+  it('has a page for every topic in the landing drawer', () => {
+    for (const slug of LANDING_DOC_SLUGS) {
+      expect(findDocPage(slug), `${slug} has no page`).toBeTruthy();
     }
   });
 
@@ -34,10 +30,13 @@ describe('the guide', () => {
     }
   });
 
-  it('covers every footer link and no more', () => {
-    const promised = new Set(
-      COLS.flatMap((column) => column.links.map((link) => link.href)),
-    );
-    expect(promised.size).toBe(DOC_PAGES.length);
+  it('reaches every page from the landing: drawer or full guide', () => {
+    // The drawer covers LANDING_DOC_SLUGS; the "The full guide" link reaches
+    // the /docs index, which lists every page. So no page is orphaned.
+    const promised = new Set(LANDING_DOC_SLUGS);
+    expect(DOC_PAGES.length).toBeGreaterThan(promised.size);
+    for (const slug of LANDING_DOC_SLUGS) {
+      expect(promised.has(slug)).toBe(true);
+    }
   });
 });

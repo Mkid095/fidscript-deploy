@@ -1,8 +1,5 @@
 import Link from 'next/link';
 
-import { Card, SectionHeader } from '@/components/ui/card';
-import { Badge } from '@/components/ui/feedback';
-
 /**
  * The capabilities.
  *
@@ -20,37 +17,43 @@ export function ProjectCapabilities({
   emailDomains: number;
   projectSlug: string;
 }) {
+  const emailOn = emailDomains > 0;
+
   return (
-    <section>
-      <SectionHeader
-        title="Capabilities"
-        description="What else this project can use."
-      />
-      <Card className="divide-y divide-rail">
-        <Capability
+    <section className="rounded-lg border border-zinc-200 dark:border-zinc-800/80 bg-white dark:bg-zinc-900/40 overflow-hidden">
+      <div className="px-6 py-4 border-b border-zinc-200 dark:border-zinc-800/80">
+        <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+          Capabilities
+        </h2>
+        <p className="text-xs text-zinc-500 dark:text-zinc-400">
+          What else this project can use.
+        </p>
+      </div>
+      <div className="divide-y divide-zinc-200 dark:divide-zinc-800/80 text-xs">
+        <CapabilityRow
           name="Email"
-          state={emailDomains > 0 ? 'On' : 'Off'}
+          state={emailOn ? 'On' : 'Off'}
           detail="Mail domains and mailboxes for this project."
           href={`/projects/${projectSlug}/email`}
         />
-        <Capability
+        <CapabilityRow
           name="WhatsApp"
           state="Not available yet"
           detail="The instances live in the WhatsApp platform's console."
           href={`/projects/${projectSlug}/whatsapp`}
         />
-        <Capability
+        <CapabilityRow
           name="Packages"
           state="On"
           detail="The registry, and how to publish to it."
           href={`/projects/${projectSlug}/packages`}
         />
-      </Card>
+      </div>
     </section>
   );
 }
 
-function Capability({
+function CapabilityRow({
   name,
   state,
   detail,
@@ -59,22 +62,29 @@ function Capability({
   name: string;
   state: string;
   detail: string;
-  href?: string;
+  href: string;
 }) {
+  const open = state === 'On';
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-      <div className="min-w-0">
-        <p className="text-sm font-medium text-text">{name}</p>
-        <p className="mt-0.5 text-xs text-text-dim">{detail}</p>
+    <div className="px-6 py-3.5 flex items-center justify-between gap-3">
+      <div>
+        <div className="font-medium text-zinc-900 dark:text-zinc-100">
+          {name}
+        </div>
+        <div className="text-zinc-500 dark:text-zinc-400">
+          {state === 'Not available yet' ? detail : state}
+        </div>
       </div>
-      <div className="flex items-center gap-3">
-        {href ? (
-          <Link href={href} className="text-xs text-accent hover:underline">
-            {state === 'On' ? 'Open' : 'Turn on'}
-          </Link>
-        ) : null}
-        <Badge tone={state === 'On' ? 'success' : 'neutral'}>{state}</Badge>
-      </div>
+      <Link
+        href={href}
+        className={`font-medium ${
+          open
+            ? 'text-orange-600 dark:text-orange-400 hover:underline'
+            : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100'
+        }`}
+      >
+        {open ? 'Open' : 'Turn on'}
+      </Link>
     </div>
   );
 }

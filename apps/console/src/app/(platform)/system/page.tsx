@@ -1,262 +1,164 @@
-import { Card, SectionHeader } from '@/components/ui/card';
-import { Page } from '@/components/ui/page';
-import { Badge, EmptyState } from '@/components/ui/feedback';
 import {
   getMachineCpu,
   getMachineState,
   getSiteTraffic,
-  getSystemLogs,
-  getSystemState,
-  getDeletionTasks,
   getSpace,
+  getSystemLogs,
+  getDeletionTasks,
+  getSystemState,
 } from '@/lib/api/metrics';
 import { getPlatformDomain, getPlatformBackupStatus } from '@/lib/api/platform';
-import { AreaChart, BarList, Meter } from '@/components/system/system-charts';
+import { BarList } from '@/components/system/system-charts';
 import { DeletionTasksCard } from '@/components/system/deletion-tasks-card';
 import { BackupsCard } from '@/components/system/backups-card';
-import { SpaceCard } from '@/components/system/space-card';
+import { SystemLive, type SystemLiveData } from '@/components/system/system-live';
+import type { TelemetryPoint } from '@/lib/design/types';
+import type { Series } from '@/lib/api/metrics';
 
 export const metadata = { title: 'System' };
 
 /**
- * The machine.
+ * The machine, in the new design.
  *
- * What is running, what each of it is using, and what it has said. The
- * numbers come from the Docker daemon and from the platform's collector —
- * not from anything the console remembers.
+ * What is running, what each of it is using, and where the disk goes —
+ * kept live by the section above. Below it, what the machine has said:
+ * the traffic, the logs, the cleanups, and the disaster recovery.
+ *
+ * The numbers come from the Docker daemon, Prometheus, and Loki — not
+ * from anything the console remembers.
  */
+
+/** The Prometheus series into the design's chart points, one tick a minute. */
+function toTelemetryPoints(series: Series[]): TelemetryPoint[] {
+  const first = series[0];
+  if (!first || first.points.length === 0) return [];
+  return first.points.map((point) => ({
+    label: new Date(point.at * 1000).toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }),
+    cpuCores: point.value,
+    memoryGb: 0,
+    networkMbps: 0,
+  }));
+}
+
 export default async function SystemPage() {
-  const [state, machine, cpu, logs, traffic, domain, deletionTasks, backup, space] =
+  const [machine, cpu, logs, traffic, domain, deletionTasks, backup, space, system] =
     await Promise.all([
-      getSystemState(),
-      getMachineState(),
-      getMachineCpu(),
-      getSystemLogs(),
-      getSiteTraffic(),
-      getPlatformDomain(),
-      getDeletionTasks(),
+      getMachineState().catch(() => null),
+      getMachineCpu().catch(() => []),
+      getSystemLogs().catch(() => []),
+      getSiteTraffic().catch(() => []),
+      getPlatformDomain().catch(() => null),
+      getDeletionTasks().catch(() => []),
       // The backup card is admin-only; a non-admin session gets nothing,
       // not an error.
       getPlatformBackupStatus().catch(() => null),
-      // The disk/space card reads the daemon's own report; it is null (and
-      // hidden) for a session that may not see it.
       getSpace().catch(() => null),
+      getSystemState().catch(() => null),
     ]);
 
   const grafanaUrl = domain ? `https://grafana.${domain}` : null;
-  const containers = state?.containers ?? [];
 
-  const memoryUsed = containers.reduce(
-    (total, entry) => total + entry.memoryBytes,
-    0,
-  );
-  const cpuUsed = containers.reduce(
-    (total, entry) => total + entry.cpuPercent,
-    0,
-  );
+  const live: SystemLiveData = {
+    machine:
+      machine !== null
+        ? { cpuCores: machine.cpuCores, memoryTotalBytes: machine.memoryTotal }
+        : null,
+    cpuSeries: toTelemetryPoints(cpu),
+    initialSpace: space,
+    initialContainers: system?.containers ?? [],
+  };
 
   return (
-    <Page
-      width="wide"
-      title="System"
-      description="What this machine is running, and what each of it is using."
-      actions={
-        grafanaUrl ? (
-          <a href={grafanaUrl} target="_blank" rel="noreferrer">
-            <Badge tone="accent">Open in Grafana</Badge>
+    <div className="mx-auto max-w-7xl px-6 py-8 lg:px-10">
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+            System
+          </h1>
+          <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
+            What this machine is running, and how compute, memory, disk, and
+            network are allocated.
+          </p>
+        </div>
+        {grafanaUrl ? (
+          <a
+            href={grafanaUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="rounded-md bg-orange-500 px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-orange-600"
+          >
+            Open in Grafana
           </a>
-        ) : null
-      }
-    >
-      <section>
-        <SectionHeader title="The machine" />
-        <Card className="grid grid-cols-1 gap-6 p-4 sm:grid-cols-3">
-          <Meter
-            label="Memory"
-            used={memoryUsed}
-            total={machine.memoryTotal}
-            format={(value) => `${(value / 1024 ** 3).toFixed(1)} GB`}
-          />
-          <Meter
-            label="Disk"
-            used={state?.disk.used ?? 0}
-            total={state?.disk.total ?? 0}
-            format={(value) => `${(value / 1024 ** 3).toFixed(1)} GB`}
-          />
-          <div>
-            <div className="flex items-baseline justify-between gap-3">
-              <span className="text-sm text-text-muted">CPU</span>
-              <span className="text-sm text-text">
-                {cpuUsed.toFixed(0)}% of {machine.cpuCores.toFixed(0)} cores
-              </span>
-            </div>
-            <p className="mt-1 text-[11px] text-text-dim">
-              {containers.length} container{containers.length === 1 ? '' : 's'}{' '}
-              running
-            </p>
-          </div>
-        </Card>
-      </section>
-
-      <SpaceCard report={space} />
-
-      <section>
-        <SectionHeader
-          title="The CPU over the last hour"
-          description="What the machine itself has been using."
-        />
-        <Card className="p-4">
-          <AreaChart
-            series={cpu}
-            format={(value) => `${value.toFixed(2)} cores`}
-          />
-        </Card>
-      </section>
-
-      {/* Memory and CPU sit beside each other — the two questions about a
-          machine are "how full" and "how busy", and they answer together. */}
-      <div className="grid grid-cols-1 gap-8 xl:grid-cols-2">
-        <section>
-          <SectionHeader
-            title="What is using the most"
-            description="The memory each container is holding."
-          />
-          <Card className="p-4">
-            <BarList
-              samples={containers.map((entry) => ({
-                name: entry.name,
-                value: entry.memoryBytes,
-              }))}
-              format={(value) => `${(value / 1024 ** 2).toFixed(0)} MB`}
-            />
-          </Card>
-        </section>
-
-        <section>
-          <SectionHeader
-            title="The CPU"
-            description="What each container is using, as a share of a core."
-          />
-          <Card className="p-4">
-            <BarList
-              samples={containers.map((entry) => ({
-                name: entry.name,
-                value: entry.cpuPercent,
-              }))}
-              format={(value) => `${value.toFixed(1)}%`}
-            />
-          </Card>
-        </section>
+        ) : null}
       </div>
 
-      <section>
-        <SectionHeader
-          title="The network"
-          description="What each container has carried, in and out."
-        />
-        <Card className="p-4">
-          <BarList
-            samples={containers.map((entry) => ({
-              name: entry.name,
-              value: entry.networkBytes,
-            }))}
-            format={(value) => `${(value / 1024 ** 2).toFixed(1)} MB`}
-          />
-        </Card>
-      </section>
+      <SystemLive data={live} />
 
-      <section>
-        <SectionHeader
-          title="What is running"
-          description="Every container, and the image it runs."
-        />
-        <Card>
-          {containers.length === 0 ? (
-            <EmptyState
-              title="Nothing is running"
-              body="The platform reads the containers itself."
-            />
-          ) : (
-            <ul className="divide-y divide-rail">
-              {containers.map((entry) => (
-                <li key={entry.name} className="px-4 py-3">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="truncate font-mono text-xs text-text">
-                        {entry.name}
-                      </p>
-                      <p className="truncate text-xs text-text-dim">
-                        {entry.image}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <span className="text-xs text-text-dim">
-                        {entry.cpuPercent.toFixed(1)}% cpu
-                      </span>
-                      <span className="text-xs text-text-dim">
-                        {(entry.memoryBytes / 1024 ** 2).toFixed(0)} MB
-                      </span>
-                      <Badge tone="success">{entry.status.split(' ')[0]}</Badge>
-                    </div>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
-      </section>
-
-      <section>
-        <SectionHeader
-          title="The traffic"
-          description="The requests each of the platform's own sites carried in the last hour."
-        />
-        <Card className="p-4">
-          <BarList
-            samples={traffic.map((entry) => ({
-              name: entry.site,
-              value: entry.requests,
-            }))}
-            format={(value) => `${value.toFixed(0)} requests`}
-          />
-          {traffic.some((entry) => entry.errors > 0) ? (
-            <p className="mt-3 text-xs text-text-dim">
-              {traffic.reduce((total, entry) => total + entry.errors, 0)} of
-              them did not succeed.
+      {/* The traffic the platform's own sites carried. */}
+      <section className="mt-8 rounded-lg border border-zinc-200 bg-white p-6 dark:border-zinc-800/80 dark:bg-zinc-900/40">
+        <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+          The traffic
+        </h2>
+        <p className="text-xs text-zinc-500 dark:text-zinc-400">
+          The requests its own sites carried in the last hour.
+        </p>
+        <div className="mt-5">
+          {traffic.length === 0 ? (
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              No traffic recorded in the last hour.
             </p>
-          ) : null}
-        </Card>
+          ) : (
+            <BarList
+              samples={traffic.map((entry) => ({
+                name: entry.site,
+                value: entry.requests,
+              }))}
+              format={(value) => `${value.toFixed(0)} requests`}
+            />
+          )}
+        </div>
       </section>
 
-      <section>
-        <SectionHeader
-          title="The logs"
-          description="What the platform has said in the last half hour."
-        />
-        <Card>
-          {logs.length === 0 ? (
-            <EmptyState
-              title="Nothing logged"
-              body="The platform's logs are collected here as they are written."
-            />
-          ) : (
-            <ul className="max-h-96 divide-y divide-rail overflow-y-auto">
+      {/* What the machine has said. */}
+      <section className="mt-8 rounded-lg border border-zinc-200 bg-white dark:border-zinc-800/80 dark:bg-zinc-900/40">
+        <div className="border-b border-zinc-200 px-6 py-4 dark:border-zinc-800/80">
+          <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+            The logs
+          </h2>
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">
+            What the platform has said in the last half hour.
+          </p>
+        </div>
+        {logs.length === 0 ? (
+          <p className="px-6 py-10 text-center text-sm text-zinc-500 dark:text-zinc-400">
+            Nothing logged.
+          </p>
+        ) : (
+          <div className="max-h-96 overflow-y-auto">
+            <ul className="divide-y divide-zinc-200 dark:divide-zinc-800/80">
               {logs.slice(0, 80).map((entry, index) => (
-                <li key={`${entry.at}-${index}`} className="px-4 py-2">
-                  <p className="font-mono text-xs leading-relaxed text-text-muted">
-                    <span className="text-text-dim">{entry.source}</span>{' '}
+                <li key={`${entry.at}-${index}`} className="px-6 py-2">
+                  <p className="font-mono text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+                    <span className="text-zinc-400">{entry.source}</span>{' '}
                     {entry.line}
                   </p>
                 </li>
               ))}
             </ul>
-          )}
-        </Card>
+          </div>
+        )}
       </section>
 
-      <DeletionTasksCard tasks={deletionTasks} />
-
-      <BackupsCard status={backup} />
-    </Page>
+      <div className="mt-8">
+        <DeletionTasksCard tasks={deletionTasks} />
+      </div>
+      <div className="mt-8">
+        <BackupsCard status={backup} />
+      </div>
+    </div>
   );
 }

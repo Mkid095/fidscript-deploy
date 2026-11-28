@@ -129,19 +129,69 @@ export async function autoConfigureDnsAction(
   }
 }
 
-/** Check a domain's records and say which ones are right. */
+/**
+ * Check a domain's records and say which ones are right.
+ *
+ * The platform's verdict comes back and is kept, not thrown away: the new
+ * DNS, SSL and health states are what let the card say what actually
+ * happened instead of "the records were checked."
+ */
 export async function verifyDomainAction(
+  projectId: string,
+  domainId: string,
+): Promise<{
+  ok?: boolean;
+  error?: string;
+  dnsStatus?: string;
+  sslStatus?: string;
+  healthStatus?: string;
+  lastVerifiedAt?: string | null;
+}> {
+  try {
+    const response = await api.post<{
+      dnsStatus: string;
+      sslStatus: string;
+      healthStatus?: string;
+      lastVerifiedAt?: string | null;
+    }>(`/projects/${projectId}/domains/${domainId}/verify`);
+    revalidatePath(`/projects/${projectId}/domains`);
+    return {
+      ok: true,
+      dnsStatus: response.dnsStatus,
+      sslStatus: response.sslStatus,
+      healthStatus: response.healthStatus,
+      lastVerifiedAt: response.lastVerifiedAt,
+    };
+  } catch (err) {
+    return {
+      error:
+        err instanceof Error ? err.message : 'The domain could not be checked.',
+    };
+  }
+}
+
+/**
+ * Release a domain.
+ *
+ * The name goes: the routing the platform set is put back the way it was
+ * (the customer's original records are restored, the ones the platform
+ * created are removed), the mail that rode on it is stood down, and the
+ * row is dropped. The project is free to answer on another name.
+ */
+export async function removeDomainAction(
   projectId: string,
   domainId: string,
 ): Promise<{ ok?: boolean; error?: string }> {
   try {
-    await api.post(`/projects/${projectId}/domains/${domainId}/verify`);
+    await api.delete(`/projects/${projectId}/domains/${domainId}`);
     revalidatePath(`/projects/${projectId}/domains`);
     return { ok: true };
   } catch (err) {
     return {
       error:
-        err instanceof Error ? err.message : 'The domain could not be checked.',
+        err instanceof Error
+          ? err.message
+          : 'The domain could not be released.',
     };
   }
 }

@@ -3,8 +3,6 @@ import { redirect } from 'next/navigation';
 import { getProject } from '@/lib/api/project';
 import { getDnsConnection, getDnsRecords } from '@/lib/api/domains';
 import { getDomains } from '@/lib/api/resources';
-import { Card, SectionHeader } from '@/components/ui/card';
-import { Page } from '@/components/ui/page';
 import { DnsConnectionCard } from '@/components/project/dns-connection-card';
 import { DomainCard } from '@/components/project/domain-card';
 import { ProjectAddDomainForm } from '@/components/project/project-add-domain-form';
@@ -45,35 +43,45 @@ export default async function ProjectDomainsPage({
   const canWrite = connection !== null;
 
   return (
-    <Page
-      title="Domains"
-      description="Where this project answers, and the DNS that makes it answer."
-    >
-      <section>
-        <SectionHeader
-          title="The name it answers on"
-          description="A project has a single name. What is registered here is what the app, the mail, and the numbers all ride on."
-        />
+    <div className="mx-auto max-w-7xl space-y-6 px-6 py-8 lg:px-10">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+            Domains
+          </h1>
+          <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
+            Where this project answers, and the DNS that makes it answer.
+          </p>
+        </div>
+
+        {/* A project answers on a single name: the add form shows only when
+            there is nothing yet. With a domain bound, the way to change it
+            is to release it on its card and add the next. */}
         {domains.length === 0 ? (
-          <Card>
-            <div className="mb-3 flex items-center justify-between gap-4 px-4 py-2">
-              <p className="text-sm text-text-muted">
-                No name yet. Register the project&apos;s one name — the
-                platform writes the DNS for it.
-              </p>
-            </div>
+          <ProjectAddDomainForm projectId={project.id} canWrite={canWrite} />
+        ) : null}
+      </div>
+
+      <div className="space-y-4">
+        <div className="text-xs text-zinc-500 dark:text-zinc-400">
+          What is registered here is what the app, the mail, and the TLS
+          certificates all ride on.
+        </div>
+
+        {domains.length === 0 ? (
+          <section className="p-6 rounded-lg border border-zinc-200 dark:border-zinc-800/80 bg-white dark:bg-zinc-900/40">
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              No custom domains bound to {project.name} yet. Add one above to
+              generate verification records.
+            </p>
             {canWrite ? (
-              <div className="border-t border-rail">
+              <div className="mt-4 border-t border-zinc-200 dark:border-zinc-800/80 pt-4">
                 <DomainZonePicker projectId={project.id} />
               </div>
-            ) : (
-              <div className="border-t border-rail">
-                <ProjectAddDomainForm projectId={project.id} canWrite={canWrite} />
-              </div>
-            )}
-          </Card>
+            ) : null}
+          </section>
         ) : (
-          <div className="space-y-3">
+          <div className="space-y-4">
             {domains.map((domain, index) => (
               <DomainCard
                 key={domain.id}
@@ -92,22 +100,11 @@ export default async function ProjectDomainsPage({
                 hasDeployment={Boolean(domain.deploymentId)}
               />
             ))}
-            <p className="px-1 text-xs leading-relaxed text-text-dim">
-              One name per project. To answer on a different one, release this
-              one first — deleting it takes the platform&apos;s records back to
-              how they were and stands the mail down.
-            </p>
           </div>
         )}
-      </section>
+      </div>
 
-      <section>
-        <SectionHeader
-          title="Your DNS account"
-          description="Connect it, and the platform writes the records for you."
-        />
-        <DnsConnectionCard projectId={project.id} connection={connection} />
-      </section>
-    </Page>
+      <DnsConnectionCard projectId={project.id} connection={connection} />
+    </div>
   );
 }

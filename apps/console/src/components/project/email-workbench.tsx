@@ -1,9 +1,5 @@
 'use client';
 
-import { useState } from 'react';
-
-import { Card } from '@/components/ui/card';
-import { EmptyState } from '@/components/ui/feedback';
 import type {
   EmailAlias,
   EmailAnalytics,
@@ -21,29 +17,24 @@ import {
   type SetupStep,
 } from './email-setup-card';
 import { EmailDomainsCard } from './email-domains-card';
-import { EmailActivityCard } from './email-activity-card';
+import { EmailDnsCard } from './email-dns-card';
+import { EmailVolumeCard } from './email-volume-card';
 import { EmailMailboxesSection } from './email-mailboxes-section';
 import { EmailAliasesSection } from './email-aliases-section';
 import { EmailKeysSection } from './email-keys-section';
 import { EmailSendForm } from './email-send-form';
 import { EmailInboundPanel } from './email-inbound-panel';
-
-const TABS: Array<{ id: EmailTabId; label: string }> = [
-  { id: 'domains', label: 'Domains' },
-  { id: 'mailboxes', label: 'Mailboxes' },
-  { id: 'sending', label: 'Sending' },
-  { id: 'inbound', label: 'Inbound' },
-  { id: 'activity', label: 'Activity' },
-];
+import { EmailCollapsible } from './email-collapsible';
+import { EmailMessagesTable } from './email-messages-table';
 
 /**
  * The email workbench.
  *
- * One screen instead of one long scroll: the setup progress says what is
- * left and where to do it, and the tabs hold the work — the domains and
- * their records, the mailboxes and their aliases, the sending, the inbound
- * routing, and what has happened. Every tab is the platform's own data, and
- * every action is the platform's own endpoint.
+ * One screen: the setup progress says what is left, and the sections hold
+ * the work — the aliases and mailboxes, the deliverability and the volume,
+ * the sending, the domains and their records, the inbound routing, and what
+ * has happened. Every figure is the platform's own, read at the moment the
+ * screen is painted.
  */
 export function EmailWorkbench({
   projectId,
@@ -74,7 +65,11 @@ export function EmailWorkbench({
   domainNames: string[];
   senders: string[];
 }) {
-  const [tab, setTab] = useState<EmailTabId>('domains');
+  const goTo = (tab: EmailTabId) => {
+    document
+      .getElementById(`email-${tab}`)
+      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   const primary = domains[0] ?? null;
   const domainActive =
@@ -124,83 +119,123 @@ export function EmailWorkbench({
     },
   ];
 
+  const aliasRows: Array<EmailAlias & { domain?: string }> = aliases.map(
+    (alias) => ({
+      ...alias,
+      domain: domains.find((domain) => domain.id === alias.domainId)?.domain,
+    }),
+  );
+
+  // The SMTP credentials the platform really publishes — nothing is filled
+  // in with a number the platform has not served.
+  const envLines = [
+    status?.smtpHost ? `SMTP_HOST=${status.smtpHost}` : null,
+    senders[0] ? `SMTP_USER=${senders[0]}` : null,
+    status?.imapHost ? `IMAP_HOST=${status.imapHost}` : null,
+    status?.jmapUrl ? `JMAP_URL=${status.jmapUrl}` : null,
+  ].filter((line): line is string => line !== null);
+  const env = envLines.length > 0 ? envLines.join('\n') : undefined;
+
+  // What the project's addresses are, for the message direction: the
+  // local parts it owns, on the domains it sends from.
+  const localParts = [
+    ...mailboxes.map((entry) => entry.localPart),
+    ...aliases.map((entry) => entry.localPart),
+  ];
+
+  const setupComplete = steps.every((step) => step.done);
+
+  // The secondary state on the collapsed headers.
+  const dnsState = domainActive
+    ? 'All records verified'
+    : domains.length > 0
+      ? 'Records need attention'
+      : 'No domain yet';
+  const inboundState =
+    catchAll !== null || webhooks.length > 0
+      ? 'Configured'
+      : 'Unmatched mail is not delivered anywhere';
+
   return (
     <div className="space-y-6">
-      <EmailSetupCard steps={steps} onGo={setTab} />
+      {!setupComplete ? <EmailSetupCard steps={steps} onGo={goTo} /> : null}
 
-      <div>
-        <nav
-          role="tablist"
-          aria-label="Email"
-          className="flex gap-1 overflow-x-auto border-b border-rail"
+      {/* The day-to-day: every mailbox the project has, and every alias. */}
+      <div id="email-mailboxes" className="space-y-6">
+        <EmailMailboxesSection
+          projectId={projectId}
+          mailboxes={mailboxes}
+          domains={domainNames}
+          aliases={aliasRows}
+          messages={messages}
+        />
+        <div id="email-aliases">
+          <EmailAliasesSection
+            projectId={projectId}
+            aliases={aliasRows}
+            domains={domainNames}
+            mailboxes={mailboxes}
+          />
+        </div>
+      </div>
+
+      {/* The mail itself: what has come in and gone out. */}
+      <div id="email-activity" className="space-y-6">
+        <EmailVolumeCard analytics={analytics} />
+        <EmailMessagesTable
+          messages={messages}
+          localParts={localParts}
+          domains={domainNames}
+        />
+      </div>
+
+      {/* Sending on the project's behalf. */}
+      <div id="email-sending" className="space-y-6">
+        <EmailKeysSection projectId={projectId} keys={apiKeys} />
+        <EmailSendForm projectId={projectId} senders={senders} env={env} />
+      </div>
+
+      {/* The things that matter now and then — folded away by default. */}
+      <div id="email-domains" className="space-y-6">
+        <EmailCollapsible
+          title="Deliverability & DNS"
+          hint="The records the mail depends on, as the public DNS says they are."
+          right={
+            <span className="text-xs font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
+              {dnsState}
+            </span>
+          }
         >
-          {TABS.map((entry) => (
-            <button
-              key={entry.id}
-              type="button"
-              role="tab"
-              aria-selected={tab === entry.id}
-              onClick={() => setTab(entry.id)}
-              className={`-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-sm transition-colors ${
-                tab === entry.id
-                  ? 'border-accent font-medium text-text'
-                  : 'border-transparent text-text-muted hover:text-text'
-              }`}
-            >
-              {entry.label}
-            </button>
-          ))}
-        </nav>
+          <EmailDnsCard status={status} domains={domains} />
+        </EmailCollapsible>
 
-        <div className="pt-4">
-          {tab === 'domains' ? (
-            <EmailDomainsCard
-              projectId={projectId}
-              domains={domains}
-              status={status}
-              canWriteDns={canWriteDns}
-            />
-          ) : null}
+        <EmailCollapsible
+          title="Mail domains"
+          hint="The addresses the mail comes from and goes to. Each needs its four DNS records."
+          right={
+            <span className="text-xs font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
+              {domains.length} domain{domains.length === 1 ? '' : 's'}
+            </span>
+          }
+        >
+          <EmailDomainsCard
+            projectId={projectId}
+            domains={domains}
+            status={status}
+            canWriteDns={canWriteDns}
+          />
+        </EmailCollapsible>
 
-          {tab === 'mailboxes' ? (
-            <div className="space-y-4">
-              <EmailMailboxesSection
-                projectId={projectId}
-                mailboxes={mailboxes}
-                domains={domainNames}
-              />
-              <EmailAliasesSection
-                projectId={projectId}
-                aliases={aliases}
-                domains={domainNames}
-              />
-            </div>
-          ) : null}
-
-          {tab === 'sending' ? (
-            <div className="space-y-4">
-              <ConnectionDetails
-                status={status}
-                hasMailbox={mailboxes.length > 0}
-                goToMailboxes={() => setTab('mailboxes')}
-              />
-              <EmailKeysSection projectId={projectId} keys={apiKeys} />
-              <Card>
-                <div className="border-b border-rail px-4 py-3">
-                  <p className="text-sm font-medium text-text">
-                    Send a test
-                  </p>
-                  <p className="mt-0.5 text-xs text-text-dim">
-                  A message through the platform&apos;s own sending, so
-                  somebody can see it works.
-                  </p>
-                </div>
-                <EmailSendForm projectId={projectId} senders={senders} />
-              </Card>
-            </div>
-          ) : null}
-
-          {tab === 'inbound' ? (
+        <div id="email-inbound">
+          <EmailCollapsible
+            title="Inbound routing"
+            hint="Where unmatched mail goes — a mailbox, an address, or a webhook — and who is told when mail arrives."
+            right={
+              <span className="text-xs font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
+                {inboundState}
+              </span>
+            }
+          >
             <EmailInboundPanel
               projectId={projectId}
               domains={domains}
@@ -208,76 +243,9 @@ export function EmailWorkbench({
               webhooks={webhooks}
               catchAll={catchAll}
             />
-          ) : null}
-
-          {tab === 'activity' ? (
-            <EmailActivityCard analytics={analytics} messages={messages} />
-          ) : null}
+          </EmailCollapsible>
         </div>
       </div>
     </div>
-  );
-}
-
-/**
- * Where a client or a piece of code reaches the mail.
- *
- * The details are the platform's own — the hosts it publishes and the URL it
- * answers on — and they appear only once a mailbox exists, because before
- * that there is nobody to read.
- */
-function ConnectionDetails({
-  status,
-  hasMailbox,
-  goToMailboxes,
-}: {
-  status: EmailStatus | null;
-  hasMailbox: boolean;
-  goToMailboxes: () => void;
-}) {
-  const rows: Array<{ term: string; value: string }> = [
-    { term: 'SMTP', value: status?.smtpHost ?? '' },
-    { term: 'IMAP', value: status?.imapHost ?? '' },
-    { term: 'JMAP', value: status?.jmapUrl ?? '' },
-  ];
-
-  return (
-    <Card>
-      <div className="border-b border-rail px-4 py-3">
-        <p className="text-sm font-medium text-text">Connection details</p>
-        <p className="mt-0.5 text-xs text-text-dim">
-          Use these in an email client or your own code.
-        </p>
-      </div>
-      {!hasMailbox ? (
-        <EmptyState
-          title="Locked until you have a mailbox"
-          body="SMTP, IMAP and JMAP details appear here once a mailbox exists."
-          action={
-            <button
-              type="button"
-              className="text-xs text-accent hover:underline"
-              onClick={goToMailboxes}
-            >
-              Create a mailbox
-            </button>
-          }
-        />
-      ) : (
-        <div className="divide-y divide-rail">
-          {rows.map((row) => (
-            <div
-              key={row.term}
-              className="flex items-center justify-between gap-4 px-4 py-2.5"
-            >
-              <span className="text-sm text-text-muted">{row.term}</span>
-              <span className="truncate font-mono text-xs text-text">
-                {row.value || 'Not available'}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
-    </Card>
   );
 }

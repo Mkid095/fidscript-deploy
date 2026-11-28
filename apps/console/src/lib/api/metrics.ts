@@ -133,6 +133,8 @@ export interface ContainerStat {
   memoryBytes: number;
   memoryPercent: number;
   networkBytes: number;
+  /** The container's own writable layer, in bytes (older API builds omit it). */
+  diskBytes?: number;
 }
 
 export interface SystemState {
@@ -204,9 +206,11 @@ export async function getSpace(): Promise<SpaceReport | null> {
   return api.get<SpaceReport>('/system/space').catch(() => null);
 }
 
-export async function reclaimSpace(): Promise<SpaceReclaimResult> {
+export async function reclaimSpace(
+  mode: 'safe' | 'deep' = 'safe',
+): Promise<SpaceReclaimResult> {
   const { serverApi: api } = await import('./server');
-  return api.post<SpaceReclaimResult>('/system/space/reclaim');
+  return api.post<SpaceReclaimResult>('/system/space/reclaim', { mode });
 }
 
 /**

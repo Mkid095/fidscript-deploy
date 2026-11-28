@@ -3,8 +3,6 @@
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { ErrorState } from '@/components/ui/feedback';
 
 import {
@@ -44,55 +42,77 @@ export function ProjectDangerZone({
     });
   };
 
+  const archived = status === 'ARCHIVED';
+
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-sm font-medium text-text">Archive this project</p>
-          <p className="mt-0.5 text-xs leading-relaxed text-text-dim">
-            It stops where it is. Everything it has is kept, and it can be
-            restored.
-          </p>
-        </div>
-        <Button
-          variant="outline"
-          onClick={() => run(() => archiveProjectAction(projectId))}
-          loading={pending}
-          disabled={status === 'ARCHIVED'}
-        >
-          {status === 'ARCHIVED' ? 'Archived' : 'Archive'}
-        </Button>
+    <section className="p-6 rounded-lg border border-rose-500/30 bg-rose-500/5 space-y-5">
+      <div>
+        <h2 className="text-sm font-semibold text-rose-600 dark:text-rose-400">
+          Danger zone
+        </h2>
+        <p className="text-xs text-zinc-600 dark:text-zinc-400">
+          Irreversible actions on {name}.
+        </p>
       </div>
 
-      <div className="rounded-lg border border-danger/40 bg-danger/5 p-4">
-        <p className="text-sm font-medium text-danger">Delete this project</p>
-        <p className="mt-0.5 text-xs leading-relaxed text-text-muted">
-          Deleting this project stops its live site and removes its project-owned
-          hosting resources. Its records are kept for 30 days, so you can restore
-          the project and relight its deployment from the stored build; after that
-          everything is removed. Type{' '}
-          <strong className="font-medium text-text">{name}</strong> to confirm.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-rose-500/20">
+        <div>
+          <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+            Archive this project
+          </div>
+          <div className="text-xs text-zinc-500 dark:text-zinc-400">
+            {archived
+              ? 'It is stopped where it is. Everything it has is kept.'
+              : 'It stops where it is. Everything it has is kept, and it can be restored.'}
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => run(() => archiveProjectAction(projectId))}
+          disabled={archived || pending}
+          className="px-3.5 py-1.5 text-xs font-medium rounded-md border border-zinc-300 dark:border-zinc-700 hover:bg-white dark:hover:bg-zinc-900 disabled:opacity-40"
+        >
+          {archived ? 'Archived' : pending ? 'Working…' : 'Archive this project'}
+        </button>
+      </div>
 
-        <div className="mt-3 space-y-3">
-          <Input
-            label="Type the project's name"
+      <div className="space-y-3">
+        <div>
+          <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+            Delete this project
+          </div>
+          <div className="text-xs text-zinc-500 dark:text-zinc-400">
+            Deleting stops its live site and removes its project-owned
+            hosting resources. Its records are kept for 30 days, so the
+            project can be restored and relit from the stored build; after
+            that everything is removed. Type{' '}
+            <code className="font-mono font-semibold text-zinc-900 dark:text-zinc-100">
+              {name}
+            </code>{' '}
+            to confirm permanent deletion.
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="text"
             value={confirmation}
             onChange={(event) => setConfirmation(event.target.value)}
             placeholder={name}
+            disabled={archived}
+            className="flex-1 min-w-[180px] px-3 py-1.5 text-xs rounded-md border border-rose-500/30 bg-white dark:bg-zinc-950 disabled:opacity-40"
           />
-          <Button
-            variant="danger"
-            disabled={confirmation !== name}
-            loading={pending}
+          <button
+            type="button"
+            disabled={confirmation !== name || archived || pending}
             onClick={() => run(() => deleteProjectAction(projectId), true)}
+            className="px-4 py-1.5 text-xs font-medium rounded-md bg-rose-600 hover:bg-rose-700 disabled:opacity-40 text-white transition-colors"
           >
-            Delete permanently
-          </Button>
+            {pending ? 'Deleting…' : 'Delete permanently'}
+          </button>
         </div>
       </div>
 
       {error ? <ErrorState message={error} /> : null}
-    </div>
+    </section>
   );
 }

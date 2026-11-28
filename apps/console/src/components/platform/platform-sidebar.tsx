@@ -2,26 +2,53 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import {
+  Box,
+  FolderKanban,
+  Layers,
+  Moon,
+  Settings,
+  Sun,
+} from 'lucide-react';
 
-import { Brand } from '@/components/brand/brand';
 import { AccountMenu } from './account-menu';
 
 /**
- * The platform's own navigation.
+ * The platform's own navigation, in the new design.
  *
- * A column on the left, the way the project console has one — so the
- * platform reads as a place you are, and not as a strip of links at the
- * top of a page.
- *
- * Three destinations, and the system itself: the overview, the projects,
- * the settings, and what the machine is doing.
+ * A column on the left — the mark, one group, and the operator at the
+ * bottom. The active item gets the orange left edge and the orange icon;
+ * everything else is quiet.
  */
 const SECTIONS = [
-  { href: '/overview', label: 'Overview' },
-  { href: '/projects', label: 'Projects' },
-  { href: '/settings', label: 'Settings' },
-  { href: '/system', label: 'System' },
-];
+  { href: '/overview', label: 'Overview', icon: Layers },
+  { href: '/projects', label: 'Projects', icon: FolderKanban },
+  { href: '/system', label: 'System', icon: Box },
+  { href: '/settings', label: 'Settings', icon: Settings },
+] as const;
+
+/**
+ * The theme toggle, drawn as the design draws it: a quiet full-width row.
+ * Same mechanism as the top bars: the <html> class plus the cookie the
+ * root layout reads.
+ */
+function SurfaceToggle() {
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        const next = !document.documentElement.classList.contains('dark');
+        document.documentElement.classList.toggle('dark', next);
+        document.cookie = `fidscript_theme=${next ? 'dark' : 'light'}; path=/; max-age=31536000; samesite=lax`;
+      }}
+      className="flex w-full items-center justify-between rounded-md px-3 py-1.5 text-xs text-zinc-600 transition-colors hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-900"
+    >
+      <span>Dark surface</span>
+      <Sun className="h-3.5 w-3.5 hidden dark:block" />
+      <Moon className="h-3.5 w-3.5 dark:hidden" />
+    </button>
+  );
+}
 
 export function PlatformSidebar({
   name,
@@ -33,52 +60,54 @@ export function PlatformSidebar({
   const pathname = usePathname();
 
   return (
-    <aside className="flex h-screen w-60 flex-shrink-0 flex-col border-r border-rail bg-surface">
-      {/* The head: what this is. */}
-      <div className="flex-shrink-0 border-b border-rail px-4 py-4">
-        <Brand href="/overview" label="FIDScript" />
-      </div>
+    <aside className="flex h-full w-60 flex-shrink-0 flex-col justify-between border-r border-zinc-200 bg-white dark:border-zinc-800/80 dark:bg-zinc-950">
+      <div>
+        {/* The head: what this is. */}
+        <div className="flex h-14 items-center gap-2.5 border-b border-zinc-200 px-5 dark:border-zinc-800/80">
+          <div className="flex h-7 w-7 items-center justify-center rounded-md bg-orange-500 font-mono text-xs font-bold text-white shadow-xs">
+            FS
+          </div>
+          <span className="text-sm font-semibold tracking-wider text-zinc-900 uppercase dark:text-zinc-100">
+            Fidscript
+          </span>
+        </div>
 
-      {/* The menu: it scrolls, on its own. */}
-      <nav
-        aria-label="Platform"
-        className="scroll-area flex-1 overflow-y-auto overscroll-contain px-3 py-4"
-      >
-        <p className="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-wider text-text-dim">
-          Platform
-        </p>
-        <ul className="space-y-0.5">
-          {SECTIONS.map((section) => {
-            const active =
-              pathname === section.href ||
-              pathname.startsWith(`${section.href}/`);
-            return (
-              <li key={section.href}>
+        {/* The menu. */}
+        <div className="px-3 py-5">
+          <div className="mb-2 px-3 text-[11px] font-medium tracking-wider text-zinc-400 uppercase dark:text-zinc-500">
+            Platform
+          </div>
+          <nav aria-label="Platform" className="space-y-1">
+            {SECTIONS.map((section) => {
+              const Icon = section.icon;
+              const active =
+                pathname === section.href ||
+                pathname.startsWith(`${section.href}/`);
+              return (
                 <Link
+                  key={section.href}
                   href={section.href}
                   aria-current={active ? 'page' : undefined}
-                  className={`relative flex items-center rounded-md py-1.5 pl-3 pr-2 text-sm transition-colors ${
+                  className={`flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-sm font-medium transition-colors ${
                     active
-                      ? 'bg-surface-3 font-medium text-text'
-                      : 'text-text-muted hover:bg-surface-2 hover:text-text'
+                      ? 'rounded-l-none border-l-2 border-orange-500 bg-zinc-100 text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100'
+                      : 'text-zinc-600 hover:bg-zinc-100/70 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-900/50 dark:hover:text-zinc-100'
                   }`}
                 >
-                  <span
-                    aria-hidden
-                    className={`absolute left-0 top-1/2 h-4 w-0.5 -translate-y-1/2 rounded-full ${
-                      active ? 'bg-accent' : 'bg-transparent'
-                    }`}
+                  <Icon
+                    className={`h-4 w-4 ${active ? 'text-orange-500' : 'text-zinc-400'}`}
                   />
-                  <span className="truncate">{section.label}</span>
+                  <span>{section.label}</span>
                 </Link>
-              </li>
-            );
-          })}
-        </ul>
-      </nav>
+              );
+            })}
+          </nav>
+        </div>
+      </div>
 
       {/* The foot: who is here. */}
-      <div className="flex-shrink-0 border-t border-rail px-4 py-3">
+      <div className="relative space-y-3 border-t border-zinc-200 p-4 dark:border-zinc-800/80">
+        <SurfaceToggle />
         <AccountMenu name={name} email={email} />
       </div>
     </aside>

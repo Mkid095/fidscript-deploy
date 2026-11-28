@@ -2,17 +2,13 @@
 
 import { useState, useTransition } from 'react';
 
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Card } from '@/components/ui/card';
-import { Badge, ErrorState } from '@/components/ui/feedback';
+import { ErrorState } from '@/components/ui/feedback';
+import { ConfirmDialog } from '@/components/ui/dialog';
 
 import {
   connectDnsProviderAction,
   disconnectDnsProviderAction,
 } from '@/app/(project)/projects/[projectId]/domains/actions';
-import { ConfirmDialog } from '@/components/ui/dialog';
-import { useToast } from '@/components/ui/toast';
 
 /**
  * The account that holds the domain.
@@ -40,7 +36,6 @@ export function DnsConnectionCard({
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [confirming, setConfirming] = useState(false);
-  const toast = useToast();
 
   const disconnect = () => {
     setError(null);
@@ -49,11 +44,10 @@ export function DnsConnectionCard({
       const result = await disconnectDnsProviderAction(projectId);
       if (result.error) {
         setError(result.error);
-        toast.error('The account is still connected', result.error);
         return;
       }
       setConfirming(false);
-      toast.info('The DNS account was disconnected.');
+      setNotice('The DNS account was disconnected.');
     });
   };
 
@@ -64,7 +58,6 @@ export function DnsConnectionCard({
       const result = await connectDnsProviderAction(projectId, token);
       if (result.error) {
         setError(result.error);
-        toast.error('The account could not be connected', result.error);
         return;
       }
       setToken('');
@@ -78,36 +71,38 @@ export function DnsConnectionCard({
 
   if (connection) {
     return (
-      <Card className="p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-sm font-medium text-text">
-              Your DNS account is connected
-            </p>
-            <p className="mt-0.5 text-xs text-text-dim">
-              {connection.email ?? connection.provider} ·{' '}
-              {connection.lastVerifiedAt
-                ? `checked ${new Date(connection.lastVerifiedAt).toLocaleDateString()}`
-                : 'not checked yet'}
-            </p>
-          </div>
-          <div className="flex items-center gap-3">
-            <Badge tone="success">connected</Badge>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setConfirming(true)}
-            >
-              Disconnect
-            </Button>
-          </div>
+      <section className="p-6 rounded-lg border border-zinc-200 dark:border-zinc-800/80 bg-white dark:bg-zinc-900/40 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+            Your DNS account is connected
+          </h2>
+          <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+            {connection.email ?? connection.provider} ·{' '}
+            {connection.lastVerifiedAt
+              ? `checked ${new Date(connection.lastVerifiedAt).toLocaleDateString()}`
+              : 'not checked yet'}
+          </p>
         </div>
-        {error ? (
-          <div className="mt-3">
-            <ErrorState message={error} />
-          </div>
+
+        <div className="flex items-center gap-3">
+          <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
+            Connected
+          </span>
+          <button
+            type="button"
+            onClick={() => setConfirming(true)}
+            className="px-3.5 py-1.5 text-xs font-medium rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors"
+          >
+            Disconnect
+          </button>
+        </div>
+
+        {error ? <ErrorState message={error} /> : null}
+        {notice ? (
+          <p className="w-full text-xs text-emerald-600 dark:text-emerald-400">
+            {notice}
+          </p>
         ) : null}
-        {notice ? <p className="mt-3 text-xs text-success">{notice}</p> : null}
         <ConfirmDialog
           open={confirming}
           onClose={() => setConfirming(false)}
@@ -117,28 +112,38 @@ export function DnsConnectionCard({
           confirmLabel="Disconnect"
           pending={pending}
         />
-      </Card>
+      </section>
     );
   }
 
   return (
-    <Card className="p-4">
-      <div className="max-w-2xl">
-        <p className="text-sm font-medium text-text">
-          Connect your DNS account
-        </p>
-        <p className="mt-1 text-xs leading-relaxed text-text-muted">
-          With the account connected, the platform writes the records for you —
-          it finds the domain in your account, creates the records, and checks
-          them afterwards. Without it, the records are listed below and you set
-          them yourself.
-        </p>
-        <ul className="mt-3 space-y-1 text-xs text-text-dim">
+    <section className="p-6 rounded-lg border border-zinc-200 dark:border-zinc-800/80 bg-white dark:bg-zinc-900/40 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+            Your DNS account is not connected
+          </h2>
+          <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+            Connect Cloudflare so the platform can write CNAME and TXT
+            records automatically.
+          </p>
+        </div>
+        <span className="text-xs font-medium text-zinc-500">
+          Not connected
+        </span>
+      </div>
+
+      <div className="max-w-xl space-y-3">
+        <ul className="space-y-1 text-xs text-zinc-500 dark:text-zinc-400">
           <li>
             · The token needs{' '}
-            <strong className="font-medium text-text-muted">Zone:Read</strong>{' '}
+            <strong className="font-medium text-zinc-700 dark:text-zinc-300">
+              Zone:Read
+            </strong>{' '}
             and{' '}
-            <strong className="font-medium text-text-muted">DNS:Edit</strong>{' '}
+            <strong className="font-medium text-zinc-700 dark:text-zinc-300">
+              DNS:Edit
+            </strong>{' '}
             for the zone.
           </li>
           <li>
@@ -151,35 +156,39 @@ export function DnsConnectionCard({
               href="https://dash.cloudflare.com/profile/api-tokens"
               target="_blank"
               rel="noreferrer"
-              className="text-accent hover:underline"
+              className="text-orange-600 dark:text-orange-400 hover:underline"
             >
               Make a token at Cloudflare
             </a>
             .
           </li>
         </ul>
-      </div>
 
-      <div className="mt-4 max-w-xl space-y-3">
-        <Input
-          label="Cloudflare API token"
+        <input
           type="password"
-          placeholder="Your API token"
+          placeholder="Your Cloudflare API token"
           value={token}
           onChange={(event) => setToken(event.target.value)}
           autoComplete="off"
+          className="w-full px-3 py-1.5 text-xs rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 focus:outline-none focus:ring-2 focus:ring-orange-500/40"
         />
+
         {error ? <ErrorState message={error} /> : null}
-        {notice ? <p className="text-xs text-success">{notice}</p> : null}
-        <Button
-          variant="primary"
+        {notice ? (
+          <p className="text-xs text-emerald-600 dark:text-emerald-400">
+            {notice}
+          </p>
+        ) : null}
+
+        <button
+          type="button"
+          disabled={!token.trim() || pending}
           onClick={connect}
-          loading={pending}
-          disabled={!token.trim()}
+          className="px-4 py-2 text-xs font-medium rounded-md bg-orange-500 hover:bg-orange-600 disabled:opacity-40 text-white"
         >
-          Connect the account
-        </Button>
+          {pending ? 'Connecting…' : 'Connect Cloudflare'}
+        </button>
       </div>
-    </Card>
+    </section>
   );
 }

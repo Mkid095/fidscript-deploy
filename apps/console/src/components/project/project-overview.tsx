@@ -1,8 +1,7 @@
 import Link from 'next/link';
 
-import { Card, SectionHeader } from '@/components/ui/card';
-import { Badge, EmptyState } from '@/components/ui/feedback';
-import { Button } from '@/components/ui/button';
+import { HealthLabel, ScrollArea, StatusLabel } from '@/components/design/ui';
+import type { DeployStatus, HealthState } from '@/lib/design/types';
 import type { InstantApp, ProjectShape } from '@/lib/api/types';
 import type {
   Database,
@@ -42,6 +41,7 @@ export function ProjectOverview({
   whatsapp,
   events,
   health,
+  deploymentRows,
 }: {
   projectSlug: string;
   shape: ProjectShape;
@@ -63,6 +63,12 @@ export function ProjectOverview({
   events: ProjectEvent[];
   /** The platform's live answer to "is each service actually working?". */
   health: ProjectHealthReport | null;
+  /**
+   * What the "Your app" card's deployment rows are. The page passes the
+   * inspector's own rows when a press should open the slide-over; without
+   * it, the rows are plain links to the deployment's screen.
+   */
+  deploymentRows?: (deployments: Deployment[]) => React.ReactNode;
 }) {
   const base = `/projects/${projectSlug}`;
   const hasBackend = shape === 'BACKEND' || shape === 'BOTH';
@@ -116,7 +122,8 @@ export function ProjectOverview({
         domains.length === 0
           ? 'Nothing points here yet'
           : `${activeDomains.length} live of ${domains.length}`,
-      state: activeDomains.length > 0 ? 'live' : domains.length > 0 ? 'idle' : 'off',
+      state:
+        activeDomains.length > 0 ? 'live' : domains.length > 0 ? 'idle' : 'off',
       href: `${base}/domains`,
     },
     {
@@ -179,248 +186,319 @@ export function ProjectOverview({
   return (
     <>
       {deploymentOn ? (
-        <section>
-          <SectionHeader
-            title="Your app"
-            description="The latest thing that is up, and how to reach it."
-            actions={
-              <Link
-                href={`${base}/deployments`}
-                className="text-xs text-text-muted transition-colors hover:text-text"
-              >
-                All deployments
-              </Link>
-            }
-          />
-          <Card className="divide-y divide-rail">
-            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-              <div className="min-w-0">
-                {live?.deploymentUrl ? (
-                  <>
-                    <a
-                      href={live.deploymentUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="truncate text-sm font-medium text-accent hover:underline"
-                    >
-                      {live.deploymentUrl}
-                    </a>
-                    <p className="mt-0.5 text-xs text-text-dim">
-                      {live.release?.version ?? 'the running deployment'}
-                      {live.release?.branch ? ` · ${live.release.branch}` : ''}
-                      {live.completedAt ? ` · up since ${sayWhen(live.completedAt)}` : ''}
-                    </p>
-                  </>
-                ) : failed.length > 0 ? (
-                  <p className="text-sm text-danger">
-                    The last build failed — the previous build may still be up.
-                  </p>
-                ) : (
-                  <p className="text-sm text-text-muted">Nothing is up yet.</p>
-                )}
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {live?.deploymentUrl ? (
-                  <a href={live.deploymentUrl} target="_blank" rel="noreferrer">
-                    <Button variant="secondary" size="sm">
-                      Open the app
-                    </Button>
+        <section className="rounded-lg border border-zinc-200 bg-white dark:border-zinc-800/80 dark:bg-zinc-900/40 overflow-hidden">
+          <div className="flex items-center justify-between gap-4 border-b border-zinc-200 px-6 py-4 dark:border-zinc-800/80">
+            <div>
+              <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                Your app
+              </h2>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                The latest thing that is up, and how to reach it.
+              </p>
+            </div>
+            <Link
+              href={`${base}/deployments`}
+              className="text-xs font-medium whitespace-nowrap text-orange-600 hover:underline dark:text-orange-400"
+            >
+              All deployments
+            </Link>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-4 bg-zinc-50/60 px-6 py-4 dark:bg-zinc-900/60">
+            <div className="min-w-0">
+              {live?.deploymentUrl ? (
+                <>
+                  <a
+                    href={live.deploymentUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-sm font-mono font-medium text-orange-600 hover:underline dark:text-orange-400"
+                  >
+                    {live.deploymentUrl}
                   </a>
-                ) : (
-                  <Link href={`${base}/deployments/new`}>
-                    <Button variant="primary" size="sm">
-                      Deploy your application
-                    </Button>
-                  </Link>
-                )}
-                <Link href={`${base}/logs`} className="text-xs text-text-muted hover:text-text">
-                  Logs
-                </Link>
-                <Link href={`${base}/monitoring`} className="text-xs text-text-muted hover:text-text">
-                  Monitoring
-                </Link>
-              </div>
+                  {activeDomains.length > 0 ? (
+                    <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+                      {activeDomains.map((entry) => (
+                        <a
+                          key={entry.id}
+                          href={`https://${entry.domain}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="font-mono text-xs font-medium text-emerald-600 hover:underline dark:text-emerald-400"
+                        >
+                          {entry.domain}
+                        </a>
+                      ))}
+                      <span className="text-xs text-zinc-500 dark:text-zinc-400">
+                        connected domains
+                      </span>
+                    </div>
+                  ) : null}
+                  <div className="mt-0.5 text-xs text-zinc-500 tabular-nums dark:text-zinc-400">
+                    The running deployment
+                    {live.completedAt ? ` · up since ${sayWhen(live.completedAt)}` : ''}
+                  </div>
+                </>
+              ) : failed.length > 0 ? (
+                <div className="text-sm text-rose-600 dark:text-rose-400">
+                  The last build failed — the previous build may still be up.
+                </div>
+              ) : (
+                <div className="text-xs text-zinc-500 dark:text-zinc-400">
+                  Nothing is up yet.
+                </div>
+              )}
             </div>
 
-            {deployments.slice(0, 3).map((deployment) => (
-              <div
-                key={deployment.id}
-                className="flex items-center justify-between gap-3 px-4 py-3"
-              >
-                <div className="min-w-0">
-                  <Link
-                    href={`${base}/deployments/${deployment.id}`}
-                    className="truncate text-sm text-text hover:text-accent"
-                  >
-                    {deployment.release?.version ?? 'A deployment'}
-                  </Link>
-                  <p className="mt-0.5 truncate text-xs text-text-dim">
-                    {deployment.release?.branch ?? 'no branch'}
-                    {deployment.release?.commitSha
-                      ? ` · ${deployment.release.commitSha.slice(0, 7)}`
-                      : ''}
-                  </p>
-                </div>
-                <Badge
-                  tone={
-                    deployment.status.toUpperCase() === 'SUCCESS'
-                      ? 'success'
-                      : deployment.status.toUpperCase() === 'FAILED'
-                        ? 'danger'
-                        : 'neutral'
-                  }
+            <div className="flex shrink-0 items-center gap-3 text-xs">
+              {live?.deploymentUrl ? (
+                <a
+                  href={live.deploymentUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="rounded-md border border-zinc-200 bg-white px-3.5 py-1.5 font-medium text-zinc-900 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
                 >
-                  {deployment.status.toLowerCase()}
-                </Badge>
-              </div>
-            ))}
-          </Card>
+                  Open the app
+                </a>
+              ) : (
+                <Link
+                  href={`${base}/deployments/new`}
+                  className="rounded-md bg-orange-500 px-3.5 py-1.5 font-medium text-white hover:bg-orange-600"
+                >
+                  Deploy your application
+                </Link>
+              )}
+              <Link
+                href={`${base}/logs`}
+                className="text-zinc-600 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-zinc-100"
+              >
+                Logs
+              </Link>
+              <Link
+                href={`${base}/monitoring`}
+                className="text-zinc-600 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-zinc-100"
+              >
+                Monitoring
+              </Link>
+            </div>
+          </div>
+
+          <div className="divide-y divide-zinc-200 dark:divide-zinc-800/80">
+            {deploymentRows ? (
+              deploymentRows(deployments)
+            ) : (
+              deployments.slice(0, 3).map((deployment) => {
+                const status = deployStatus(deployment.status);
+                return (
+                  <Link
+                    key={deployment.id}
+                    href={`${base}/deployments/${deployment.id}`}
+                    className="flex items-center justify-between gap-4 px-6 py-3 text-xs transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-900/70"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-medium text-zinc-900 dark:text-zinc-100">
+                        A deployment ·{' '}
+                        <span className="font-mono text-zinc-500 dark:text-zinc-400">
+                          {deployment.release?.version ??
+                            deployment.release?.commitSha?.slice(0, 8) ??
+                            'no version'}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 text-zinc-500 dark:text-zinc-400">
+                        {deployment.release?.branch ?? 'no branch'}
+                        {deployment.completedAt ?? deployment.createdAt
+                          ? ` · ${sayWhen(
+                              deployment.completedAt ?? deployment.createdAt,
+                            )}`
+                          : ''}
+                      </div>
+                    </div>
+                    <StatusLabel status={status} labelOverride={deployStatusLabel(status)} />
+                  </Link>
+                );
+              })
+            )}
+          </div>
         </section>
       ) : null}
 
       {health ? (
-        <section>
-          <SectionHeader
-            title="Health"
-            description="What the platform can verify, right now — not what the records say."
-          />
-          <Card className="divide-y divide-rail">
-            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
-              <div className="flex items-center gap-2">
-                <Badge tone={overallTone(health.overall)}>{health.overall}</Badge>
-                <span className="text-xs text-text-dim">
-                  Checked {sayWhen(health.checkedAt)}
-                </span>
-              </div>
+        <section className="rounded-lg border border-zinc-200 bg-white dark:border-zinc-800/80 dark:bg-zinc-900/40 overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-200 px-6 py-4 dark:border-zinc-800/80">
+            <div>
+              <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                Health
+              </h2>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                What the platform can verify, right now — not what the records say.
+              </p>
             </div>
+            <div className="flex items-center gap-3 text-xs tabular-nums">
+              <span
+                className={`font-medium ${overallClass(health.overall)}`}
+              >
+                {health.overall}
+              </span>
+              <span className="text-zinc-400">·</span>
+              <span className="font-mono text-zinc-500 dark:text-zinc-400">
+                Checked {sayWhen(health.checkedAt)}
+              </span>
+            </div>
+          </div>
+          <div className="divide-y divide-zinc-200 dark:divide-zinc-800/80">
             {health.services.map((service) => (
               <HealthRow key={service.service} base={base} service={service} />
             ))}
-          </Card>
+          </div>
         </section>
       ) : null}
 
       <section>
-        <SectionHeader
-          title="Services"
-          description="What this project lives on, and whether each of it is up."
-        />
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div>
+          <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+            Services
+          </h2>
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">
+            What this project lives on, and whether each of it is up.
+          </p>
+        </div>
+        <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {services.map((service) => (
             <Link
               key={service.name}
               href={service.href}
-              className="group rounded-lg border border-rail bg-surface p-4 transition-colors hover:border-rail-light"
+              className="rounded-lg border border-zinc-200 bg-white p-4 transition-colors hover:border-zinc-300 dark:border-zinc-800/80 dark:bg-zinc-900/40 dark:hover:border-zinc-700"
             >
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-medium text-text">{service.name}</span>
-                <Badge tone={serviceTone(service.state)}>{stateLabel(service.state)}</Badge>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                  {service.name}
+                </span>
+                <span className={stateClass(service.state)}>
+                  {stateLabel(service.state)}
+                </span>
               </div>
-              <p className="mt-1.5 truncate text-xs text-text-dim">{service.detail}</p>
-              <p className="mt-2 text-xs text-accent opacity-0 transition-opacity group-hover:opacity-100">
-                Open
-              </p>
+              <div className="mt-1.5 truncate font-mono text-xs text-zinc-500 dark:text-zinc-400">
+                {service.detail}
+              </div>
             </Link>
           ))}
         </div>
       </section>
 
-      {hasBackend ? (
-        <section>
-          <SectionHeader title="The backend" />
-          <Card className="p-4">
-            {instant?.app ? (
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <p className="text-sm text-text">
-                  <span className="font-medium">{instant.app.title}</span>{' '}
-                  <span className="text-text-dim">{instant.app.appId}</span>
-                </p>
-                <div className="flex items-center gap-2">
-                  <Badge tone="success">{instant.app.status}</Badge>
-                  {instant.dashboardUrl ? (
-                    <a
-                      href={`${instant.dashboardUrl.replace(/\/+$/, '')}/dash?app=${instant.app.appId}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-xs text-accent hover:underline"
-                    >
-                      Open the console
-                    </a>
-                  ) : null}
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+        {hasBackend ? (
+          <section className="flex flex-col justify-between gap-4 rounded-lg border border-zinc-200 bg-white p-6 dark:border-zinc-800/80 dark:bg-zinc-900/40 xl:col-span-5">
+            <div>
+              <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                The backend
+              </h2>
+              {instant?.app ? (
+                <div className="mt-3 space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
+                      {instant.app.title}
+                    </span>
+                    <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                      {instant.app.status}
+                    </span>
+                  </div>
+                  <div className="break-all text-xs font-mono text-zinc-500 dark:text-zinc-400">
+                    {instant.app.appId}
+                  </div>
                 </div>
-              </div>
-            ) : (
-              <p className="text-sm text-text-muted">
-                {instant?.available
-                  ? 'No application backend yet.'
-                  : 'The platform holds no Instant credential, so no backend can be created yet.'}
-              </p>
-            )}
-            <div className="mt-3 flex flex-wrap gap-2">
-              <Link href={`${base}/connect`}>
-                <Button variant="secondary" size="sm">
-                  Connect an app
-                </Button>
-              </Link>
+              ) : (
+                <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
+                  {instant?.available
+                    ? 'No application backend yet.'
+                    : 'The platform holds no Instant credential, so no backend can be created yet.'}
+                </p>
+              )}
             </div>
-          </Card>
-        </section>
-      ) : null}
+            <div className="flex items-center gap-3">
+              <Link
+                href={`${base}/connect`}
+                className="rounded-md border border-zinc-200 px-3.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-800"
+              >
+                Connect an app
+              </Link>
+              {instant?.app ? (
+                <Link
+                  href={
+                    instant.dashboardUrl
+                      ? `${instant.dashboardUrl.replace(/\/+$/, '')}/dash?app=${instant.app.appId}`
+                      : `${base}/backend`
+                  }
+                  target={instant.dashboardUrl ? '_blank' : undefined}
+                  rel={instant.dashboardUrl ? 'noreferrer' : undefined}
+                  className="text-xs font-medium text-orange-600 hover:underline dark:text-orange-400"
+                >
+                  Open the console
+                </Link>
+              ) : null}
+            </div>
+          </section>
+        ) : null}
 
-      <section>
-        <SectionHeader
-          title="Recent activity"
-          description="The last things that happened in this project."
-          actions={
+        <section className="flex flex-col rounded-lg border border-zinc-200 bg-white dark:border-zinc-800/80 dark:bg-zinc-900/40 overflow-hidden xl:col-span-7">
+          <div className="flex items-center justify-between border-b border-zinc-200 px-6 py-4 dark:border-zinc-800/80">
+            <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+              Recent activity
+            </h2>
             <Link
               href={`${base}/activity`}
-              className="text-xs text-text-muted transition-colors hover:text-text"
+              className="text-xs font-medium text-orange-600 hover:underline dark:text-orange-400"
             >
               Everything
             </Link>
-          }
-        />
-        <Card>
+          </div>
           {events.length === 0 ? (
-            <EmptyState
-              title="Nothing has happened yet"
-              body="Every change in this project will show up here."
-            />
-          ) : (
-            <ul className="divide-y divide-rail">
-              {events.slice(0, 5).map((event) => (
-                <li key={event.id} className="px-4 py-3">
-                  <p className="text-sm text-text">{sayEvent(event.type)}</p>
-                  <p className="mt-0.5 text-xs text-text-dim">
-                    {sayWhen(event.createdAt)}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
-      </section>
-
-      <section>
-        <SectionHeader title="Next" />
-        <Card className="p-4">
-          {next ? (
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-sm text-text">{next.label}</p>
-              <Link href={next.href}>
-                <Button variant="primary" size="sm">
-                  Go there
-                </Button>
-              </Link>
+            <div className="p-6 text-xs text-zinc-500 dark:text-zinc-400">
+              Nothing has happened yet — every change in this project will
+              show up here.
             </div>
           ) : (
-            <EmptyState
-              title="Nothing is waiting"
-              body="This project is set up. Deploy something, or connect a domain, when you are ready."
-            />
+            <ScrollArea
+              orientation="vertical"
+              className="max-h-44 divide-y divide-zinc-200 dark:divide-zinc-800/80"
+            >
+              {events.slice(0, 5).map((event) => (
+                <div
+                  key={event.id}
+                  className="flex items-center justify-between gap-4 px-6 py-2.5 text-xs"
+                >
+                  <span className="truncate font-mono text-zinc-800 dark:text-zinc-200">
+                    {sayEvent(event.type)}
+                  </span>
+                  <span className="shrink-0 font-mono text-[11px] tabular-nums text-zinc-400">
+                    {sayWhen(event.timestamp)}
+                  </span>
+                </div>
+              ))}
+            </ScrollArea>
           )}
-        </Card>
-      </section>
+        </section>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-zinc-200 bg-white p-5 dark:border-zinc-800/80 dark:bg-zinc-900/40">
+        <div>
+          <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+            Next
+          </div>
+          <div className="mt-0.5 text-sm font-medium text-zinc-900 dark:text-zinc-100">
+            {next
+              ? next.label
+              : 'Nothing is waiting — this project is set up.'}
+          </div>
+        </div>
+        {next ? (
+          <Link
+            href={next.href}
+            className="rounded-md bg-orange-500 px-4 py-2 text-xs font-medium text-white hover:bg-orange-600"
+          >
+            Go there
+          </Link>
+        ) : null}
+      </div>
     </>
   );
 }
@@ -433,13 +511,111 @@ function stateLabel(state: 'live' | 'idle' | 'off' | 'broken'): string {
   return 'not yet';
 }
 
-function serviceTone(
-  state: 'live' | 'idle' | 'off' | 'broken',
-): 'success' | 'neutral' | 'warning' | 'danger' {
-  if (state === 'live') return 'success';
-  if (state === 'broken') return 'danger';
-  if (state === 'idle') return 'warning';
-  return 'neutral';
+function stateClass(state: 'live' | 'idle' | 'off' | 'broken'): string {
+  if (state === 'live') return 'text-[11px] font-medium text-emerald-600 dark:text-emerald-400';
+  if (state === 'broken') return 'text-[11px] font-medium text-rose-600 dark:text-rose-400';
+  if (state === 'idle') return 'text-[11px] font-medium text-amber-600 dark:text-amber-400';
+  return 'text-[11px] font-medium text-zinc-400 dark:text-zinc-500';
+}
+
+/** The overall answer, in the colour it deserves. */
+function overallClass(overall: 'healthy' | 'degraded' | 'unhealthy'): string {
+  if (overall === 'healthy') return 'text-emerald-600 dark:text-emerald-400';
+  if (overall === 'degraded') return 'text-amber-600 dark:text-amber-400';
+  return 'text-rose-600 dark:text-rose-400';
+}
+
+/** The five service states, into the design's health words. */
+function toHealthState(state: ServiceState): HealthState {
+  switch (state) {
+    case 'healthy':
+      return 'Healthy';
+    case 'unhealthy':
+      return 'Unhealthy';
+    case 'unknown':
+      return 'Unknown';
+    default:
+      return 'Not configured';
+  }
+}
+
+/** One service on the health report: its state, its reason, when it was
+    last checked, and where to go from here. A service the project does
+    not use says so plainly and links nowhere. */
+function HealthRow({
+  base,
+  service,
+}: {
+  base: string;
+  service: ServiceHealth;
+}) {
+  const configured = service.state !== 'not_configured';
+  const stamp = service.lastFailureAt ?? service.lastGoodAt;
+  const stampWord = service.lastFailureAt ? 'last failed' : 'last checked';
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-4 px-6 py-3 text-xs">
+      <div className="flex min-w-[180px] items-center gap-4">
+        <div className="w-28 shrink-0">
+          {service.state === 'degraded' ? (
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-600 dark:text-amber-400">
+              <span
+                className="inline-block size-1.5 rounded-full bg-amber-500"
+                aria-hidden
+              />
+              <span>Degraded</span>
+            </span>
+          ) : (
+            <HealthLabel state={toHealthState(service.state)} />
+          )}
+        </div>
+        <span className="font-medium text-zinc-900 dark:text-zinc-100">
+          {SERVICE_LABELS[service.service] ?? service.service}
+        </span>
+      </div>
+
+      <div className="ml-auto flex items-center justify-end gap-4 text-right">
+        {service.reason ? (
+          <span className="text-zinc-500 dark:text-zinc-400" title={service.reason}>
+            {service.reason}
+          </span>
+        ) : null}
+        {stamp ? (
+          <span className="hidden font-mono text-[11px] tabular-nums text-zinc-400 md:inline">
+            {stampWord} {sayWhen(stamp)}
+          </span>
+        ) : null}
+        {configured ? (
+          <Link
+            href={`${base}${service.link}`}
+            className="shrink-0 font-medium text-orange-600 hover:underline dark:text-orange-400"
+          >
+            Open
+          </Link>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The platform's status words into the design's outcomes, kept local so
+ * the overview stays a plain server component — the inspector's own
+ * mapping lives where the slide-over lives.
+ */
+function deployStatus(status: string): DeployStatus {
+  const s = status.toUpperCase();
+  if (s === 'READY' || s === 'SUCCESS') return 'success';
+  if (s === 'BLOCKED') return 'blocked';
+  if (s === 'BUILDING' || s === 'IN_PROGRESS' || s === 'RUNNING')
+    return 'building';
+  if (s === 'QUEUED' || s === 'PENDING') return 'queued';
+  return 'failed';
+}
+
+function deployStatusLabel(status: DeployStatus): string | undefined {
+  if (status === 'success') return 'Success';
+  return undefined;
 }
 
 /** The service names, said the way the operator says them. */
@@ -453,95 +629,6 @@ const SERVICE_LABELS: Record<HealthServiceName, string> = {
   functions: 'Functions',
   storage: 'Storage',
 };
-
-/** The overall answer, as a badge tone. */
-function overallTone(overall: 'healthy' | 'degraded' | 'unhealthy') {
-  if (overall === 'healthy') return 'success';
-  if (overall === 'degraded') return 'warning';
-  return 'danger';
-}
-
-/** One of the five service states, as a badge tone. */
-function healthTone(state: ServiceState) {
-  switch (state) {
-    case 'healthy':
-      return 'success';
-    case 'degraded':
-      return 'warning';
-    case 'unhealthy':
-      return 'danger';
-    case 'unknown':
-      return 'info';
-    case 'not_configured':
-    default:
-      return 'neutral';
-  }
-}
-
-/** The one word a health state becomes on a row. */
-function healthLabel(state: ServiceState) {
-  switch (state) {
-    case 'healthy':
-      return 'Healthy';
-    case 'degraded':
-      return 'Degraded';
-    case 'unhealthy':
-      return 'Unhealthy';
-    case 'unknown':
-      return 'Unknown';
-    case 'not_configured':
-      return 'Not configured';
-  }
-}
-
-/**
- * One service on the health report: its state, its reason, when it was last
- * checked, and where to go from here. A service the project does not use
- * says so plainly and links nowhere.
- */
-function HealthRow({
-  base,
-  service,
-}: {
-  base: string;
-  service: ServiceHealth;
-}) {
-  const configured = service.state !== 'not_configured';
-  const stamp = service.lastFailureAt ?? service.lastGoodAt;
-  const stampWord = service.lastFailureAt ? 'last failed' : 'last checked';
-  const href = configured ? `${base}${service.link}` : null;
-
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-3">
-      <div className="flex min-w-0 items-center gap-2">
-        <Badge tone={healthTone(service.state)}>{healthLabel(service.state)}</Badge>
-        <span className="text-sm font-medium text-text">
-          {SERVICE_LABELS[service.service] ?? service.service}
-        </span>
-      </div>
-      <div className="flex min-w-0 flex-1 items-center justify-end gap-3 text-right">
-        {service.reason ? (
-          <p className="truncate text-xs text-text-dim" title={service.reason}>
-            {service.reason}
-          </p>
-        ) : null}
-        {stamp ? (
-          <span className="shrink-0 text-[11px] text-text-muted">
-            {stampWord} {sayWhen(stamp)}
-          </span>
-        ) : null}
-        {href ? (
-          <Link
-            href={href}
-            className="shrink-0 text-xs text-accent hover:underline"
-          >
-            Open
-          </Link>
-        ) : null}
-      </div>
-    </div>
-  );
-}
 
 /**
  * The next step — the first that applies.
@@ -571,7 +658,7 @@ export function nextStep(input: {
   if (hasBackend && !hasApp) {
     return {
       label: 'Create the application backend',
-      href: `${href}/settings`,
+      href: `${href}/backend`,
     };
   }
   if (deploymentOn && deploymentCount === 0) {

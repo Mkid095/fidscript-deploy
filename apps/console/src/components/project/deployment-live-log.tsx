@@ -2,18 +2,14 @@
 
 import { useEffect, useRef, useState } from 'react';
 
-import { Card } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { EmptyState } from '@/components/ui/feedback';
-
 import { browserApi } from '@/lib/api/browser';
 
 /**
  * The application's own output, while it runs.
  *
  * It is read from the machine that runs it, a moment at a time, and it
- * follows — so the log fills in as the application says things, rather than
- * only after the build is finished.
+ * follows — so the log fills in as the application says things, rather
+ * than only after the build is finished.
  */
 export function DeploymentLiveLog({
   projectSlug,
@@ -63,21 +59,25 @@ export function DeploymentLiveLog({
   }, [lines, following]);
 
   return (
-    <Card className="overflow-hidden">
-      <div className="flex items-center justify-between gap-3 border-b border-rail px-4 py-2">
-        <p className="text-xs font-medium text-text-muted">
-          The application&apos;s own log · {lines.length} lines
+    <div className="overflow-hidden rounded-lg border border-zinc-800 bg-zinc-950">
+      <div className="flex items-center justify-between gap-3 border-b border-zinc-800 px-4 py-2.5 font-mono text-xs text-zinc-400">
+        <p>
+          application.stdout · {lines.length} lines
         </p>
         <div className="flex items-center gap-3">
           {lines.length > 0 ? (
-            <Button variant="ghost" size="sm" onClick={copy}>
-              {copied ? 'Copied' : 'Copy'}
-            </Button>
+            <button
+              type="button"
+              onClick={copy}
+              className="inline-flex items-center gap-1.5 rounded-md border border-zinc-700 px-2.5 py-1 text-xs font-medium text-zinc-300 hover:bg-zinc-800"
+            >
+              <span>{copied ? 'Copied' : 'Copy'}</span>
+            </button>
           ) : null}
           <button
             type="button"
             onClick={() => setFollowing(!following)}
-            className="text-[11px] text-text-dim transition-colors hover:text-text"
+            className="text-[11px] text-zinc-400 transition-colors hover:text-zinc-100"
           >
             {following ? 'Following' : 'Following — click to stop'}
           </button>
@@ -85,18 +85,18 @@ export function DeploymentLiveLog({
       </div>
 
       {lines.length === 0 ? (
-        <EmptyState
-          title="Nothing yet"
-          body="What the application writes appears here as it writes it."
-        />
+        <div className="px-4 py-8 text-center text-xs text-zinc-500">
+          Nothing yet — what the application writes appears here as it
+          writes it.
+        </div>
       ) : (
         <div className="max-h-96 overflow-y-auto px-4 py-3">
-          <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-text-muted">
+          <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-zinc-200">
             {lines.join('\n')}
           </pre>
           <div ref={bottom} />
         </div>
       )}
-    </Card>
+    </div>
   );
 }

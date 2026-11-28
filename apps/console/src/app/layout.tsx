@@ -1,16 +1,21 @@
 import type { Metadata } from 'next';
-import { JetBrains_Mono, Plus_Jakarta_Sans } from 'next/font/google';
+import { DM_Sans, JetBrains_Mono, Plus_Jakarta_Sans } from 'next/font/google';
 import { cookies } from 'next/headers';
 
 import { AppProviders } from '@/components/ui/app-providers';
 
 import './globals.css';
 
-// The guide's typefaces. The CSS variable names are kept from the previous
-// setup, so every component that already reads var(--font-geist-sans) /
+// The FIDSCRIPTUI typefaces. The legacy variable name for the body face is
+// kept, so every component that already reads var(--font-geist-sans) /
 // var(--font-geist-mono) picks up the new families without a change.
-const geistSans = Plus_Jakarta_Sans({
+const geistSans = DM_Sans({
   variable: '--font-geist-sans',
+  subsets: ['latin'],
+});
+
+const jakartaDisplay = Plus_Jakarta_Sans({
+  variable: '--font-jakarta-display',
   subsets: ['latin'],
 });
 
@@ -63,7 +68,7 @@ export default async function RootLayout({
   return (
     <html lang="en" className={theme === 'light' ? 'light' : 'dark'}>
       <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased`}
+        className={`${geistSans.variable} ${jakartaDisplay.variable} ${geistMono.variable} antialiased`}
       >
         <AppProviders>{children}</AppProviders>
       </body>

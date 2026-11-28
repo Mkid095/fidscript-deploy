@@ -1,11 +1,9 @@
 'use client';
 
 import { useState, useTransition } from 'react';
+import { Plus, Trash2 } from 'lucide-react';
 
-import { Button } from '@/components/ui/button';
-import { Input, Select } from '@/components/ui/input';
-import { Card } from '@/components/ui/card';
-import { Badge, EmptyState, ErrorState } from '@/components/ui/feedback';
+import { CopyButton } from '@/components/design/ui';
 import type { EmailCatchAll, EmailDomain, EmailMailbox } from '@/lib/api/email';
 
 import {
@@ -13,6 +11,23 @@ import {
   deleteWebhookAction,
   setCatchAllAction,
 } from '@/app/(project)/projects/[projectId]/email/actions';
+
+import {
+  CARD,
+  DIVIDE,
+  EMPTY,
+  ERROR_BOX,
+  INPUT,
+  LABEL,
+  MONO,
+  SELECT,
+  SUB,
+  TITLE,
+  BTN,
+  BTN_GHOST,
+  BTN_ICON,
+  BTN_PRIMARY,
+} from './email-design';
 
 const EVENTS = [
   'message.received',
@@ -90,194 +105,237 @@ export function EmailInboundPanel({
   };
 
   return (
-    <div className="space-y-3">
+    <section id="email-inbound" className="space-y-6">
       {domains.length > 0 ? (
-        <Card>
-          <div className="space-y-4 p-4">
-            <p className="text-sm font-medium text-text">The catch-all</p>
-            <p className="text-xs leading-relaxed text-text-muted">
+        <div className={CARD}>
+          <div className="border-b border-zinc-200 dark:border-zinc-800/80 px-6 py-4">
+            <h2 className={TITLE}>The catch-all</h2>
+            <p className={`mt-0.5 ${SUB}`}>
               The mail that arrives for an address nobody wrote to. It goes to
               one place — a mailbox, an address of your own, or a webhook.
             </p>
+          </div>
 
+          <div className="space-y-4 p-6">
             <div className="grid gap-3 sm:grid-cols-2">
-              <Select
-                label="The domain"
-                value={domainId}
-                onChange={(event) => setDomainId(event.target.value)}
-                options={domains.map((domain) => ({
-                  value: domain.id,
-                  label: domain.domain,
-                }))}
-              />
-              <Select
-                label="Where it goes"
-                value={target}
-                onChange={(event) => setTarget(event.target.value)}
-                options={[
-                  { value: 'mailbox', label: 'A mailbox of this project' },
-                  { value: 'external', label: 'An address of your own' },
-                  { value: 'webhook', label: 'A webhook' },
-                ]}
-              />
+              <div>
+                <label className={LABEL} htmlFor="catchall-domain">
+                  The domain
+                </label>
+                <select
+                  id="catchall-domain"
+                  value={domainId}
+                  onChange={(event) => setDomainId(event.target.value)}
+                  className={`${SELECT} ${MONO}`}
+                >
+                  {domains.map((entry) => (
+                    <option key={entry.id} value={entry.id}>
+                      {entry.domain}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className={LABEL} htmlFor="catchall-target">
+                  Where it goes
+                </label>
+                <select
+                  id="catchall-target"
+                  value={target}
+                  onChange={(event) => setTarget(event.target.value)}
+                  className={`${SELECT}`}
+                >
+                  <option value="mailbox">A mailbox of this project</option>
+                  <option value="external">An address of your own</option>
+                  <option value="webhook">A webhook</option>
+                </select>
+              </div>
             </div>
 
             {target === 'mailbox' ? (
-              <Select
-                label="The mailbox"
-                value={targetValue}
-                onChange={(event) => setTargetValue(event.target.value)}
-                options={[
-                  { value: '', label: 'Choose a mailbox…' },
-                  ...mailboxes.map((mailbox) => ({
-                    value: mailbox.id,
-                    label: mailbox.localPart,
-                  })),
-                ]}
-              />
+              <div>
+                <label className={LABEL} htmlFor="catchall-value">
+                  The mailbox
+                </label>
+                <select
+                  id="catchall-value"
+                  value={targetValue}
+                  onChange={(event) => setTargetValue(event.target.value)}
+                  className={`${SELECT} ${MONO}`}
+                >
+                  <option value="">Choose a mailbox…</option>
+                  {mailboxes.map((mailbox) => (
+                    <option key={mailbox.id} value={mailbox.id}>
+                      {mailbox.localPart}
+                    </option>
+                  ))}
+                </select>
+              </div>
             ) : (
-              <Input
-                label={
-                  target === 'external' ? 'The address' : 'The webhook URL'
-                }
-                type={target === 'external' ? 'email' : 'url'}
-                value={targetValue}
-                onChange={(event) => setTargetValue(event.target.value)}
-                placeholder={
-                  target === 'external'
-                    ? 'you@example.com'
-                    : 'https://hooks.example.com/…'
-                }
-              />
+              <div>
+                <label
+                  className={LABEL}
+                  htmlFor="catchall-value"
+                >
+                  {target === 'external' ? 'The address' : 'The webhook URL'}
+                </label>
+                <input
+                  id="catchall-value"
+                  type={target === 'external' ? 'email' : 'url'}
+                  value={targetValue}
+                  onChange={(event) => setTargetValue(event.target.value)}
+                  placeholder={
+                    target === 'external'
+                      ? 'you@example.com'
+                      : 'https://hooks.example.com/…'
+                  }
+                  className={`${INPUT} ${MONO}`}
+                />
+              </div>
             )}
 
-            <Button
-              variant="secondary"
-              size="sm"
+            <button
+              type="button"
               onClick={setCatchAll}
-              loading={pending}
-              disabled={!domainId || !targetValue}
+              disabled={!domainId || !targetValue || pending}
+              className={`${BTN} ${BTN_GHOST} px-3 py-1.5`}
             >
-              Set it
-            </Button>
+              {pending ? 'Setting…' : 'Set the catch-all'}
+            </button>
 
-            {catchAll ? (
-              <p className="text-xs text-text-dim">
-                Currently sending unmatched mail to{' '}
-                <span className="font-mono text-text">
-                  {catchAllTarget(catchAll, mailboxes)}
-                </span>
-                .
-              </p>
-            ) : (
-              <p className="text-xs text-text-dim">
-                No rule yet — unmatched mail is not delivered anywhere.
-              </p>
-            )}
+            <p className={`mt-1 ${SUB}`}>
+              {catchAll ? (
+                <>
+                  Currently sending unmatched mail to{' '}
+                  <span className={`${MONO} text-zinc-900 dark:text-zinc-100`}>
+                    {catchAllTarget(catchAll, mailboxes)}
+                  </span>
+                  .
+                </>
+              ) : (
+                'No rule yet — unmatched mail is not delivered anywhere.'
+              )}
+            </p>
           </div>
-        </Card>
+        </div>
       ) : null}
 
-      <Card>
-        <div className="flex items-center justify-between gap-3 border-b border-rail px-4 py-3">
-          <p className="text-sm font-medium text-text">The webhooks</p>
-          <span className="text-xs text-text-dim">{webhooks.length}</span>
+      <div className={CARD}>
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-200 dark:border-zinc-800/80 px-6 py-4">
+          <div>
+            <h2 className={TITLE}>The webhooks</h2>
+            <p className={`mt-0.5 ${SUB}`}>
+              A webhook is told when mail arrives, when it is delivered, and when it
+              bounces.
+            </p>
+          </div>
+          <span className="text-xs font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
+            {webhooks.length} webhook{webhooks.length === 1 ? '' : 's'}
+          </span>
         </div>
 
         {webhooks.length === 0 ? (
-          <EmptyState
-            title="No webhooks"
-            body="A webhook is told when mail arrives, when it is delivered, and when it bounces."
-          />
+          <div className={EMPTY}>No webhooks yet.</div>
         ) : (
-          <ul className="divide-y divide-rail">
+          <div className={DIVIDE}>
             {webhooks.map((webhook) => (
-              <li
+              <div
                 key={webhook.id}
-                className="flex items-center justify-between gap-4 px-4 py-3"
+                className="flex items-center justify-between gap-4 px-6 py-3 text-xs"
               >
                 <div className="min-w-0">
-                  <p className="truncate font-mono text-xs text-text">
+                  <div className={`truncate ${MONO} text-zinc-900 dark:text-zinc-100`}>
                     {webhook.url}
-                  </p>
-                  <p className="mt-0.5 truncate text-xs text-text-dim">
+                  </div>
+                  <div className={`mt-0.5 truncate ${MONO} ${SUB}`}>
                     {webhook.events.join(', ')}
-                  </p>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <Badge
-                    tone={webhook.isActive === false ? 'neutral' : 'success'}
-                  >
-                    {webhook.isActive === false ? 'paused' : 'on'}
-                  </Badge>
-                  <Button
-                    variant="ghost"
-                    size="sm"
+                <div className="flex items-center gap-2 shrink-0">
+                  {webhook.isActive === false ? (
+                    <span className="font-medium text-zinc-500 dark:text-zinc-400">
+                      paused
+                    </span>
+                  ) : (
+                    <span className="font-medium text-emerald-600 dark:text-emerald-400">
+                      on
+                    </span>
+                  )}
+                  <CopyButton value={webhook.url} label="Copy" />
+                  <button
+                    type="button"
                     onClick={() => removeWebhook(webhook.id)}
-                    loading={pending}
+                    className={BTN_ICON}
+                    aria-label={`Remove webhook ${webhook.url}`}
                   >
-                    Remove
-                  </Button>
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
                 </div>
-              </li>
+              </div>
             ))}
-          </ul>
+          </div>
         )}
 
-        <div className="max-w-xl space-y-4 border-t border-rail p-4">
-          <Input
-            label="The webhook URL"
-            type="url"
-            value={url}
-            onChange={(event) => setUrl(event.target.value)}
-            placeholder="https://hooks.example.com/…"
-          />
-
-          <fieldset className="space-y-2">
-            <legend className="text-xs font-medium text-text-muted">
-              What it is told
-            </legend>
-            <div className="flex flex-wrap gap-2">
-              {EVENTS.map((event) => {
-                const on = events.includes(event);
-                return (
-                  <button
-                    key={event}
-                    type="button"
-                    onClick={() =>
-                      setEvents(
-                        on
-                          ? events.filter((entry) => entry !== event)
-                          : [...events, event],
-                      )
-                    }
-                    className={`rounded-md border px-2 py-1 text-xs transition-colors ${
-                      on
-                        ? 'border-accent bg-accent/10 text-accent'
-                        : 'border-rail text-text-dim hover:text-text'
-                    }`}
-                  >
-                    {event}
-                  </button>
-                );
-              })}
+        <div className="border-t border-zinc-200 dark:border-zinc-800/80 p-6">
+          <div className="max-w-xl space-y-4">
+            <div>
+              <label className={LABEL} htmlFor="webhook-url">
+                The webhook URL
+              </label>
+              <input
+                id="webhook-url"
+                type="url"
+                value={url}
+                onChange={(event) => setUrl(event.target.value)}
+                placeholder="https://hooks.example.com/…"
+                className={`${INPUT} ${MONO}`}
+              />
             </div>
-          </fieldset>
 
-          {error ? <ErrorState message={error} /> : null}
+            <fieldset>
+              <legend className={`${LABEL}`}>What it is told</legend>
+              <div className="mt-1.5 flex flex-wrap gap-2">
+                {EVENTS.map((event) => {
+                  const on = events.includes(event);
+                  return (
+                    <button
+                      key={event}
+                      type="button"
+                      onClick={() =>
+                        setEvents(
+                          on
+                            ? events.filter((entry) => entry !== event)
+                            : [...events, event],
+                        )
+                      }
+                      className={`rounded-md border px-2.5 py-1 text-xs font-mono transition-colors ${
+                        on
+                          ? 'border-orange-500/50 bg-orange-500/10 text-orange-600 dark:text-orange-400'
+                          : 'border-zinc-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
+                      }`}
+                    >
+                      {event}
+                    </button>
+                  );
+                })}
+              </div>
+            </fieldset>
 
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={addWebhook}
-            loading={pending}
-            disabled={!url.trim() || events.length === 0}
-          >
-            Add the webhook
-          </Button>
+            {error ? <div className={ERROR_BOX}>{error}</div> : null}
+
+            <button
+              type="button"
+              onClick={addWebhook}
+              disabled={!url.trim() || events.length === 0 || pending}
+              className={`${BTN} ${BTN_PRIMARY} px-3 py-1.5`}
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Add the webhook</span>
+            </button>
+          </div>
         </div>
-      </Card>
-    </div>
+      </div>
+    </section>
   );
 }
 
@@ -290,7 +348,9 @@ function catchAllTarget(
 ): string {
   switch (rule.target.type) {
     case 'mailbox': {
-      const mailbox = mailboxes.find((entry) => entry.id === rule.target.mailboxId);
+      const mailbox = mailboxes.find(
+        (entry) => entry.id === rule.target.mailboxId,
+      );
       return mailbox ? mailbox.localPart : 'a mailbox of this project';
     }
     case 'external':

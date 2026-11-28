@@ -1,12 +1,13 @@
-import { Brand } from '@/components/brand/brand';
-import { Card } from '@/components/ui/card';
+import Link from 'next/link';
+
+import { ThemeToggle } from '@/components/brand/theme-toggle';
 
 /**
  * The shell the auth screens sit in.
  *
- * One thing to do, nothing else to look at: the mark, the card, and the
- * way back to the front door. The card settles into place instead of
- * snapping (the motion is off for anyone who asks for less).
+ * The new design's top bar — the mark, the way back to the front door, and
+ * the theme switch — over a centred main. The smaller screens wrap
+ * themselves in the card; the sign-in screen brings its own split layout.
  */
 export default function AuthLayout({
   children,
@@ -14,19 +15,31 @@ export default function AuthLayout({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex min-h-screen flex-col bg-canvas">
-      <header className="flex-shrink-0 border-b border-rail px-4 py-4 sm:px-6">
-        <Brand />
+    <div className="flex min-h-screen flex-col bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
+      <header className="flex h-16 shrink-0 items-center justify-between gap-4 border-b border-zinc-200 px-6 dark:border-zinc-800/80 lg:px-10">
+        <Link
+          href="/"
+          className="flex items-center gap-2.5 text-sm font-semibold tracking-wider whitespace-nowrap text-zinc-900 uppercase dark:text-zinc-100"
+        >
+          <span className="flex h-7 w-7 items-center justify-center rounded-md bg-orange-500 font-mono text-xs font-bold text-white">
+            FS
+          </span>
+          <span>Fidscript</span>
+        </Link>
+
+        <div className="flex items-center gap-4">
+          <Link
+            href="/"
+            className="text-xs font-medium text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
+          >
+            Back to website
+          </Link>
+          <ThemeToggle />
+        </div>
       </header>
 
-      <main className="flex flex-1 items-center justify-center px-4 py-10">
-        <div className="w-full max-w-[420px]">
-          <Card className="panel-enter p-6 sm:p-8">{children}</Card>
-          <p className="mt-6 text-center text-xs text-text-dim">
-            Your own application cloud — the data, the mail, the messages and
-            the packages, on your own hardware.
-          </p>
-        </div>
+      <main className="flex flex-1 items-center justify-center px-4 py-10 sm:px-6">
+        {children}
       </main>
     </div>
   );

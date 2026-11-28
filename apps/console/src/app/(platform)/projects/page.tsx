@@ -1,43 +1,62 @@
 import { getProjectSummaries } from '@/lib/api/projects';
-import { Card } from '@/components/ui/card';
-import { Page } from '@/components/ui/page';
-import { EmptyState } from '@/components/ui/feedback';
-import { ProjectCard } from '@/components/project/project-card';
-import { NewProjectDialog } from '@/components/platform/new-project-dialog';
+import { getDeployments } from '@/lib/api/resources';
+import { ProjectsGrid, type ProjectCard } from '@/components/platform/projects-grid';
 
 /**
- * The projects.
- *
- * This page is for the projects that are there — what each one holds, and
- * whether it has been busy. Making a new one is a button away, in a panel
- * of its own.
+ * The projects, in the new design: the search box and the three-column
+ * grid of workspaces. Making a new one lives in the top bar.
  */
 export const metadata = { title: 'Projects' };
 
-export default async function ProjectsPage() {
-  const projects = await getProjectSummaries();
+function relativeWhen(iso: string | null): string | null {
+  if (!iso) return null;
+  const then = new Date(iso);
+  const days = Math.floor((Date.now() - then.getTime()) / 86_400_000);
+  if (days <= 0) return 'today';
+  if (days === 1) return 'yesterday';
+  if (days < 7) return `${days} days ago`;
+  if (days < 30) return `${Math.floor(days / 7)}w ago`;
+  return `${Math.floor(days / 30)}mo ago`;
+}
 
-  return (
-    <Page
-      width="wide"
-      title="Projects"
-      description="One application per project — its code, its domains, its data."
-      actions={<NewProjectDialog />}
-    >
-      {projects.length === 0 ? (
-        <Card>
-          <EmptyState
-            title="No projects yet"
-            body="A project holds one application: its code, its domains, its database and its settings. Make one, and it appears here."
-          />
-        </Card>
-      ) : (
-        <div className="grid grid-cols-1 content-start gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {projects.map((summary) => (
-            <ProjectCard key={summary.project.id} summary={summary} />
-          ))}
-        </div>
-      )}
-    </Page>
+export default async function ProjectsPage() {
+  const summaries = await getProjectSummaries().catch(() => []);
+
+  // The cadence of each project's deployments, for the sparkline.
+  const sparkDays: string[] = [];
+  for (let i = 6; i >= 0; i -= 1) {
+    sparkDays.push(
+      new Date(Date.now() - i * 86_400_000).toISOString().slice(0, 10),
+    );
+  }
+
+  const historyByProject = await Promise.all(
+    summaries.map(async (summary) => {
+      const history = await getDeployments(summary.project.id).catch(() => []);
+      return {
+        summary,
+        history,
+        sparkline: sparkDays.map((key) =>
+          history.filter((d) => d.createdAt.slice(0, 10) === key).length,
+        ),
+      };
+    }),
   );
+
+  const cards: ProjectCard[] = historyByProject.map(
+    ({ summary, sparkline }) => ({
+      id: summary.project.id,
+      name: summary.project.name,
+      slug: summary.project.slug,
+      status: summary.project.status,
+      description: summary.project.description ?? null,
+      deploymentsCount: summary.deployments,
+      domainsCount: summary.domains,
+      databasesCount: summary.databases,
+      sparkline,
+      lastDeployed: relativeWhen(summary.lastDeployAt ?? null),
+    }),
+  );
+
+  return <ProjectsGrid projects={cards} />;
 }

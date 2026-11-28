@@ -14,8 +14,8 @@ import {
   MessageCircle,
   Package,
   Rocket,
-  Settings,
   Server,
+  Sliders,
   Terminal,
   Users,
   Zap,
@@ -24,6 +24,8 @@ import {
 
 import { groupMenuItems, type MenuItem } from '@/lib/project/menu';
 import { browserApi } from '@/lib/api/browser';
+import { AccountMenu } from '@/components/platform/account-menu';
+import { ThemeToggle } from '@/components/brand/theme-toggle';
 
 /** The apex the platform's deployments answer under. */
 const PLATFORM_DOMAIN =
@@ -45,7 +47,7 @@ const ITEM_ICONS: Record<string, LucideIcon> = {
   packages: Package,
   monitoring: Activity,
   logs: Terminal,
-  settings: Settings,
+  settings: Sliders,
 };
 
 /** One of the signed-in person's other projects, for the switcher. */
@@ -56,26 +58,29 @@ interface SwitcherProject {
 }
 
 /**
- * The project's sidebar.
+ * The project's sidebar, in the new design.
  *
- * The items are **derived** — from the project's shape, its capabilities and
- * what it actually has — and they are filtered by what this person may use.
- * A menu item a person cannot use is hidden, not greyed out.
- *
- * It is a column of its own: the head stays, the menu scrolls inside it,
- * and the foot stays. Nothing in it is ever half off the screen.
+ * The head: the way back to all the projects, and the switcher — the
+ * project's name, its state, and the others. The menu: the project's own
+ * groups, derived from what it is and what it has. The foot: the domain
+ * it answers under, the theme, and the operator.
  */
 export function ProjectSidebar({
   projectName,
   projectStatus,
   projectSlug,
   items,
+  userEmail,
+  userName,
 }: {
   projectName: string;
   projectStatus: string;
   /** The project's path segment — the switcher walks from it. */
   projectSlug: string;
   items: MenuItem[];
+  /** The operator, for the foot's menu. */
+  userEmail: string;
+  userName: string | null;
 }) {
   const pathname = usePathname();
   const groups = groupMenuItems(items);
@@ -88,9 +93,9 @@ export function ProjectSidebar({
     let cancelled = false;
     (async () => {
       try {
-        const result = await browserApi.get<{ projects?: SwitcherProject[] }>(
-          '/projects',
-        );
+        const result = await browserApi.get<{
+          projects?: SwitcherProject[];
+        }>('/projects');
         if (cancelled) return;
         const list = (result.projects ?? []).filter(
           (entry) => entry.slug !== projectSlug,
@@ -106,138 +111,125 @@ export function ProjectSidebar({
   }, [projectSlug]);
 
   return (
-    <aside className="flex h-full w-full flex-col border-r border-rail bg-surface">
-      {/* The head: which project this is. */}
-      <div className="flex-shrink-0 border-b border-rail px-4 py-4">
+    <aside className="flex h-full w-full flex-col justify-between border-r border-zinc-200 bg-white dark:border-zinc-800/80 dark:bg-zinc-950">
+      {/* The head */}
+      <div className="shrink-0 space-y-3 border-b border-zinc-200 p-4 dark:border-zinc-800/80">
         <Link
           href="/projects"
-          className="inline-flex items-center gap-1 text-xs text-text-dim transition-colors hover:text-text"
+          className="inline-flex items-center gap-1.5 text-xs text-zinc-500 transition-colors hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
         >
-          <span aria-hidden>←</span> All projects
+          <span aria-hidden>←</span>
+          <span>All projects</span>
         </Link>
 
-        {/* The switcher: the name, its status, and the others. */}
-        <div className="relative mt-3">
+        <div className="relative">
           <button
             type="button"
             onClick={() => setSwitcherOpen((open) => !open)}
-            className="flex w-full items-center justify-between gap-2 rounded-lg border border-rail bg-surface-2 px-3 py-2 text-left transition-colors hover:bg-surface-3"
+            className="flex w-full items-center justify-between gap-2 rounded-md border border-zinc-200 bg-zinc-50 px-3 py-2 text-left transition-colors hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900/70 dark:hover:border-zinc-700"
           >
             <span className="min-w-0">
-              <span className="block truncate text-sm font-semibold text-text">
+              <span className="block truncate text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                 {projectName}
               </span>
-              <span className="mt-0.5 flex items-center gap-1.5">
-                <span
-                  className={`size-2 rounded-full ${
-                    projectStatus === 'ACTIVE'
-                      ? 'animate-pulse bg-success'
-                      : 'bg-text-dim'
-                  }`}
-                />
-                <span
-                  className={`font-mono text-[11px] font-semibold uppercase ${
-                    projectStatus === 'ACTIVE' ? 'text-success' : 'text-text-dim'
-                  }`}
-                >
-                  {projectStatus.toLowerCase()}
-                </span>
+              <span className="mt-0.5 block font-mono text-[10px] font-semibold tracking-wider text-emerald-600 uppercase dark:text-emerald-400">
+                ● {projectStatus.toLowerCase()}
               </span>
             </span>
             {others ? (
               <ChevronDown
-                className={`size-4 flex-shrink-0 text-text-dim transition-transform ${
-                  switcherOpen ? 'rotate-180' : ''
-                }`}
+                className={`h-3.5 w-3.5 shrink-0 text-zinc-400 transition-transform ${switcherOpen ? 'rotate-180' : ''}`}
                 aria-hidden
               />
             ) : null}
           </button>
 
           {switcherOpen && others ? (
-            <div className="absolute inset-x-0 z-50 mt-1.5 rounded-lg border border-rail bg-surface shadow-lg">
-              <p className="px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-text-dim">
-                Switch project
-              </p>
-              <ul className="max-h-48 overflow-y-auto border-t border-rail">
-                {others.map((entry) => (
-                  <li key={entry.id}>
-                    <Link
-                      href={`/projects/${entry.slug}`}
-                      onClick={() => setSwitcherOpen(false)}
-                      className="flex items-center justify-between gap-2 px-3 py-1.5 text-xs text-text-muted transition-colors hover:bg-surface-2 hover:text-text"
-                    >
-                      <span className="truncate">{entry.name}</span>
-                      <span className="font-mono text-[10px] uppercase text-text-dim">
-                        {entry.slug}
-                      </span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
+            <div className="absolute inset-x-0 z-30 mt-1.5 rounded-md border border-zinc-200 bg-white py-1 shadow-lg dark:border-zinc-800 dark:bg-zinc-900">
+              {others.map((entry) => (
+                <Link
+                  key={entry.id}
+                  href={`/projects/${entry.slug}`}
+                  onClick={() => setSwitcherOpen(false)}
+                  className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs hover:bg-zinc-100 dark:hover:bg-zinc-800 ${
+                    entry.slug === projectSlug
+                      ? 'font-semibold text-orange-600 dark:text-orange-400'
+                      : 'text-zinc-700 dark:text-zinc-300'
+                  }`}
+                >
+                  <span className="truncate">{entry.name}</span>
+                  <span className="font-mono text-[10px] text-zinc-400">
+                    {entry.slug}
+                  </span>
+                </Link>
+              ))}
             </div>
           ) : null}
         </div>
       </div>
 
-      {/* The menu: it scrolls, on its own. */}
+      {/* The menu */}
       <nav
         aria-label="Project"
-        className="scroll-area flex-1 overflow-y-auto px-3 py-4"
+        className="min-h-0 flex-1 space-y-5 overflow-y-auto px-3 py-4 [scrollbar-width:thin]"
       >
-        <div className="space-y-5">
-          {groups.map((group) => (
-            <div key={group.label}>
-              <p className="px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-text-dim">
-                {group.label}
-              </p>
-              <ul className="space-y-0.5">
-                {group.items.map((item) => {
-                  const active = pathname === item.href;
-                  const Icon = ITEM_ICONS[item.id];
-                  return (
-                    <li key={item.id}>
-                      <Link
-                        href={item.href}
-                        aria-current={active ? 'page' : undefined}
-                        className={`flex items-center gap-2.5 rounded-lg py-1.5 pl-3 pr-2 text-sm transition-colors ${
-                          active
-                            ? 'bg-surface-3 font-medium text-text'
-                            : 'text-text-muted hover:bg-surface-2 hover:text-text'
-                        }`}
-                      >
-                        {Icon ? (
-                          <Icon
-                            className={`size-4 flex-shrink-0 ${
-                              active ? 'text-accent' : 'text-text-dim'
-                            }`}
-                            aria-hidden
-                          />
-                        ) : null}
-                        <span className="truncate">{item.label}</span>
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
+        {groups.map((group) => (
+          <div key={group.label}>
+            <div className="mb-1.5 px-3 text-[10px] font-semibold tracking-wider text-zinc-400 uppercase dark:text-zinc-500">
+              {group.label}
             </div>
-          ))}
-        </div>
+            <div className="space-y-0.5">
+              {group.items.map((item) => {
+                const Icon = ITEM_ICONS[item.id];
+                const active =
+                  pathname === item.href ||
+                  pathname.startsWith(`${item.href}/`);
+                return (
+                  <Link
+                    key={item.id}
+                    href={item.href}
+                    aria-current={active ? 'page' : undefined}
+                    className={`flex w-full items-center gap-2.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                      active
+                        ? 'rounded-l-none border-l-2 border-orange-500 bg-zinc-100 text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100'
+                        : 'text-zinc-600 hover:bg-zinc-100/70 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-900/50 dark:hover:text-zinc-100'
+                    }`}
+                  >
+                    {Icon ? (
+                      <Icon
+                        className={`h-3.5 w-3.5 shrink-0 ${active ? 'text-orange-500' : 'text-zinc-400'}`}
+                        aria-hidden
+                      />
+                    ) : null}
+                    <span className="truncate">{item.label}</span>
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+        ))}
       </nav>
 
-      {/* The foot: which project this is, and the way back to the platform.
-          The deployments menu item is the only way to the next deployment. */}
-      <div className="flex-shrink-0 space-y-2.5 border-t border-rail bg-surface-2 p-4">
-        <div className="flex items-center justify-between px-1 font-mono text-[11px] text-text-dim">
-          <span className="truncate">{projectName}</span>
-          <span className="shrink-0">*.apps.{PLATFORM_DOMAIN}</span>
+      {/* The foot */}
+      <div className="relative shrink-0 space-y-2.5 border-t border-zinc-200 p-4 dark:border-zinc-800/80">
+        <div className="flex items-center justify-between font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
+          <span className="truncate font-semibold text-zinc-800 dark:text-zinc-200">
+            {projectName}
+          </span>
+          <span className="truncate">*.apps.{PLATFORM_DOMAIN}</span>
         </div>
-        <Link
-          href="/overview"
-          className="block px-1 text-xs text-text-dim transition-colors hover:text-text"
-        >
-          Platform overview
-        </Link>
+
+        <div className="flex items-center justify-between">
+          <Link
+            href="/overview"
+            className="text-xs text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100"
+          >
+            Platform overview
+          </Link>
+          <ThemeToggle />
+        </div>
+
+        <AccountMenu name={userName} email={userEmail} />
       </div>
     </aside>
   );

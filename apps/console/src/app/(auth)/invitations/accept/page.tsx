@@ -1,4 +1,5 @@
 import { AcceptInvitationPanel } from '@/components/auth/accept-invitation-panel';
+import { AuthCard } from '@/components/auth/auth-card';
 
 export const metadata = { title: 'Accept the invitation' };
 
@@ -16,7 +17,7 @@ export default async function AcceptInvitationPage({
   const { token } = await searchParams;
 
   return (
-    <div>
+    <AuthCard>
       <h1 className="text-xl font-semibold tracking-tight text-text">
         Accept the invitation
       </h1>
@@ -26,6 +27,6 @@ export default async function AcceptInvitationPage({
       <div className="mt-4">
         <AcceptInvitationPanel token={token ?? ''} />
       </div>
-    </div>
+    </AuthCard>
   );
 }

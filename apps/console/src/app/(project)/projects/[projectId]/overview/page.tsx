@@ -1,3 +1,5 @@
+import { redirect } from 'next/navigation';
+
 import {
   getInstantApp,
   getProject,
@@ -13,9 +15,9 @@ import {
   getFunctions,
   getProjectEvents,
 } from '@/lib/api/resources';
-import { Page } from '@/components/ui/page';
-import { ErrorState } from '@/components/ui/feedback';
+import type { ProjectShape } from '@/lib/api/types';
 import { ProjectOverview } from '@/components/project/project-overview';
+import { OverviewDeployments } from '@/components/project/project-overview-deployments';
 
 export const metadata = { title: 'Overview' };
 
@@ -34,14 +36,7 @@ export default async function ProjectOverviewPage({
   const { projectId } = await params;
 
   const project = await getProject(projectId).catch(() => null);
-  if (!project) {
-    return (
-      <ErrorState
-        title="That project could not be opened"
-        message="It may have been deleted, or you may not reach it."
-      />
-    );
-  }
+  if (!project) redirect('/projects');
 
   const [
     instant,
@@ -76,13 +71,19 @@ export default async function ProjectOverviewPage({
   // The owner is in the project whether or not they are on the members list.
   const memberCount = members.length + 1;
 
-  const shape = project.shape ?? 'DEPLOYMENT';
+  const shape: ProjectShape = project.shape ?? 'DEPLOYMENT';
 
   return (
-    <Page
-      title={project.name}
-      description={`${shapeLabel(shape)} · ${project.status.toLowerCase()}`}
-    >
+    <div className="mx-auto max-w-7xl space-y-6 px-6 py-8 lg:px-10">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+          {project.name}
+        </h1>
+        <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
+          {shapeLabel(shape)} · {project.status.toLowerCase()}
+        </p>
+      </div>
+
       <ProjectOverview
         projectSlug={project.slug}
         shape={shape}
@@ -98,8 +99,14 @@ export default async function ProjectOverviewPage({
         whatsapp={false}
         events={events}
         health={health}
+        deploymentRows={(rows) => (
+          <OverviewDeployments
+            deployments={rows}
+            projectName={project.name}
+          />
+        )}
       />
-    </Page>
+    </div>
   );
 }
 

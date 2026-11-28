@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 
 import { getProject, getProjectResources } from '@/lib/api/project';
+import { sessionUser } from '@/lib/api/platform';
 import { getDeployments, liveDeployment } from '@/lib/api/resources';
 import { buildProjectMenu, type ProjectRole } from '@/lib/project/menu';
 import { ProjectSidebar } from '@/components/project/project-sidebar';
@@ -26,7 +27,10 @@ export default async function ProjectLayout({
 }) {
   const { projectId } = await params;
 
-  const project = await getProject(projectId).catch(() => null);
+  const [user, project] = await Promise.all([
+    sessionUser().catch(() => null),
+    getProject(projectId).catch(() => null),
+  ]);
   if (!project) redirect('/projects');
 
   const resources = await getProjectResources(project.id).catch(() => ({
@@ -81,18 +85,21 @@ export default async function ProjectLayout({
   }
 
   return (
-    <div className="flex h-screen overflow-hidden bg-canvas">
+    <div className="flex h-screen overflow-hidden bg-zinc-50 dark:bg-zinc-950">
       <ResponsiveSidebar>
         <ProjectSidebar
           projectName={project.name}
           projectStatus={project.status}
           projectSlug={project.slug}
           items={items}
+          userEmail={user?.email ?? ''}
+          userName={user?.name ?? null}
         />
       </ResponsiveSidebar>
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <ProjectTopbar
           projectName={project.name}
+          projectSlug={project.slug}
           liveUrl={liveUrl}
           liveState={liveState}
         />

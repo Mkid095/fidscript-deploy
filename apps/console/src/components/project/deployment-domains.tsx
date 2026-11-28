@@ -2,13 +2,15 @@
 
 import { useState, useTransition } from 'react';
 
-import { Button } from '@/components/ui/button';
-import { Select } from '@/components/ui/input';
 import {
   attachDomainAction,
   detachDomainAction,
 } from '@/app/(project)/projects/[projectId]/deployments/[deploymentId]/actions';
-import { useToast } from '@/components/ui/toast';
+
+const GHOST =
+  'rounded-md border border-zinc-200 dark:border-zinc-800 px-3.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50 dark:text-zinc-300 dark:hover:bg-zinc-800';
+const FIELD =
+  'w-full px-3 py-2 text-xs rounded-md border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-orange-500/40';
 
 /**
  * The names this deployment answers on.
@@ -30,7 +32,6 @@ export function DeploymentDomains({
   const [chosen, setChosen] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const toast = useToast();
 
   const attached = domains.filter(
     (entry) => entry.deploymentId === deploymentId,
@@ -44,15 +45,8 @@ export function DeploymentDomains({
     if (!chosen) return;
     startTransition(async () => {
       const result = await attachDomainAction(projectId, deploymentId, chosen);
-      if (result.error) {
-        setError(result.error);
-        toast.error('The domain was not pointed here', result.error);
-        return;
-      }
-      toast.success(
-        'The domain now answers here.',
-        'Its certificate is secured automatically.',
-      );
+      if (result.error) setError(result.error);
+      else window.location.reload();
     });
   };
 
@@ -60,38 +54,36 @@ export function DeploymentDomains({
     setError(null);
     startTransition(async () => {
       const result = await detachDomainAction(projectId, domainId);
-      if (result.error) {
-        setError(result.error);
-        toast.error('The domain is still attached', result.error);
-        return;
-      }
-      toast.info('The domain was taken off this deployment.');
+      if (result.error) setError(result.error);
+      else window.location.reload();
     });
   };
 
   return (
     <div className="space-y-3">
       {attached.length > 0 ? (
-        <ul className="divide-y divide-rail">
+        <ul className="divide-y divide-zinc-200 dark:divide-zinc-800/80">
           {attached.map((entry) => (
             <li
               key={entry.id}
               className="flex items-center justify-between gap-3 py-2"
             >
-              <span className="truncate text-sm text-text">{entry.domain}</span>
-              <Button
-                variant="ghost"
-                size="sm"
+              <span className="truncate font-mono text-xs text-zinc-900 dark:text-zinc-100">
+                {entry.domain}
+              </span>
+              <button
+                type="button"
                 onClick={() => detach(entry.id)}
-                loading={pending}
+                disabled={pending}
+                className={GHOST}
               >
                 Take it off
-              </Button>
+              </button>
             </li>
           ))}
         </ul>
       ) : (
-        <p className="text-xs text-text-dim">
+        <p className="text-xs text-zinc-500 dark:text-zinc-400">
           The deployment answers on its own address under the platform&apos;s
           domain. A name of the project&apos;s own can be pointed here.
         </p>
@@ -99,29 +91,41 @@ export function DeploymentDomains({
 
       {available.length > 0 ? (
         <div className="flex flex-wrap items-end gap-2">
-          <Select
-            label="A domain of the project"
-            value={chosen}
-            onChange={(event) => setChosen(event.target.value)}
-            options={available.map((entry) => ({
-              value: entry.id,
-              label: entry.domain,
-            }))}
-            className="max-w-xs"
-          />
-          <Button
-            variant="secondary"
-            size="sm"
+          <div className="grow max-w-xs">
+            <label
+              htmlFor="domain-attach"
+              className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+            >
+              A domain of the project
+            </label>
+            <select
+              id="domain-attach"
+              value={chosen}
+              onChange={(event) => setChosen(event.target.value)}
+              className={FIELD}
+            >
+              <option value="">Choose a domain…</option>
+              {available.map((entry) => (
+                <option key={entry.id} value={entry.id}>
+                  {entry.domain}
+                </option>
+              ))}
+            </select>
+          </div>
+          <button
+            type="button"
             onClick={attach}
-            disabled={!chosen}
-            loading={pending}
+            disabled={!chosen || pending}
+            className={GHOST}
           >
             Point it here
-          </Button>
+          </button>
         </div>
       ) : null}
 
-      {error ? <p className="text-xs text-danger">{error}</p> : null}
+      {error ? (
+        <p className="text-xs text-rose-600 dark:text-rose-400">{error}</p>
+      ) : null}
     </div>
   );
 }

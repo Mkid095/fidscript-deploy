@@ -1,12 +1,8 @@
 import { redirect } from 'next/navigation';
 
-import { Page } from '@/components/ui/page';
-
 import { getProject } from '@/lib/api/project';
 import { getProjectEvents } from '@/lib/api/resources';
-import { Card } from '@/components/ui/card';
-import { EmptyState } from '@/components/ui/feedback';
-import { sayEvent, sayWhen } from '@/lib/events';
+import { ActivityExplorer } from '@/components/project/activity-explorer';
 
 export const metadata = { title: 'Activity' };
 
@@ -14,6 +10,8 @@ export const metadata = { title: 'Activity' };
  * What has happened in this project.
  *
  * The feed the API keeps — every change in here was made by somebody.
+ * The volume is counted from those events, and each line is the
+ * platform's own word for what it recorded.
  */
 export default async function ProjectActivityPage({
   params,
@@ -28,26 +26,17 @@ export default async function ProjectActivityPage({
   const events = await getProjectEvents(project.id).catch(() => []);
 
   return (
-    <Page title="Activity" description="Everything that has happened here.">
-      <Card>
-        {events.length === 0 ? (
-          <EmptyState
-            title="Nothing has happened yet"
-            body="Every change in this project will show up here."
-          />
-        ) : (
-          <ul className="divide-y divide-rail">
-            {events.map((event) => (
-              <li key={event.id} className="px-4 py-3">
-                <p className="text-sm text-text">{sayEvent(event.type)}</p>
-                <p className="mt-0.5 text-xs text-text-dim">
-                  {sayWhen(event.createdAt)}
-                </p>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Card>
-    </Page>
+    <div className="mx-auto max-w-7xl space-y-6 px-6 py-8 lg:px-10">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+          Activity
+        </h1>
+        <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
+          Everything that has happened here.
+        </p>
+      </div>
+
+      <ActivityExplorer events={events} />
+    </div>
   );
 }

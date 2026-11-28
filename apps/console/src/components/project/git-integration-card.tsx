@@ -4,9 +4,6 @@ import { useState, useTransition } from 'react';
 
 import Link from 'next/link';
 
-import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
-import { Switch } from '@/components/ui/switch';
 import type { GitIntegrationStatus } from '@/lib/api/resources';
 import {
   reconnectWebhookAction,
@@ -17,24 +14,20 @@ import {
  * The project's Git, on the deployments screen.
  *
  * What is connected and what is live: the account, the repository and
- * branch, the last commit, the commit that is live, whether pushes deploy,
- * and whether the webhook that carries them is registered. Every line is
- * the platform's own answer, not a guess — a webhook says registered only
- * when the platform stores the hook id GitHub gave it, and "not
- * connected" points at the screen that connects it.
+ * branch, the commit that is live, whether pushes deploy, and whether the
+ * webhook that carries them is registered. Every line is the platform's
+ * own answer, not a guess.
  *
  * The controls: the auto-deploy switch, and the webhook (re-)registration.
- * New versions are not deployed by hand here — a push to the branch
- * builds them, and this card says whether that is on.
  */
 export function GitIntegrationCard({
   projectId,
-  projectSlug,
   status,
+  liveUrl,
 }: {
   status: GitIntegrationStatus;
-  projectSlug: string;
   projectId: string;
+  liveUrl: string | null;
 }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -44,7 +37,6 @@ export function GitIntegrationCard({
         .replace(/^https?:\/\/(www\.)?github\.com\//, '')
         .replace(/\.git$/, '')
     : null;
-  const repoUrl = repo ? `https://github.com/${repo}` : null;
 
   const setAutoDeploy = (enabled: boolean) => {
     setError(null);
@@ -64,163 +56,133 @@ export function GitIntegrationCard({
     });
   };
 
+  const ahead =
+    status.lastCommit &&
+    status.lastDeployedCommit &&
+    status.lastCommit.sha !== status.lastDeployedCommit;
+
   return (
-    <Card className="mb-4 p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm font-medium text-text">Git</p>
-        {repoUrl ? (
+    <section className="space-y-5 rounded-lg border border-zinc-200 bg-white p-6 dark:border-zinc-800/80 dark:bg-zinc-900/40">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2.5">
+            <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+              Git
+            </h2>
+            <span className="font-mono text-xs text-orange-600 dark:text-orange-400">
+              {repo ?? 'Not linked'}
+            </span>
+          </div>
+          <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+            {ahead
+              ? `The newest commit is not live yet — the next push builds it on its own.`
+              : status.repository
+                ? 'Production is synchronized with the latest commit.'
+                : 'No repository is connected to this project yet.'}
+          </p>
+        </div>
+
+        {status.connected ? (
           <Link
-            href={repoUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="text-xs text-accent hover:underline"
+            href={`/settings/integrations`}
+            className="text-xs font-medium text-orange-600 hover:underline dark:text-orange-400"
           >
-            {repo}
+            Manage GitHub
           </Link>
+        ) : (
+          <Link
+            href={`/settings/integrations`}
+            className="text-xs font-medium text-orange-600 hover:underline dark:text-orange-400"
+          >
+            Connect GitHub
+          </Link>
+        )}
+      </div>
+
+      <div className="grid grid-cols-2 gap-4 border-b border-zinc-200 py-4 text-xs dark:border-zinc-800/80 sm:grid-cols-4">
+        <div>
+          <div className="text-zinc-500 dark:text-zinc-400">Account</div>
+          <div className="mt-1 font-medium text-orange-600 dark:text-orange-400">
+            {status.account ?? 'Not connected'}
+          </div>
+        </div>
+        <div>
+          <div className="text-zinc-500 dark:text-zinc-400">Branch</div>
+          <div className="mt-1 font-mono text-zinc-900 dark:text-zinc-100">
+            {status.branch}
+          </div>
+        </div>
+        <div>
+          <div className="text-zinc-500 dark:text-zinc-400">What is live</div>
+          <div className="mt-1 font-mono text-zinc-900 dark:text-zinc-100">
+            {status.lastDeployedCommit
+              ? status.lastDeployedCommit.slice(0, 7)
+              : '—'}
+          </div>
+        </div>
+        <div>
+          <div className="text-zinc-500 dark:text-zinc-400">Webhook</div>
+          <div className="mt-1 font-mono text-zinc-500 dark:text-zinc-400">
+            {status.webhook.registered
+              ? `Registered${
+                  status.webhook.hookId ? ` #${status.webhook.hookId}` : ''
+                }`
+              : 'Not registered'}
+          </div>
+        </div>
+      </div>
+
+      {status.tokenNote ? (
+        <p className="text-xs text-rose-600 dark:text-rose-400">
+          {status.tokenNote}
+        </p>
+      ) : null}
+
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={status.autoDeploy}
+            disabled={pending || !status.repository}
+            onClick={() => setAutoDeploy(!status.autoDeploy)}
+            className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors disabled:cursor-not-allowed ${
+              status.autoDeploy ? 'bg-orange-500' : 'bg-zinc-300 dark:bg-zinc-700'
+            }`}
+          >
+            <span
+              className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                status.autoDeploy ? 'translate-x-4' : 'translate-x-0'
+              }`}
+            />
+          </button>
+          <span className="text-xs text-zinc-700 dark:text-zinc-300">
+            Deploy on push
+          </span>
+        </div>
+
+        {status.repository ? (
+          <button
+            type="button"
+            onClick={reconnect}
+            disabled={pending}
+            className="inline-flex items-center gap-1.5 rounded-md border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-800"
+          >
+            <span aria-hidden>↻</span>
+            <span>Re-register webhook</span>
+          </button>
         ) : null}
       </div>
 
-      <dl className="mt-3 grid gap-x-6 gap-y-2 text-xs sm:grid-cols-2">
-        <div>
-          <dt className="text-text-dim">Account</dt>
-          <dd className="mt-0.5 text-text">
-            {status.connected ? (
-              <a
-                href={`https://github.com/${status.account ?? ''}`}
-                target="_blank"
-                rel="noreferrer"
-                className="text-accent hover:underline"
-              >
-                {status.account ?? 'GitHub'}
-              </a>
-            ) : (
-              <span className="text-text-dim">
-                Not connected —{' '}
-                <Link
-                  href="/settings/integrations"
-                  className="text-accent hover:underline"
-                >
-                  connect GitHub
-                </Link>{' '}
-                to deploy by push.
-              </span>
-            )}
-          </dd>
-          {status.tokenNote ? (
-            <p className="mt-0.5 text-danger">{status.tokenNote}</p>
-          ) : null}
-        </div>
-        <div>
-          <dt className="text-text-dim">Branch</dt>
-          <dd className="mt-0.5 text-text">{status.branch}</dd>
-        </div>
-        <div>
-          <dt className="text-text-dim">Last commit</dt>
-          <dd className="mt-0.5 break-all text-text">
-            {status.lastCommit ? (
-              <>
-                <Link
-                  href={
-                    repoUrl ? `${repoUrl}/commit/${status.lastCommit.sha}` : '#'
-                  }
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-accent hover:underline"
-                >
-                  {status.lastCommit.sha.slice(0, 7)}
-                </Link>{' '}
-                <span className="text-text-dim">
-                  {status.lastCommit.message.slice(0, 60)}
-                </span>
-              </>
-            ) : (
-              <span className="text-text-dim">None built yet.</span>
-            )}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-text-dim">What is live</dt>
-          <dd className="mt-0.5 text-text">
-            {status.lastDeployedCommit ? (
-              <>
-                <span className="font-mono">
-                  {status.lastDeployedCommit.slice(0, 7)}
-                </span>{' '}
-                is live
-                {status.lastCommit &&
-                status.lastCommit.sha !== status.lastDeployedCommit ? (
-                  <span className="block text-warning">
-                    the newest commit,{' '}
-                    <span className="font-mono">
-                      {status.lastCommit.sha.slice(0, 7)}
-                    </span>
-                    , is ahead of it
-                  </span>
-                ) : null}
-              </>
-            ) : status.lastSuccess ? (
-              <span className="text-text-dim">
-                A build is live — its commit was not recorded. The next
-                deployment records it.
-              </span>
-            ) : (
-              <span className="text-text-dim">Nothing built yet.</span>
-            )}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-text-dim">Webhook</dt>
-          <dd className="mt-0.5 text-text">
-            {status.webhook.registered ? (
-              <span>
-                Registered
-                {status.webhook.hookId ? (
-                  <span className="text-text-dim">
-                    {' '}
-                    (#{status.webhook.hookId})
-                  </span>
-                ) : null}
-              </span>
-            ) : (
-              <span className="text-text-dim">
-                Not registered — pushes will not deploy.
-              </span>
-            )}
-          </dd>
-        </div>
-      </dl>
+      {liveUrl ? (
+        <p className="break-all font-mono text-xs text-zinc-500 dark:text-zinc-400">
+          {liveUrl}
+        </p>
+      ) : null}
 
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-rail-light pt-3">
-        <Switch
-          label="Deploy on push"
-          description={`Every push to ${status.branch} builds and replaces the live deployment.`}
-          checked={status.autoDeploy}
-          onChange={setAutoDeploy}
-          disabled={pending || !repo}
-        />
-        <div className="flex flex-wrap items-center gap-2">
-          {status.repository ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={reconnect}
-              disabled={pending}
-            >
-              {status.webhook.registered
-                ? 'Re-register webhook'
-                : 'Register webhook'}
-            </Button>
-          ) : null}
-          <Link
-            href={`/projects/${projectSlug}/deployments`}
-            className="text-xs text-accent hover:underline"
-          >
-            The deployments
-          </Link>
-        </div>
-      </div>
-
-      {error ? <p className="mt-2 text-xs text-danger">{error}</p> : null}
-    </Card>
+      {error ? (
+        <p className="text-xs text-rose-600 dark:text-rose-400">{error}</p>
+      ) : null}
+    </section>
   );
 }

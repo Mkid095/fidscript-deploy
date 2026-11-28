@@ -3,8 +3,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Terminal } from 'lucide-react';
 
-import { Button } from '@/components/ui/button';
-
 /**
  * A build log, read the way it is lived.
  *
@@ -48,7 +46,7 @@ export function BuildLogViewer({
   const upper = status.toUpperCase();
   const active = ACTIVE_STATUSES.has(upper);
   const failed = upper === 'FAILED';
-  const succeeded = upper === 'SUCCESS';
+  const succeeded = upper === 'SUCCESS' || upper === 'READY';
 
   const [showAll, setShowAll] = useState(false);
   const [follow, setFollow] = useState(true);
@@ -90,36 +88,32 @@ export function BuildLogViewer({
       : null;
 
   return (
-    <div className="overflow-hidden rounded-xl border border-rail bg-well">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rail bg-surface px-3 py-2">
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <Terminal className="size-3.5 text-accent" aria-hidden />
-          <span className="font-mono text-text-dim">runner.stdout</span>
-          <span className="text-text-dim">·</span>
+    <div className="overflow-hidden rounded-lg border border-zinc-800 bg-zinc-950">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 px-4 py-2.5 font-mono text-xs text-zinc-400">
+        <div className="flex flex-wrap items-center gap-2">
+          <Terminal className="h-3.5 w-3.5 text-orange-500" aria-hidden />
+          <span>runner.stdout</span>
+          <span>·</span>
           {active ? (
-            <span className="flex items-center gap-1.5 font-mono text-warning">
-              <span className="inline-block size-1.5 animate-pulse rounded-full bg-warning" />
-              building
+            <span className="flex items-center gap-1.5 text-orange-400">
+              <span className="inline-block size-1.5 animate-pulse rounded-full bg-orange-400" />
+              {status.toLowerCase()}
             </span>
           ) : failed ? (
-            <span className="font-mono text-danger">failed</span>
+            <span className="text-rose-400">failed</span>
           ) : succeeded ? (
-            <span className="font-mono text-success">
+            <span className="text-emerald-400">
               built{seconds ? ` in ${seconds}` : ''}
             </span>
           ) : (
-            <span className="font-mono text-text-dim">
-              {status.toLowerCase()}
-            </span>
+            <span>{status.toLowerCase()}</span>
           )}
-          <span className="font-mono text-text-dim">
-            · {allLines.length} lines
-          </span>
+          <span>· {allLines.length} lines</span>
           {hiddenCount > 0 ? (
             <button
               type="button"
               onClick={() => setShowAll(true)}
-              className="text-accent-soft transition-colors hover:underline"
+              className="text-orange-400 transition-colors hover:underline"
             >
               {hiddenCount} earlier lines hidden — show all
             </button>
@@ -127,7 +121,7 @@ export function BuildLogViewer({
             <button
               type="button"
               onClick={() => setShowAll(false)}
-              className="text-text-dim transition-colors hover:text-text"
+              className="text-zinc-400 transition-colors hover:text-zinc-100"
             >
               show the tail only
             </button>
@@ -138,42 +132,41 @@ export function BuildLogViewer({
             <button
               type="button"
               onClick={() => setFollow(!follow)}
-              className="text-[11px] text-text-dim transition-colors hover:text-text"
+              className="text-[11px] text-zinc-400 transition-colors hover:text-zinc-100"
             >
               {follow ? 'following' : 'follow'}
             </button>
           ) : null}
           {allLines.length > 0 ? (
-            <Button variant="ghost" size="sm" onClick={copy}>
-              {copied ? 'Copied' : 'Copy logs'}
-            </Button>
+            <button
+              type="button"
+              onClick={copy}
+              className="inline-flex items-center gap-1.5 rounded-md border border-zinc-700 px-2.5 py-1 text-xs font-medium text-zinc-300 hover:bg-zinc-800"
+            >
+              <span>{copied ? 'Copied' : 'Copy logs'}</span>
+            </button>
           ) : null}
         </div>
       </div>
 
       {allLines.length === 0 ? (
-        <div className="px-4 py-8 text-center text-xs text-text-dim">
+        <div className="px-4 py-8 text-center text-xs text-zinc-500">
           {active
             ? 'The build log appears here as the build speaks.'
             : 'There is no build log for this deployment.'}
         </div>
       ) : (
-        <div className="scroll-area max-h-96 overflow-y-auto px-3 py-2">
-          <pre className="font-mono text-xs leading-relaxed">
+        <div className="max-h-96 overflow-y-auto px-4 py-2">
+          <pre className="font-mono text-xs leading-relaxed text-zinc-200">
             {visibleLines.map((line, index) => {
               const realIndex = index + hiddenCount;
               const error = isErrorLine(line);
               return (
                 <div
                   key={realIndex}
-                  className={`flex gap-3 ${error ? 'rounded bg-danger/10 px-1 text-danger' : 'text-text-muted'}`}
+                  className={error ? 'rounded bg-rose-500/10 px-1 text-rose-300' : ''}
                 >
-                  <span className="w-10 shrink-0 select-none text-right text-text-dim/60">
-                    {realIndex + 1}
-                  </span>
-                  <span className="min-w-0 whitespace-pre-wrap break-words">
-                    {line || ' '}
-                  </span>
+                  {line || ' '}
                 </div>
               );
             })}

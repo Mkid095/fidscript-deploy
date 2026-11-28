@@ -4,10 +4,8 @@ import {
   registryStatus,
   type RegistryStatus,
 } from '@/lib/api/platform';
-import { SectionHeader } from '@/components/ui/card';
-import { Page } from '@/components/ui/page';
 import { ErrorState } from '@/components/ui/feedback';
-import { SettingsNav } from '@/components/platform/settings-nav';
+import { SettingsTabs } from '@/components/platform/settings-tabs';
 import { ApiKeysPanel } from '@/components/platform/api-keys-panel';
 
 /**
@@ -26,17 +24,21 @@ export default async function ApiKeysSettingsPage() {
   ]);
 
   return (
-    <Page
-      title="API keys & MCP"
-      description="The keys that act as you, and the agent connections."
-    >
-      <SettingsNav />
+      <div className="mx-auto max-w-7xl space-y-6 px-6 py-8 lg:px-10">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+            Settings
+          </h1>
+          <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
+            The keys that act as you, and the agent connections.
+          </p>
+        </div>
 
-      <section>
-        <SectionHeader
-          title="Your keys"
-          description="A key acts as you — from a script, from the command line, or from an agent."
-        />
+        <SettingsTabs />
+
+      <section className="rounded-lg border border-zinc-200 bg-white p-6 dark:border-zinc-800/80 dark:bg-zinc-900/40">
+        <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Your keys</h2>
+        <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">A key acts as you — from a script, from the command line, or from an agent.</p>
         {!keys ? (
           <ErrorState
             title="The platform did not answer"
@@ -50,6 +52,6 @@ export default async function ApiKeysSettingsPage() {
           />
         )}
       </section>
-    </Page>
+    </div>
   );
 }

@@ -1,19 +1,17 @@
 'use client';
 
 import { useState, useTransition } from 'react';
-
-import { Button } from '@/components/ui/button';
-import { Input, Select } from '@/components/ui/input';
-import { ErrorState } from '@/components/ui/feedback';
+import { Plus } from 'lucide-react';
 
 import { addDomainAction } from '@/app/(project)/projects/[projectId]/domains/actions';
 
 /**
- * Adding a domain.
+ * Adding a domain — the quick add in the page's header.
  *
  * The question is not "what is the domain" — it is **who points it at the
- * platform**. Either the connected account does, or the person does, by
- * hand, from the records the platform shows.
+ * platform**. When the account is connected, the platform writes the
+ * records; otherwise the person sets them by hand from the records the
+ * platform shows.
  */
 export function ProjectAddDomainForm({
   projectId,
@@ -31,7 +29,8 @@ export function ProjectAddDomainForm({
   const [added, setAdded] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
-  const add = () => {
+  const add = (event: React.FormEvent) => {
+    event.preventDefault();
     setError(null);
     setAdded(null);
     startTransition(async () => {
@@ -40,6 +39,13 @@ export function ProjectAddDomainForm({
         type: [type],
         mode,
       });
+      if (result.conflict) {
+        setError(
+          result.error ??
+            'That name is assigned to another project. Free it there first, or connect the account that holds it.',
+        );
+        return;
+      }
       if (result.error) {
         setError(result.error);
         return;
@@ -50,91 +56,68 @@ export function ProjectAddDomainForm({
   };
 
   return (
-    <div className="max-w-xl space-y-4 p-4">
-      <Input
-        label="Domain"
-        placeholder="store.example.com"
-        value={domain}
-        onChange={(event) => setDomain(event.target.value)}
-        hint="The domain the project answers on."
-      />
-
-      <Select
-        label="What it is for"
-        value={type}
-        onChange={(event) => setType(event.target.value)}
-        options={[
-          { value: 'DEPLOYMENT', label: 'Deployments' },
-          { value: 'EMAIL', label: 'Email' },
-          { value: 'INBOUND_EMAIL', label: 'Inbound email' },
-          { value: 'API', label: 'API' },
-          { value: 'REDIRECT', label: 'Redirect' },
-        ]}
-      />
-
-      {canWrite ? (
-        <fieldset className="space-y-2">
-          <legend className="text-xs font-medium text-text-muted">
-            Who points it at the platform
-          </legend>
-          <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-rail bg-surface-2 p-3">
-            <input
-              type="radio"
-              name="mode"
-              className="mt-0.5 size-3.5 accent-[var(--accent)]"
-              checked={mode === 'auto'}
-              onChange={() => setMode('auto')}
-            />
-            <span>
-              <span className="block text-sm text-text">
-                The platform writes the records
-              </span>
-              <span className="mt-0.5 block text-xs text-text-dim">
-                Your connected account is used. The domain must be in it.
-              </span>
-            </span>
-          </label>
-          <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-rail bg-surface-2 p-3">
-            <input
-              type="radio"
-              name="mode"
-              className="mt-0.5 size-3.5 accent-[var(--accent)]"
-              checked={mode === 'manual'}
-              onChange={() => setMode('manual')}
-            />
-            <span>
-              <span className="block text-sm text-text">
-                I will set the records
-              </span>
-              <span className="mt-0.5 block text-xs text-text-dim">
-                The records are shown, and you copy them into your registrar.
-              </span>
-            </span>
-          </label>
-        </fieldset>
+    <form
+      onSubmit={add}
+      className="flex flex-col items-end gap-1.5 text-left"
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          type="text"
+          value={domain}
+          onChange={(event) => setDomain(event.target.value)}
+          placeholder="api.yourdomain.com"
+          disabled={pending}
+          className="px-3 py-1.5 text-xs font-mono rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 focus:outline-none focus:ring-2 focus:ring-orange-500/40 w-52 disabled:opacity-40"
+        />
+        <select
+          value={type}
+          onChange={(event) => setType(event.target.value)}
+          disabled={pending}
+          className="px-2.5 py-1.5 text-xs rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 disabled:opacity-40"
+          aria-label="What the domain is for"
+        >
+          <option value="DEPLOYMENT">Deployments</option>
+          <option value="EMAIL">Email</option>
+          <option value="INBOUND_EMAIL">Inbound email</option>
+          <option value="API">API</option>
+          <option value="REDIRECT">Redirect</option>
+        </select>
+        {canWrite ? (
+          <select
+            value={mode}
+            onChange={(event) =>
+              setMode(event.target.value as 'auto' | 'manual')
+            }
+            disabled={pending}
+            className="px-2.5 py-1.5 text-xs rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 disabled:opacity-40"
+            aria-label="Who points it at the platform"
+          >
+            <option value="auto">The platform writes it</option>
+            <option value="manual">I set the records</option>
+          </select>
+        ) : null}
+        <button
+          type="submit"
+          disabled={!domain.trim() || pending}
+          className="px-3.5 py-1.5 text-xs font-medium rounded-md bg-orange-500 hover:bg-orange-600 disabled:opacity-40 text-white inline-flex items-center gap-1"
+        >
+          <Plus className="h-3.5 w-3.5" />
+          <span>{pending ? 'Adding…' : 'Add domain'}</span>
+        </button>
+      </div>
+      {error ? (
+        <p className="max-w-md text-xs text-rose-600 dark:text-rose-400">
+          {error}
+        </p>
       ) : null}
-
-      {error ? <ErrorState message={error} /> : null}
-
       {added ? (
-        <div className="rounded-md border border-success/40 bg-success/5 p-3">
-          <p className="text-xs font-medium text-success">{added} was added.</p>
-          <p className="mt-1 text-xs text-text-muted">
-            {mode === 'auto'
-              ? 'The platform is writing its records now — check the status in a moment.'
-              : 'Now set the records it shows, and then check them.'}
-          </p>
-        </div>
+        <p className="max-w-md text-xs text-emerald-600 dark:text-emerald-400">
+          {added} was added.{' '}
+          {mode === 'auto'
+            ? 'The platform is writing its records now — check the status in a moment.'
+            : 'Now set the records it shows, and then check them.'}
+        </p>
       ) : null}
-
-      <Button
-        variant="primary"
-        onClick={add}
-        loading={pending}
-        disabled={!domain.trim()}
-      >
-        Add the domain
-      </Button>
-    </div>
+    </form>
   );
 }
