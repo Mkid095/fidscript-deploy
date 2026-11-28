@@ -62,7 +62,7 @@ export async function POST(request: Request) {
     const token = await createSession('mailbox', email);
     // The visit's credential, in memory only: the user moves between pages
     // without re-entering the password, and nothing on disk keeps it.
-    stashSessionCredential(token, email, password);
+    stashSessionCredential(token, { user: email, pass: password });
     await audit(email, 'auth.login', { kind: 'mailbox' }, ip);
     return respond(token, 'mailbox');
   }

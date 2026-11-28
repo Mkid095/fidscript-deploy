@@ -293,3 +293,63 @@ export interface MailClientConfig {
 export function getMailClients(): Promise<MailClientConfig> {
   return request('/api/mail-clients');
 }
+
+// ── Profile picture (the app's own; the signature points at it) ───────
+
+export interface AvatarInfo {
+  /** The picture's public URL — absolute, loadable from a mail client. */
+  url: string;
+  mime: string;
+  size: number;
+}
+
+/**
+ * The picture's public URL for an address — absolute, so a mail client's
+ * browser can load it from an inbox on another domain. Stable while the
+ * picture is replaced. In the app the picture is additionally inlined as
+ * a data: URI on send, so this URL is the fallback, not the only path.
+ */
+export function avatarUrlFor(email: string): string {
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  return `${origin}/api/avatar?email=${encodeURIComponent(email.toLowerCase())}`;
+}
+
+/**
+ * HEAD /api/avatar — does this mailbox have a picture? The route answers
+ * with the image's bytes, so only the status line is read.
+ */
+export async function hasAvatar(): Promise<boolean> {
+  try {
+    const res = await fetch('/api/avatar', { method: 'HEAD' });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+/** POST /api/avatar — store the picture; the server answers with its URL. */
+export async function uploadAvatar(file: File): Promise<AvatarInfo> {
+  const form = new FormData();
+  form.append('file', file);
+  let res: Response;
+  try {
+    res = await fetch('/api/avatar', { method: 'POST', body: form });
+  } catch {
+    throw new MailboxApiError(0, 'The mail server is out of reach.');
+  }
+  const body = (await res.json().catch(() => ({}))) as {
+    error?: string;
+    url?: string;
+    mime?: string;
+    size?: number;
+  };
+  if (!res.ok) {
+    throw new MailboxApiError(res.status, body.error ?? `The server answered ${res.status}.`);
+  }
+  return { url: body.url ?? '', mime: body.mime ?? '', size: body.size ?? 0 };
+}
+
+/** DELETE /api/avatar — remove the picture. */
+export function deleteAvatar(): Promise<{ ok: true }> {
+  return request('/api/avatar', { method: 'DELETE' });
+}

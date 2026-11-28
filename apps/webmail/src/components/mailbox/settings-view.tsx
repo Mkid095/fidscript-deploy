@@ -3,16 +3,21 @@
 import { useEffect, useRef, useState } from 'react';
 
 import {
+  avatarUrlFor,
+  deleteAvatar,
   getMailClients,
   getSettings,
+  hasAvatar,
   listFilterRules,
   listMailboxes,
   saveFilterRules,
+  uploadAvatar,
   FilterRuleAction,
   FilterRuleMatchKey,
   MailClientConfig,
   SettingsShape,
 } from '@/lib/mailbox/api';
+import { getInitials } from '@/lib/mailbox/format';
 import type { Mailbox } from '@/lib/mailbox/types';
 import {
   Plane,
@@ -27,15 +32,18 @@ import {
   Moon,
   KeyRound,
   ChevronDown,
+  UserRound,
+  Camera,
 } from 'lucide-react';
 
 interface SettingsViewProps {
   email: string;
 }
 
-type Tab = 'auto-reply' | 'filters' | 'clients';
+type Tab = 'profile' | 'auto-reply' | 'filters' | 'clients';
 
 const tabs: Array<{ value: Tab; label: string; icon: typeof Plane }> = [
+  { value: 'profile', label: 'Profile', icon: UserRound },
   { value: 'auto-reply', label: 'Auto-reply', icon: Plane },
   { value: 'filters', label: 'Filters & Forwarding', icon: Filter },
   { value: 'clients', label: 'Mail Clients', icon: MonitorSmartphone },
@@ -61,6 +69,30 @@ const ruleActionLabels: Record<FilterRuleAction, string> = {
   junk: 'Mark as spam',
 };
 
+// ── The picture in the signature ──────────────────────────────────────
+// The signature carries the picture between two marked comments, so the
+// toggle can put it in and out without touching the rest of the words.
+// Its source is the picture's public URL — stable per address, so it
+// keeps working while the picture itself is replaced.
+
+const AVATAR_OPEN = '<!-- fidscript:avatar -->';
+const AVATAR_CLOSE = '<!-- /fidscript:avatar -->';
+
+function avatarBlock(url: string): string {
+  return `${AVATAR_OPEN}\n<p style="margin:0 0 10px 0;"><img src="${url}" width="48" height="48" alt="" style="width:48px;height:48px;border-radius:50%;display:inline-block;vertical-align:middle;"></p>\n${AVATAR_CLOSE}`;
+}
+
+function withoutAvatarBlock(html: string): string {
+  const pattern = new RegExp(
+    `[ \\t]*${AVATAR_OPEN}[\\s\\S]*?${AVATAR_CLOSE}[ \\t]*`,
+  );
+  return html.replace(pattern, '').trim();
+}
+
+function withAvatarBlock(html: string, url: string): string {
+  return `${avatarBlock(url)}\n${withoutAvatarBlock(html)}`.trim();
+}
+
 /**
  * The account's settings, in-app and in the design's language.
  *
@@ -70,17 +102,42 @@ const ruleActionLabels: Record<FilterRuleAction, string> = {
  * top bar, not here; the signature lives with the templates.
  */
 export function SettingsView({ email }: SettingsViewProps) {
-  const [tab, setTab] = useState<Tab>('auto-reply');
+  const [tab, setTab] = useState<Tab>('profile');
   const [data, setData] = useState<SettingsShape | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
 
+  // ── Profile (the picture) ───────────────────────────────────────
+  const [hasPicture, setHasPicture] = useState(false);
+  const [inSignature, setInSignature] = useState(false);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  // The picture's public source, while it is on file.
+  const pictureSrc = avatarUrlFor(email);
+
+  useEffect(() => {
+    let cancelled = false;
+    hasAvatar()
+      .then((present) => {
+        if (!cancelled) setHasPicture(present);
+      })
+      .catch(() => {
+        /* no picture yet — the card shows the monogram */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     getSettings()
       .then((shape) => {
-        if (!cancelled) setData(shape);
+        if (cancelled) return;
+        setData(shape);
+        // Whether the picture already rides in the signature.
+        setInSignature((shape.identities[0]?.signatureHtml ?? '').includes(AVATAR_OPEN));
       })
       .catch((err) => {
         if (!cancelled) setError(err instanceof Error ? err.message : 'Settings could not be loaded.');
@@ -108,6 +165,72 @@ export function SettingsView({ email }: SettingsViewProps) {
       setError(err instanceof Error ? err.message : 'That did not save.');
     } finally {
       setBusy(false);
+    }
+  }
+
+  // Put the picture into — or out of — the signature. The block is marked,
+  // so the words you wrote around it are kept as they are.
+  async function syncSignatureAvatar(url: string | null) {
+    const identity = data?.identities[0];
+    if (!identity) return;
+    const next = url
+      ? withAvatarBlock(identity.signatureHtml ?? '', url)
+      : withoutAvatarBlock(identity.signatureHtml ?? '');
+    await post({ op: 'identity', id: identity.id, signatureHtml: next });
+    setData((prev) =>
+      prev
+        ? {
+            ...prev,
+            identities: prev.identities.map((row) =>
+              row.id === identity.id ? { ...row, signatureHtml: next } : row,
+            ),
+          }
+        : prev,
+    );
+  }
+
+  async function uploadPicture(file: File) {
+    setAvatarBusy(true);
+    setError(null);
+    setNotice('');
+    try {
+      await uploadAvatar(file);
+      setHasPicture(true);
+      if (inSignature) await syncSignatureAvatar(pictureSrc);
+      setNotice('Photo saved.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'The photo did not save.');
+    } finally {
+      setAvatarBusy(false);
+    }
+  }
+
+  async function toggleInSignature(next: boolean) {
+    setInSignature(next);
+    if (next && hasPicture) {
+      await syncSignatureAvatar(pictureSrc);
+    } else {
+      await syncSignatureAvatar(null);
+    }
+  }
+
+  async function removePicture() {
+    setAvatarBusy(true);
+    setError(null);
+    setNotice('');
+    try {
+      await deleteAvatar();
+      const wasInSignature = inSignature;
+      setHasPicture(false);
+      if (wasInSignature) {
+        setInSignature(false);
+        await syncSignatureAvatar(null);
+      }
+      setNotice('Photo removed.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'The photo did not remove.');
+    } finally {
+      setAvatarBusy(false);
     }
   }
 
@@ -312,6 +435,89 @@ export function SettingsView({ email }: SettingsViewProps) {
           >
             {error}
           </div>
+        )}
+
+        {/* ── Profile ─────────────────────────────────────────────── */}
+        {tab === 'profile' && (
+          <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+            <div>
+              <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+                Profile photo
+              </h2>
+              <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                Your photo stands in for the letters of your name — here in
+                the webmail, and, when switched on, inside your email
+                signature, so it travels with every message you send. The
+                little circle a recipient's inbox shows next to your name
+                belongs to their address book; this is how close a sender
+                can get to it.
+              </p>
+            </div>
+
+            <div className="flex items-center gap-4">
+              {hasPicture ? (
+                <img
+                  src={pictureSrc}
+                  alt=""
+                  className="h-20 w-20 rounded-full border border-slate-200 object-cover dark:border-slate-700"
+                />
+              ) : (
+                <span className="flex h-20 w-20 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-slate-100 font-display text-xl font-bold text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                  {getInitials(email.split('@')[0])}
+                </span>
+              )}
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => fileRef.current?.click()}
+                    disabled={avatarBusy}
+                    className="flex items-center gap-1.5 rounded-lg bg-orange-600 px-3 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-orange-700 disabled:opacity-60"
+                  >
+                    <Camera className="h-3.5 w-3.5" />
+                    {hasPicture ? 'Replace photo' : 'Upload photo'}
+                  </button>
+                  {hasPicture && (
+                    <button
+                      type="button"
+                      onClick={() => void removePicture()}
+                      disabled={avatarBusy}
+                      className="flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-800"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" /> Remove
+                    </button>
+                  )}
+                  <input
+                    ref={fileRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/gif"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (file) void uploadPicture(file);
+                    }}
+                  />
+                </div>
+                {hasPicture && (
+                  <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+                    <input
+                      type="checkbox"
+                      checked={inSignature}
+                      onChange={(e) => void toggleInSignature(e.target.checked)}
+                      className="h-4 w-4 rounded border-slate-300 text-orange-600 focus:ring-orange-600"
+                    />
+                    Show the photo in your email signature
+                  </label>
+                )}
+              </div>
+            </div>
+
+            <p className="text-[11px] text-slate-400 dark:text-slate-500">
+              PNG, JPEG, WebP or GIF, up to 1 MB — a square photo fits the
+              round frame best.
+            </p>
+          </section>
         )}
 
         {/* ── Auto-reply ────────────────────────────────────────────── */}

@@ -4,8 +4,7 @@
  * Stalwart owns the address book; we read it as the user and render it.
  * An account with no contacts answers with an empty book, not an error.
  */
-import { userClient } from '@/lib/stalwart/jmap';
-import type { Credential } from '@/lib/stalwart/mail';
+import { credClient, type Credential } from '@/lib/stalwart/mail';
 
 const CONTACTS_USING = [
   'urn:ietf:params:jmap:core',
@@ -31,7 +30,7 @@ interface StalwartCard {
 export async function listContacts(
   cred: Credential,
 ): Promise<Contact[]> {
-  const client = userClient(cred.user, cred.pass);
+  const client = credClient(cred);
 
   // Address books in this account. The query is scoped to the user's
   // primary account; an account with none is not an error.

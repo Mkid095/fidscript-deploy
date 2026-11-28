@@ -37,13 +37,25 @@ export function TopBar({ email, searchQuery, onSearchChange, onOpenMobileSidebar
   const router = useRouter();
   const [profileOpen, setProfileOpen] = useState(false);
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const profileRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setTheme(
       document.documentElement.classList.contains('light') ? 'light' : 'dark',
     );
-  }, []);
+    // The profile picture, if this mailbox has chosen one. The route
+    // answers with the image bytes themselves — so a HEAD says yes or
+    // no, and the very same URL is the picture's source.
+    const url = `/api/avatar?email=${encodeURIComponent(email)}`;
+    fetch(url, { method: 'HEAD' })
+      .then((res) => {
+        if (res.ok) setAvatarUrl(url);
+      })
+      .catch(() => {
+        /* no picture — the monogram stands in */
+      });
+  }, [email]);
 
   useEffect(() => {
     function handleOutsideClick(e: MouseEvent) {
@@ -139,9 +151,17 @@ export function TopBar({ email, searchQuery, onSearchChange, onOpenMobileSidebar
             aria-label="Account menu"
             aria-expanded={profileOpen}
           >
-            <span className="flex h-8 w-8 items-center justify-center rounded-full border border-orange-200 bg-orange-600/10 font-display text-xs font-bold text-orange-700 dark:border-orange-800 dark:bg-orange-500/20 dark:text-orange-300">
-              {getInitials(email.split('@')[0])}
-            </span>
+            {avatarUrl ? (
+              <img
+                src={avatarUrl}
+                alt=""
+                className="h-8 w-8 rounded-full border border-slate-200 object-cover dark:border-slate-600"
+              />
+            ) : (
+              <span className="flex h-8 w-8 items-center justify-center rounded-full border border-orange-200 bg-orange-600/10 font-display text-xs font-bold text-orange-700 dark:border-orange-800 dark:bg-orange-500/20 dark:text-orange-300">
+                {getInitials(email.split('@')[0])}
+              </span>
+            )}
             <span className="hidden max-w-[140px] text-left md:block">
               <span className="block truncate text-xs font-semibold leading-tight text-slate-900 dark:text-white">
                 {email.split('@')[0]}
@@ -156,9 +176,17 @@ export function TopBar({ email, searchQuery, onSearchChange, onOpenMobileSidebar
           {profileOpen && (
             <div className="absolute right-0 z-40 mt-2 w-64 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg dark:border-slate-800 dark:bg-slate-900 sm:w-72">
               <div className="flex items-center gap-3 border-b border-slate-200 p-4 dark:border-slate-800">
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-orange-200 bg-orange-600/10 font-display text-sm font-bold text-orange-700 dark:border-orange-800 dark:bg-orange-500/20 dark:text-orange-300">
-                  {getInitials(email.split('@')[0])}
-                </span>
+                {avatarUrl ? (
+                  <img
+                    src={avatarUrl}
+                    alt=""
+                    className="h-11 w-11 shrink-0 rounded-full border border-slate-200 object-cover dark:border-slate-600"
+                  />
+                ) : (
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-orange-200 bg-orange-600/10 font-display text-sm font-bold text-orange-700 dark:border-orange-800 dark:bg-orange-500/20 dark:text-orange-300">
+                    {getInitials(email.split('@')[0])}
+                  </span>
+                )}
                 <div className="min-w-0">
                   <div className="truncate text-xs text-slate-500 dark:text-slate-400">
                     {email}

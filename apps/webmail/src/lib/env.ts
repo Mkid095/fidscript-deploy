@@ -33,6 +33,19 @@ export function baseUrl(): string {
 }
 
 /**
+ * The shared secret that signs the platform's webmail SSO grants. The same
+ * value the Fidscript API signs its links with; when it is unset, SSO links
+ * cannot be verified, so the /sso route is closed.
+ */
+export function webmailSsoSecret(): string {
+  return (
+    process.env.WEBMAIL_SSO_SECRET ??
+    process.env.WEBMAIL_SSO_SECRET_FILE ??
+    ''
+  ).trim();
+}
+
+/**
  * The hostname external mail clients (Outlook & co.) use for IMAP/SMTP.
  * The Stalwart box publishes 993 (IMAPS) and 465 (SMTPS); this names the
  * host that reaches it. Falls back to the app's own host.

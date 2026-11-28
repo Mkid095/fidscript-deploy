@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   Edit3,
@@ -71,6 +71,27 @@ export function DetailPane({
   onEditDraft,
 }: DetailPaneProps) {
   const [folderMenuOpen, setFolderMenuOpen] = useState(false);
+  // The sender's picture, if that mailbox has one on file — the same
+  // public route the signature points at; a HEAD answers yes/no.
+  const [fromAvatar, setFromAvatar] = useState<string | null>(null);
+
+  useEffect(() => {
+    setFromAvatar(null);
+    const email = message?.from?.email?.trim().toLowerCase();
+    if (!email) return;
+    let cancelled = false;
+    const url = `/api/avatar?email=${encodeURIComponent(email)}`;
+    fetch(url, { method: 'HEAD' })
+      .then((res) => {
+        if (!cancelled && res.ok) setFromAvatar(url);
+      })
+      .catch(() => {
+        if (!cancelled) setFromAvatar(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [message?.from?.email]);
 
   if (!message) {
     return (
@@ -280,9 +301,17 @@ export function DetailPane({
           {/* Sender Header */}
           <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
             <div className="flex min-w-0 items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-orange-200 bg-orange-600/10 font-display text-xs font-bold text-orange-700 dark:border-orange-800 dark:bg-orange-500/20 dark:text-orange-300">
-                {initialsFor(message.from)}
-              </div>
+              {fromAvatar ? (
+                <img
+                  src={fromAvatar}
+                  alt=""
+                  className="h-10 w-10 shrink-0 rounded-full border border-slate-200 object-cover dark:border-slate-700"
+                />
+              ) : (
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-orange-200 bg-orange-600/10 font-display text-xs font-bold text-orange-700 dark:border-orange-800 dark:bg-orange-500/20 dark:text-orange-300">
+                  {initialsFor(message.from)}
+                </div>
+              )}
               <div className="min-w-0">
                 <div className="flex flex-wrap items-baseline gap-x-2">
                   <span className="text-sm font-semibold text-slate-900 dark:text-white">
@@ -313,13 +342,27 @@ export function DetailPane({
             </div>
           )}
 
-          {/* Body */}
+          {/* Body. The email's markup renders in a sandboxed frame; the
+              base styles underneath give unstyled text the app's type so
+              a bare "<p>Hello</p>" does not fall back to the browser
+              default. */}
           {message.html ? (
             <iframe
               title="Message body"
               sandbox=""
-              srcDoc={message.html}
-              className="h-[560px] w-full rounded-lg border border-slate-200 bg-white dark:border-slate-800"
+              srcDoc={
+                '<!doctype html><html><head><meta charset="utf-8"><style>' +
+                'html,body{margin:0;padding:12px 16px;background:#ffffff;color:#1f2937;' +
+                'font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;' +
+                'font-size:15px;line-height:1.55;}' +
+                'img{max-width:100%;height:auto;}' +
+                'table{border-collapse:collapse;}' +
+                'a{color:#ea580c;}' +
+                '</style></head><body>' +
+                message.html +
+                '</body></html>'
+              }
+              className="min-h-[420px] w-full rounded-lg border border-slate-200 bg-white dark:border-slate-800"
             />
           ) : (
             <pre className="max-w-[75ch] whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-800 dark:text-slate-200">

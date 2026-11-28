@@ -17,6 +17,7 @@
 import { randomBytes, scryptSync } from 'crypto';
 import { cookies } from 'next/headers';
 import { db } from '@/lib/db';
+import type { Credential } from '@/lib/stalwart/mail';
 
 export interface SessionInfo {
   kind: 'admin' | 'mailbox';
@@ -136,19 +137,21 @@ export const SESSION_COOKIE = COOKIE;
  * it. It is never written to the database or disk: a server restart drops
  * it, and the user signs in again — the honest outcome.
  */
-const mailboxCredentials = new Map<string, { user: string; pass: string }>();
+// The value is a full `Credential`, not just `{ user, pass }`: an SSO visit
+// holds an admin-acting credential (no mailbox password — the platform keeps
+// none) and targets the mailbox's account instead.
+const mailboxCredentials = new Map<string, Credential>();
 
 export function stashSessionCredential(
   token: string,
-  user: string,
-  pass: string,
+  cred: Credential,
 ): void {
-  mailboxCredentials.set(token, { user, pass });
+  mailboxCredentials.set(token, cred);
 }
 
 export function sessionCredential(
   token: string,
-): { user: string; pass: string } | null {
+): Credential | null {
   return mailboxCredentials.get(token) ?? null;
 }
 

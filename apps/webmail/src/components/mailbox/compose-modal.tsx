@@ -22,6 +22,7 @@ import {
 
 import {
   ComposeAttachment,
+  getSettings,
   MailboxApiError,
   uploadAttachment,
 } from '@/lib/mailbox/api';
@@ -67,6 +68,55 @@ interface LocalAttachment {
 
 const MAX_ATTACHMENTS = 8;
 const MAX_ATTACHMENT_BYTES = 6_000_000;
+
+// The picture-in-signature marker the settings view writes. The stored
+// block points at the picture's public URL, but that only renders where
+// the client will load remote images — so before sending we inline the
+// picture as a data: URI and the message carries its own face, which
+// every inbox (Gmail and friends) shows without a "display images" step.
+const AVATAR_OPEN = '<!-- fidscript:avatar -->';
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result);
+      resolve(dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl);
+    };
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+/**
+ * If the signature carries the picture block, fetch that identity's picture
+ * and rewrite the <img> to a self-contained data: URI, so the face rides
+ * in the message itself and renders in every client, not just ours.
+ * Without a picture (or no block) the html passes through untouched.
+ */
+async function embedAvatarInline(html: string, email?: string): Promise<string> {
+  const start = html.indexOf(AVATAR_OPEN);
+  if (start === -1) return html;
+  const src = email
+    ? `/api/avatar?email=${encodeURIComponent(email.toLowerCase())}`
+    : '/api/avatar';
+  let response: Response;
+  try {
+    response = await fetch(src);
+  } catch {
+    return html;
+  }
+  if (!response.ok) return html; // no picture on file — leave the block as is
+  const blob = await response.blob();
+  const b64 = await blobToBase64(blob);
+  const uri = `data:${blob.type || 'image/png'};base64,${b64}`;
+  // Swap the <img src> only inside the marker block, so a real attachment
+  // or body image elsewhere is left alone.
+  const end = html.indexOf('<!-- /fidscript:avatar -->', start);
+  const blockEnd = end === -1 ? html.length : end + '<!-- /fidscript:avatar -->'.length;
+  const block = html.slice(start, blockEnd).replace(/(<img\b[^>]*\ssrc=")[^"]*(")/, `$1${uri}$2`);
+  return html.slice(0, start) + block + html.slice(blockEnd);
+}
 
 function kindIcon(type: string) {
   if (type.startsWith('image/')) return ImageIcon;
@@ -256,19 +306,63 @@ export function ComposeModal({
       .filter(Boolean);
   }
 
-  function buildPayload(target: ComposeTarget): Promise<ComposePayload> {
+  /**
+   * The body that actually goes out.
+   *
+   * The plain-text body is the default; a template carries its HTML. On top
+   * of either, the identity's HTML signature is appended — the profile
+   * photo travels this way, because JMAP submission does not append
+   * signatures itself. A mailbox with no signature set stays plain text,
+   * exactly as it always has.
+   */
+  function buildOutboundHtml(signatureHtml: string): string | undefined {
+    if (templateHtml) {
+      return signatureHtml ? `${templateHtml}\n${signatureHtml}` : templateHtml;
+    }
+    if (!signatureHtml) return undefined;
+    const body = text
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/\n/g, '<br>');
+    return body ? `${body}\n${signatureHtml}` : signatureHtml;
+  }
+
+  async function buildPayload(target: ComposeTarget): Promise<ComposePayload> {
     const toAddresses = parseAddresses(to);
     if (target === 'send' && toAddresses.length === 0) {
       return Promise.reject(new Error('Enter at least one recipient in To.'));
     }
-    return Promise.resolve({
+    // The signature may have been edited in Settings this very session;
+    // the prop copy is a page-load snapshot, so the current one is the
+    // source of truth for what rides out with the message.
+    let signatureHtml = activeIdentity?.signatureHtml ?? '';
+    try {
+      const fresh = await getSettings();
+      const id =
+        fresh.identities.find((i) => i.id === from) ??
+        fresh.identities.find((i) => i.isDefault) ??
+        fresh.identities[0];
+      signatureHtml = id?.signatureHtml ?? signatureHtml;
+    } catch {
+      /* keep the snapshot */
+    }
+    // Outbound only: the sent copy inlines the picture (data: URI), so it
+    // renders for external recipients. A draft keeps the light URL form —
+    // it is inlined when the draft is actually sent.
+    const outboundHtml = buildOutboundHtml(signatureHtml);
+    const html =
+      target === 'send' && outboundHtml
+        ? await embedAvatarInline(outboundHtml, activeIdentity?.email)
+        : outboundHtml;
+    return {
       draftId,
       to: toAddresses,
       cc: parseAddresses(cc),
       bcc: parseAddresses(bcc),
       subject: subject.trim(),
       text,
-      html: templateHtml || undefined,
+      html,
       identityId: from || null,
       attachments: attachments.map(
         ({ blobId, filename, contentType, size }) => ({
@@ -278,7 +372,7 @@ export function ComposeModal({
           size,
         }),
       ),
-    });
+    };
   }
 
   async function handleSend() {

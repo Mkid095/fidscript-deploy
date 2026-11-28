@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Brand } from '@/components/brand';
 import { ThemeToggle } from '@/components/theme-toggle';
@@ -31,6 +31,13 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // A sign-on link that did not check out (expired, reused, or not ours)
+  // lands here with its reason — said, not swallowed.
+  useEffect(() => {
+    const sso = new URLSearchParams(window.location.search).get('sso');
+    if (sso) setError(sso);
+  }, []);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();

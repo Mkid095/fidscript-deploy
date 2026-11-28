@@ -98,6 +98,22 @@ model MailboxColor {
   @@unique([email, mailboxId])
 }
 
+// ── Profile pictures ─────────────────────────────────────────────────
+// No mailbox protocol carries a sender's picture, so the app keeps one:
+// the photo a mailbox chose, publicly served so an email's signature can
+// point at it — the way a face travels with a message. Stalwart keeps
+// the mail; we keep the picture.
+
+model MailAvatar {
+  email     String   @id
+  // The file's name inside <app root>/data/avatars/.
+  file      String
+  // image/png | image/jpeg | image/webp | image/gif
+  mime      String
+  size      Int      @default(0)
+  updatedAt DateTime @updatedAt
+}
+
 // ── Filter rules ───────────────────────────────────────────────────────
 // This Stalwart build takes no structured filters — only a plain sieve
 // script, syntax-checked on write. So the rules are authored here, as

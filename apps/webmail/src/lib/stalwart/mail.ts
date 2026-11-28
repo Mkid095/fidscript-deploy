@@ -6,9 +6,42 @@
  * see can come back. These are the calls the API routes run; the browser
  * never holds a JMAP credential.
  */
-import { resolveAccountId, StalwartError, userClient } from '@/lib/stalwart/jmap';
+import {
+  adminClient,
+  resolveAccountId,
+  StalwartClient,
+  StalwartError,
+  userClient,
+} from '@/lib/stalwart/jmap';
 
-export type Credential = { user: string; pass: string };
+/**
+ * A visit's Stalwart credential, and how it is held.
+ *
+ * `user` is always "the mailbox being acted on" — it is what the app shows,
+ * what the From header falls back to, and what the target account is resolved
+ * from. The authentication to Stalwart is one of two:
+ *   - a mailbox session that proved its own password: `pass` is that password
+ *     and the client signs in as `user`;
+ *   - an SSO session (admin-acting-as): `adminAs` is set and there is no
+ *     mailbox password (the platform keeps none) — the client signs in with
+ *     the Stalwart admin credential instead and targets this account.
+ */
+export type Credential = {
+  user: string;
+  pass?: string;
+  adminAs?: boolean;
+  accountId?: string;
+};
+
+/**
+ * The JMAP client that talks to Stalwart for this visit: as the mailbox
+ * itself when it has a password, or (the SSO case) as the admin, targeting
+ * the mailbox's account. The one choke point every mail call goes through.
+ */
+export function credClient(cred: Credential): StalwartClient {
+  if (cred.adminAs) return adminClient();
+  return userClient(cred.user, cred.pass ?? '');
+}
 
 /** A person as Stalwart stores one. */
 export interface Person {
@@ -110,7 +143,7 @@ export async function queryMessages(
   mailboxId: string,
   options: { limit?: number; position?: number } = {},
 ): Promise<{ messages: MessageSummary[]; nextPosition: number | null; queryState: string | null }> {
-  const client = userClient(cred.user, cred.pass);
+  const client = credClient(cred);
   const accountId = await resolveAccountId(client, cred.user, cred.pass);
   const scope = mailboxId === 'all' ? null : mailboxId;
 
@@ -160,7 +193,7 @@ export async function getMessage(
   cred: Credential,
   messageId: string,
 ): Promise<MessageDetail | null> {
-  const client = userClient(cred.user, cred.pass);
+  const client = credClient(cred);
   const accountId = await resolveAccountId(client, cred.user, cred.pass);
   const got = await client.one<{ list: StalwartMessage[]; notFound: string[] }>(
     'Email/get',
@@ -235,7 +268,7 @@ export async function downloadPart(
   messageId: string,
   partId: string,
 ): Promise<{ contentType: string | null; name: string | null; data: ArrayBuffer } | null> {
-  const client = userClient(cred.user, cred.pass);
+  const client = credClient(cred);
   const accountId = await resolveAccountId(client, cred.user, cred.pass);
   const detail = await getMessage(cred, messageId);
   if (!detail) return null;
@@ -262,7 +295,7 @@ export async function setFlags(
   flags: { seen?: boolean; flagged?: boolean; junk?: boolean },
 ): Promise<void> {
   if (!ids.length) return;
-  const client = userClient(cred.user, cred.pass);
+  const client = credClient(cred);
   const accountId = await resolveAccountId(client, cred.user, cred.pass);
   const keywords: Record<string, boolean> = {};
   if (flags.seen !== undefined) {
@@ -293,7 +326,7 @@ export async function moveMessages(
   toMailboxId: string,
 ): Promise<void> {
   if (!ids.length) return;
-  const client = userClient(cred.user, cred.pass);
+  const client = credClient(cred);
   const accountId = await resolveAccountId(client, cred.user, cred.pass);
   const got = await client.one<{
     list: Array<{ id: string; mailboxIds: Record<string, boolean> }>;
@@ -322,7 +355,7 @@ export async function destroyMessages(
   ids: string[],
 ): Promise<void> {
   if (!ids.length) return;
-  const client = userClient(cred.user, cred.pass);
+  const client = credClient(cred);
   const accountId = await resolveAccountId(client, cred.user, cred.pass);
   await client.one('Email/set', { accountId, destroy: ids });
 }
@@ -350,7 +383,7 @@ export async function sendMessage(
     identityId?: string | null;
   },
 ): Promise<string> {
-  const client = userClient(cred.user, cred.pass);
+  const client = credClient(cred);
   const accountId = await resolveAccountId(client, cred.user, cred.pass);
   const identities = await listIdentities(cred).catch(() => []);
   const identityId =
@@ -485,7 +518,7 @@ export async function uploadAttachment(
   contentType: string,
   filename: string,
 ): Promise<{ blobId: string; filename: string; contentType: string; size: number }> {
-  const client = userClient(cred.user, cred.pass);
+  const client = credClient(cred);
   const accountId = await resolveAccountId(client, cred.user, cred.pass);
   const { blobId, size } = await client.upload(
     data,
@@ -507,7 +540,7 @@ export async function saveDraft(
     html?: string;
   },
 ): Promise<string> {
-  const client = userClient(cred.user, cred.pass);
+  const client = credClient(cred);
   const accountId = await resolveAccountId(client, cred.user, cred.pass);
   const body = draft.html ?? draft.text ?? '';
   const isHtml = Boolean(draft.html);
@@ -575,7 +608,7 @@ export interface Mailbox {
 export async function listMailboxes(
   cred: Credential,
 ): Promise<Mailbox[]> {
-  const client = userClient(cred.user, cred.pass);
+  const client = credClient(cred);
   const accountId = await resolveAccountId(client, cred.user, cred.pass);
   const result = await client.one<{ list: Array<{ id: string; name: string; role: string | null; totalEmails: number; unreadEmails: number }> }>(
     'Mailbox/get',
@@ -593,7 +626,7 @@ export async function createMailbox(
   name: string,
   parentId: string | null = null,
 ): Promise<string> {
-  const client = userClient(cred.user, cred.pass);
+  const client = credClient(cred);
   const accountId = await resolveAccountId(client, cred.user, cred.pass);
   const result = await client.one<{ created: Record<string, unknown> }>(
     'Mailbox/set',
@@ -613,7 +646,7 @@ export async function renameMailbox(
   mailboxId: string,
   name: string,
 ): Promise<void> {
-  const client = userClient(cred.user, cred.pass);
+  const client = credClient(cred);
   const accountId = await resolveAccountId(client, cred.user, cred.pass);
   await client.one('Mailbox/set', {
     accountId,
@@ -626,7 +659,7 @@ export async function destroyMailbox(
   cred: Credential,
   mailboxId: string,
 ): Promise<void> {
-  const client = userClient(cred.user, cred.pass);
+  const client = credClient(cred);
   const accountId = await resolveAccountId(client, cred.user, cred.pass);
   await client.one('Mailbox/set', {
     accountId,
@@ -648,7 +681,7 @@ export interface Identity {
 export async function listIdentities(
   cred: Credential,
 ): Promise<Identity[]> {
-  const client = userClient(cred.user, cred.pass);
+  const client = credClient(cred);
   const accountId = await resolveAccountId(client, cred.user, cred.pass);
   const result = await client.one<{
     list: Array<{
@@ -683,7 +716,7 @@ export async function updateIdentity(
     signatureText?: string;
   },
 ): Promise<void> {
-  const client = userClient(cred.user, cred.pass);
+  const client = credClient(cred);
   const accountId = await resolveAccountId(client, cred.user, cred.pass);
   // Stalwart's writable identity fields are the two signatures.
   const update: Record<string, unknown> = {};
@@ -717,7 +750,7 @@ export interface VacationState {
 }
 
 export async function getVacation(cred: Credential): Promise<VacationState | null> {
-  const client = userClient(cred.user, cred.pass);
+  const client = credClient(cred);
   const accountId = await resolveAccountId(client, cred.user, cred.pass);
   const result = await client.one<{ list: Array<Record<string, unknown>> }>(
     'VacationResponse/get',
@@ -743,7 +776,7 @@ export async function setVacation(
   cred: Credential,
   state: VacationState,
 ): Promise<void> {
-  const client = userClient(cred.user, cred.pass);
+  const client = credClient(cred);
   const accountId = await resolveAccountId(client, cred.user, cred.pass);
   // This resource replaces the whole singleton on an update, so every
   // field is written each time — and its date fields take a full ISO-8601
@@ -798,7 +831,7 @@ const SIEVE_SCRIPT_NAME = 'webmail';
  * never touched here).
  */
 export async function getSieveScript(cred: Credential): Promise<SieveScript | null> {
-  const client = userClient(cred.user, cred.pass);
+  const client = credClient(cred);
   const accountId = await resolveAccountId(client, cred.user, cred.pass);
   const result = await client.one<{
     list: Array<{ id: string; name: string; blobId: string | null; isActive: boolean }>;
@@ -815,7 +848,7 @@ export async function setSieveScript(
   script: string,
   active: boolean,
 ): Promise<void> {
-  const client = userClient(cred.user, cred.pass);
+  const client = credClient(cred);
   const accountId = await resolveAccountId(client, cred.user, cred.pass);
   // The script content is a blob; Stalwart validates its syntax on write.
   const blob = await client.upload(
