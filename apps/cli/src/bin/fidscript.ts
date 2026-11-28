@@ -47,6 +47,7 @@ import { addGuideCommand } from '../commands/guide';
 import { registerWhatsappCommands } from '../commands/whatsapp';
 import { registerSkillCommands } from '../commands/skill';
 import { registerRegistryAccountCommands } from '../commands/registry-account';
+import { registerRegistryProjectCommands } from '../commands/registry-project';
 import { registerFunctionsCommands } from '../commands/functions';
 import { registerDatabasesCommands } from '../commands/databases';
 import { registerInstantCommands } from '../commands/instant';
@@ -152,7 +153,12 @@ async function run(argv: string[]): Promise<void> {
 
   // The registry's own account, tied to the platform user: link / unlink / status.
   const registryCmd = program.commands.find((c) => c.name() === 'registry');
-  if (registryCmd) registerRegistryAccountCommands(registryCmd, ctx);
+  if (registryCmd) {
+    registerRegistryAccountCommands(registryCmd, ctx);
+    // The registry at project level: the project's account, its package
+    // choices, and the read that keeps them honest.
+    registerRegistryProjectCommands(registryCmd, ctx);
+  }
 
   await program.parseAsync(argv);
 }

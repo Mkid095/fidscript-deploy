@@ -22,6 +22,7 @@ import { monitoringTools, handleMonitoringTool } from './tools/monitoring/index.
 import { loggingTools, handleLoggingTool } from './tools/logging/index.js';
 import { aiTools, handleAiTool } from './tools/ai/index.js';
 import { marketplaceTools, handleMarketplaceTool } from './tools/marketplace/index.js';
+import { registryTools, handleRegistryTool } from './tools/registry.js';
 
 /** Every tool the server offers, family by family. */
 export const allTools = [
@@ -42,6 +43,7 @@ export const allTools = [
   ...loggingTools,
   ...aiTools,
   ...marketplaceTools,
+  ...registryTools,
 ];
 
 /** The family a tool belongs to, by its prefix. */
@@ -63,6 +65,7 @@ const HANDLERS: Array<[string, (name: string, args: any, sdk: any) => Promise<un
   ['logging_', handleLoggingTool],
   ['ai_', handleAiTool],
   ['marketplace_', handleMarketplaceTool],
+  ['registry_', handleRegistryTool],
 ];
 
 /**
