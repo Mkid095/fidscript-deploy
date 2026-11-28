@@ -429,6 +429,12 @@ services:
       # and the registry admin must delete the user. Leave unset on hosts
       # where the registry belongs to someone else.
       REGISTRY_USERDB_FILE: ${REGISTRY_USERDB_FILE:-}
+      # The scopes this registry holds its own, when they are not what the
+      # platform can discover by itself (its stored scope rules plus the
+      # scopes its local catalogue shows packages under): a deployment whose
+      # registry also serves a private scope the platform does not see
+      # anonymously declares it here, space- or comma-separated.
+      REGISTRY_MANAGED_SCOPES: ${REGISTRY_MANAGED_SCOPES:-}
       CLOUDFLARE_API_TOKEN_FILE: /run/secrets/cf_api_token
       # Stalwart / Email
       # StalwartJmapService appends '/jmap' to baseURL on every call,
@@ -453,6 +459,9 @@ services:
       SMTP_SUBMISSION_USER: ${SMTP_SUBMISSION_USER}
       SMTP_SUBMISSION_PASS: ${SMTP_SUBMISSION_PASS}
       STALWART_WEBHOOK_SECRET_FILE: /run/secrets/stalwart_webhook_secret
+      # Signs the "open webmail" single sign-on links; the webmail app
+      # verifies them with the same value (WEBMAIL_SSO_SECRET).
+      WEBMAIL_SSO_SECRET_FILE: /run/secrets/webmail_sso_secret
       # Path to the directory containing Traefik dynamic.yml on the HOST.
       # The API needs this to write updated routing config during installation.
       TRAEFIK_DYNAMIC_DIR: /etc/traefik/dynamic

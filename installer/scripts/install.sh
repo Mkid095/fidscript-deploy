@@ -245,6 +245,9 @@ declare -A SECRETS=(
   [jwt_secret.txt]=64
   [stalwart_admin_token.txt]=64
   [stalwart_webhook_secret.txt]=64
+  # Signs the "open webmail" single sign-on links the dashboard mints; the
+  # same value the webmail app verifies them with (WEBMAIL_SSO_SECRET).
+  [webmail_sso_secret.txt]=64
   [system_mailbox_password.txt]=32
   [smtp_submission_pass.txt]=64
   [cf_api_token.txt]=0          # empty — Cloudflare configured via /setup
