@@ -64,6 +64,19 @@ http:
       service: whatsapp-console
       entryPoints: [websecure]
       tls: { certResolver: letsencrypt-dns }
+
+    whatsapp-console-api:
+      # The console app calls /api/v1/* same-origin. Those routes live on
+      # the API host (whatsappapi.fidscript.com), so the console host must
+      # forward them or every relative call 404s in the app. Scoped to
+      # /api/v1 only, so the app's own /api/{auth,docs,proxy} routes keep
+      # answering on the console host.
+      rule: 'Host(`whatsapp.fidscript.com`) && PathPrefix(`/api/v1`)'
+      priority: 100
+      service: whatsapp-api
+      entryPoints: [websecure]
+      tls: {certResolver: letsencrypt-dns}
+
     whatsapp-console-nextmavens:
       rule: 'Host(`whatsapp.nextmavens.com`)'
       service: whatsapp-console
