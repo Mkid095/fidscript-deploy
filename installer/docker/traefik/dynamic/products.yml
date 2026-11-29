@@ -77,9 +77,18 @@ http:
       entryPoints: [websecure]
       tls: {certResolver: letsencrypt-dns}
 
-    whatsapp-console-nextmavens:
+    whatsapp-nextmavens-redirect:
+      # Retired host: the console now lives on whatsapp.fidscript.com,
+      # same site as the API (whatsappapi.fidscript.com), so its session
+      # cookies are first-party and nothing blocks them. Everything here
+      # 301s there, path and query preserved — even /api/v1 pollers that
+      # still hit this host end up at the API through the console host's
+      # forwarder.
       rule: 'Host(`whatsapp.nextmavens.com`)'
-      service: whatsapp-console
+      priority: 100
+      service: whatsapp-api
+      middlewares:
+        - whatsapp-nextmavens-301
       entryPoints: [websecure]
       tls: { certResolver: letsencrypt-dns }
     whatsapp-api:
@@ -167,6 +176,13 @@ http:
       service: artifacts
       entryPoints: [websecure]
       tls: { certResolver: letsencrypt-dns }
+
+  middlewares:
+    whatsapp-nextmavens-301:
+      redirectRegex:
+        regex: '^https?://whatsapp\.nextmavens\.com(/[^?]*)?(\?.*)?$'
+        replacement: 'https://whatsapp.fidscript.com${1}${2}'
+        permanent: true
 
   services:
     instant-console:
