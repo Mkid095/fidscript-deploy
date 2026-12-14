@@ -91,7 +91,7 @@ function Tile({
     <button
       type="button"
       onClick={() => onPreview(part)}
-      className="flex h-24 w-full flex-col items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white p-2 transition-colors hover:border-orange-400 dark:border-slate-700 dark:bg-slate-950 dark:hover:border-orange-500"
+      className="flex h-24 w-full flex-col items-center justify-center gap-1.5 rounded-lg border border-rail bg-white p-2 transition-colors hover:border-accent/60 dark:border-rail-light dark:bg-canvas dark:hover:border-accent"
       title={`Preview ${part.name ?? 'attachment'}`}
     >
       {thumb ? (
@@ -101,14 +101,14 @@ function Tile({
           className="h-14 w-14 rounded object-cover"
         />
       ) : (
-        <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-300">
+        <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-surface-2 text-text-muted dark:bg-surface-2 dark:text-text-muted">
           <TileIcon kind={kind} />
         </span>
       )}
-      <span className="w-full truncate text-center text-[11px] font-medium text-slate-700 dark:text-slate-300">
+      <span className="w-full truncate text-center text-[11px] font-medium text-text">
         {part.name ?? 'Attachment'}
       </span>
-      <span className="font-mono text-[10px] tabular-nums text-slate-400 dark:text-slate-500">
+      <span className="font-mono text-[10px] tabular-nums text-text-dim">
         {formatBytes(part.size)}
       </span>
     </button>
@@ -185,22 +185,22 @@ function AttachmentPreview({
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4 backdrop-blur-[2px]"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-label={`Preview ${part.name ?? 'attachment'}`}
     >
       <div
-        className="flex max-h-full w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
+        className="flex max-h-full w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-rail bg-white shadow-2xl dark:border-rail dark:bg-surface"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 dark:border-slate-800">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-rail px-4 py-3 dark:border-rail">
           <div className="min-w-0">
-            <div className="truncate text-sm font-semibold text-slate-900 dark:text-white">
+            <div className="truncate text-sm font-semibold text-text">
               {part.name ?? 'Attachment'}
             </div>
-            <div className="font-mono text-[11px] tabular-nums text-slate-400">
+            <div className="font-mono text-[11px] tabular-nums text-text-dim">
               {part.type} · {formatBytes(part.size)}
             </div>
           </div>
@@ -208,7 +208,7 @@ function AttachmentPreview({
             <a
               href={partUrl(messageId, part.partRef)}
               download={part.name ?? undefined}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-orange-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-orange-700"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-accent-hover"
             >
               <Download className="h-3.5 w-3.5" />
               <span>Download</span>
@@ -216,7 +216,7 @@ function AttachmentPreview({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              className="rounded-lg p-2 text-text-dim hover:bg-surface-2 hover:text-text dark:hover:bg-surface-2 dark:hover:text-text"
               aria-label="Close preview"
             >
               <X className="h-4 w-4" />
@@ -224,13 +224,13 @@ function AttachmentPreview({
           </div>
         </div>
 
-        <div className="flex min-h-[240px] flex-1 items-center justify-center overflow-auto bg-slate-50 p-4 dark:bg-slate-950">
+        <div className="flex min-h-[240px] flex-1 items-center justify-center overflow-auto bg-surface-2 p-4 dark:bg-canvas">
           {failed ? (
-            <div className="text-xs font-medium text-rose-600 dark:text-rose-400">
+            <div className="text-xs font-medium text-danger">
               The attachment could not be read. Use Download instead.
             </div>
           ) : src === null ? (
-            <div className="text-xs text-slate-400">Opening…</div>
+            <div className="text-xs text-text-dim">Opening…</div>
           ) : kind === 'image' ? (
             <img
               src={src}
@@ -245,10 +245,10 @@ function AttachmentPreview({
             <video src={src} controls className="max-h-[60vh] w-full rounded" />
           ) : (
             <div className="max-w-sm text-center">
-              <span className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-300">
+              <span className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-surface-2 text-text-muted dark:bg-surface-2 dark:text-text-muted">
                 <TileIcon kind="other" />
               </span>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-text-muted">
                 No live preview for this file type. The Download button fetches the bytes directly.
               </p>
             </div>

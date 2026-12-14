@@ -387,6 +387,16 @@ export function MailboxApp({
     refreshMailboxes();
   }
 
+  /** The one-message delete: to the trash, or gone, inside the trash. */
+  function trashMessage(id: string) {
+    if (isTrashSlug(mailboxes, folderSlug)) {
+      void destroyMessages([id]);
+    } else {
+      const trash = findSystemMailbox(mailboxes, 'trash')?.id;
+      if (trash) void moveMessages([id], trash);
+    }
+  }
+
   // ── The folders ───────────────────────────────────────────────────
 
   function refreshMailboxes() {
@@ -565,12 +575,101 @@ export function MailboxApp({
     });
   }
 
+  // ── Prev / next through the folder's window ──────────────────────
+  //
+  // This Stalwart build carries no reply-to or thread fields, so the
+  // reader walks the folder the way the list is: the message above, the
+  // message below. No threads are invented.
+  const selectedIdx = visibleRows.findIndex((row) => row.id === selectedId);
+
+  function openNeighbour(delta: -1 | 1) {
+    const nextIdx = selectedIdx + delta;
+    if (nextIdx < 0 || nextIdx >= visibleRows.length) return;
+    openMessage(visibleRows[nextIdx]);
+  }
+
+  // ── Keyboard shortcuts ────────────────────────────────────────────
+  //
+  // The list speaks keys while the composer is closed and no input has
+  // focus: j/k move through the window (and open), x selects the open
+  // row, s stars, r flips read, d trashes (the selection, if any),
+  // c opens the composer, / reaches for the search, Escape clears the
+  // selection.
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (composeOpen || activePage) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+
+      const idx = visibleRows.findIndex((row) => row.id === selectedId);
+      const activeRow = idx >= 0 ? visibleRows[idx] : null;
+
+      switch (event.key) {
+        case 'j':
+        case 'ArrowDown':
+          event.preventDefault();
+          if (idx < visibleRows.length - 1) openMessage(visibleRows[idx + 1]);
+          else if (!activeRow && visibleRows.length > 0) openMessage(visibleRows[0]);
+          break;
+        case 'k':
+        case 'ArrowUp':
+          event.preventDefault();
+          if (idx > 0) openMessage(visibleRows[idx - 1]);
+          break;
+        case 'x':
+          if (!activeRow) break;
+          setCheckedIds((prev) =>
+            prev.includes(activeRow.id)
+              ? prev.filter((id) => id !== activeRow.id)
+              : [...prev, activeRow.id],
+          );
+          break;
+        case 's':
+          if (activeRow) void markFlagged(activeRow.id, !activeRow.flagged);
+          break;
+        case 'r':
+          if (activeRow) void markRead([activeRow.id], !activeRow.seen);
+          break;
+        case 'd':
+          if (checkedIds.length > 0) handleBulk('delete');
+          else if (activeRow) trashMessage(activeRow.id);
+          break;
+        case 'c':
+          openCompose(null);
+          break;
+        case '/':
+          event.preventDefault();
+          document.getElementById('mail-search-input')?.focus();
+          break;
+        case 'Escape':
+          if (checkedIds.length > 0) setCheckedIds([]);
+          break;
+      }
+    }
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    composeOpen,
+    activePage,
+    visibleRows,
+    selectedId,
+    checkedIds,
+    openMessage,
+    markFlagged,
+    markRead,
+    handleBulk,
+    openCompose,
+    trashMessage,
+  ]);
+
   // ── The layout ────────────────────────────────────────────────────
 
   const trashActive = isTrashSlug(mailboxes, folderSlug);
 
   return (
-    <div className="flex h-dvh w-full overflow-hidden bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+    <div className="flex h-dvh w-full overflow-hidden bg-surface-2 text-text dark:bg-canvas dark:text-text">
       <Sidebar
         openMobile={mobileSidebarOpen}
         onCloseMobile={() => setMobileSidebarOpen(false)}
@@ -630,6 +729,7 @@ export function MailboxApp({
               selectedId={selectedId}
               onSelect={openMessage}
               onToggleStar={toggleStar}
+              onTrash={(row) => trashMessage(row.id)}
               onBulk={handleBulk}
               onEmptyTrash={() => {
                 void handleEmptyTrash();
@@ -654,6 +754,10 @@ export function MailboxApp({
               folderKey={folderSlug}
               mailboxes={mailboxes}
               onBackMobile={() => setMobileShowDetail(false)}
+              onPrev={() => openNeighbour(-1)}
+              onNext={() => openNeighbour(1)}
+              canPrev={selectedIdx > 0}
+              canNext={selectedIdx < visibleRows.length - 1}
               onToggleStar={(id) => {
                 const row = rows.find((r) => r.id === id);
                 if (row) void markFlagged(id, !row.flagged);
@@ -694,7 +798,7 @@ export function MailboxApp({
         <button
           type="button"
           onClick={() => openCompose(null)}
-          className="fixed bottom-5 right-5 z-30 inline-flex min-h-[48px] items-center gap-2 rounded-xl bg-orange-600 px-4 py-3 text-sm font-semibold text-white shadow-lg transition-colors hover:bg-orange-700 lg:hidden"
+          className="fixed bottom-5 right-5 z-30 inline-flex min-h-[48px] items-center gap-2 rounded-xl bg-accent px-4 py-3 text-sm font-semibold text-white shadow-lg transition-colors hover:bg-accent-hover lg:hidden"
           aria-label="Compose new email"
         >
           <PenSquare className="h-4 w-4" />

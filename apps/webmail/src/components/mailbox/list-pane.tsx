@@ -15,7 +15,10 @@ import {
 } from 'lucide-react';
 
 import { moveDestinations } from '@/lib/mailbox/folders';
-import { formatEmailTimestamp } from '@/lib/mailbox/format';
+import { formatEmailTimestamp, initialsFor } from '@/lib/mailbox/format';
+import { TipButton } from '@/components/ui';
+
+import { SenderAvatar } from './sender-avatar';
 import type { Mailbox, MessageSummary, QuickFilter } from '@/lib/mailbox/types';
 
 export type BulkAction = 'mark_read' | 'mark_unread' | 'move_folder' | 'delete';
@@ -36,6 +39,8 @@ interface ListPaneProps {
   selectedId: string | null;
   onSelect: (row: MessageSummary) => void;
   onToggleStar: (row: MessageSummary) => void;
+  /** The row's contextual delete: to the trash, or gone, in the trash. */
+  onTrash: (row: MessageSummary) => void;
   onBulk: (action: BulkAction, target?: string) => void;
   onEmptyTrash: () => void;
   onOpenCompose: () => void;
@@ -66,6 +71,7 @@ export function ListPane({
   selectedId,
   onSelect,
   onToggleStar,
+  onTrash,
   onBulk,
   onEmptyTrash,
   onOpenCompose,
@@ -106,16 +112,16 @@ export function ListPane({
   return (
     <section
       aria-label={`${title} email list`}
-      className="flex h-full flex-col border-r border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
+      className="flex h-full flex-col border-r border-rail bg-white dark:border-rail dark:bg-surface"
     >
       {/* Folder Heading & Actions */}
-      <div className="shrink-0 space-y-2.5 border-b border-slate-200 px-4 pb-2.5 pt-3.5 dark:border-slate-800">
+      <div className="shrink-0 space-y-2.5 border-b border-rail px-4 pb-2.5 pt-3.5 dark:border-rail">
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-baseline gap-2">
-            <h1 className="truncate font-display text-lg font-bold text-slate-900 dark:text-white">
+            <h1 className="truncate font-display text-lg font-bold text-text">
               {title}
             </h1>
-            <span className="shrink-0 font-mono text-xs tabular-nums text-slate-400 dark:text-slate-500">
+            <span className="shrink-0 font-mono text-xs tabular-nums text-text-dim">
               {rows.length}
             </span>
           </div>
@@ -124,7 +130,7 @@ export function ListPane({
             <button
               type="button"
               onClick={onEmptyTrash}
-              className="shrink-0 whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-medium text-rose-600 transition-colors hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40"
+              className="shrink-0 whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-medium text-danger transition-colors hover:bg-danger-soft dark:text-danger dark:hover:bg-danger-soft"
             >
               Empty Trash
             </button>
@@ -133,60 +139,58 @@ export function ListPane({
 
         {/* Segmented Filter Bar OR Bulk Selection Bar */}
         {checkedIds.length > 0 ? (
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-orange-200 bg-orange-50 px-2 py-1 dark:border-orange-800 dark:bg-orange-950/50">
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-accent/30 bg-accent-soft px-2 py-1 dark:border-accent/30 dark:bg-accent-soft">
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={toggleSelectAll}
-                className="rounded p-1 text-orange-700 dark:text-orange-300"
+                className="rounded p-1 text-accent"
                 aria-label="Deselect all"
               >
                 <CheckSquare className="h-4 w-4" />
               </button>
-              <span className="text-xs font-semibold tabular-nums text-orange-800 dark:text-orange-200">
+              <span className="text-xs font-semibold tabular-nums text-accent dark:text-accent">
                 {checkedIds.length} selected
               </span>
             </div>
 
-            <div className="relative flex items-center gap-1">
-              <button
-                type="button"
+            <div className="flex items-center gap-0.5">
+              <TipButton
+                tip="Mark as read"
+                tipBelow
                 onClick={() => runBulk('mark_read')}
-                className="rounded p-1.5 text-orange-700 hover:bg-orange-100 dark:text-orange-300 dark:hover:bg-orange-900"
-                title="Mark as read"
-                aria-label="Mark selected as read"
+                className="h-7 w-7 rounded-md bg-transparent text-accent hover:bg-accent-soft hover:text-accent"
               >
                 <MailOpen className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
+              </TipButton>
+              <TipButton
+                tip="Mark as unread"
+                tipBelow
                 onClick={() => runBulk('mark_unread')}
-                className="rounded p-1.5 text-orange-700 hover:bg-orange-100 dark:text-orange-300 dark:hover:bg-orange-900"
-                title="Mark as unread"
-                aria-label="Mark selected as unread"
+                className="h-7 w-7 rounded-md bg-transparent text-accent hover:bg-accent-soft hover:text-accent"
               >
                 <Mail className="h-4 w-4" />
-              </button>
+              </TipButton>
 
               {/* Move to folder dropdown */}
               <div className="relative">
-                <button
-                  type="button"
+                <TipButton
+                  tip="Move to folder"
+                  tipBelow
+                  active={moveDropdownOpen}
                   onClick={() => setMoveDropdownOpen((p) => !p)}
-                  className="rounded p-1.5 text-orange-700 hover:bg-orange-100 dark:text-orange-300 dark:hover:bg-orange-900"
-                  title="Move to folder"
-                  aria-label="Move selected to folder"
+                  className="h-7 w-7 rounded-md bg-transparent text-accent hover:bg-accent-soft hover:text-accent"
                 >
                   <FolderInput className="h-4 w-4" />
-                </button>
+                </TipButton>
                 {moveDropdownOpen && (
-                  <div className="absolute right-0 top-full z-30 mt-1 w-44 rounded-lg border border-slate-200 bg-white py-1 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+                  <div className="absolute right-0 top-full z-30 mt-1 w-44 rounded-lg border border-rail bg-white py-1 shadow-lg dark:border-rail-light dark:bg-surface">
                     {destinations.map((dest) => (
                       <button
                         key={dest.id}
                         type="button"
                         onClick={() => runBulk('move_folder', dest.id)}
-                        className="w-full truncate px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                        className="w-full truncate px-3 py-1.5 text-left text-xs text-text hover:bg-surface-2 dark:text-text dark:hover:bg-surface-2"
                       >
                         {dest.name}
                       </button>
@@ -195,15 +199,14 @@ export function ListPane({
                 )}
               </div>
 
-              <button
-                type="button"
+              <TipButton
+                tip={isTrash ? 'Delete forever' : 'Move to Trash'}
+                tipBelow
                 onClick={() => runBulk('delete')}
-                className="rounded p-1.5 text-rose-600 hover:bg-rose-100 dark:text-rose-400 dark:hover:bg-rose-900/50"
-                title={isTrash ? 'Delete forever' : 'Move to Trash'}
-                aria-label="Delete selected"
+                className="h-7 w-7 rounded-md bg-transparent text-danger hover:bg-danger-soft hover:text-danger"
               >
                 <Trash2 className="h-4 w-4" />
-              </button>
+              </TipButton>
             </div>
           </div>
         ) : (
@@ -212,14 +215,14 @@ export function ListPane({
               type="button"
               onClick={toggleSelectAll}
               disabled={rows.length === 0}
-              className="shrink-0 rounded p-1.5 text-slate-400 hover:text-slate-700 disabled:opacity-40 dark:hover:text-slate-200"
+              className="shrink-0 rounded p-1.5 text-text-dim hover:text-text disabled:opacity-40 dark:hover:text-text"
               aria-label="Select all messages"
               title="Select all"
             >
               <Square className="h-4 w-4" />
             </button>
 
-            <div className="flex flex-1 items-center gap-1 rounded-lg bg-slate-100 p-0.5 dark:bg-slate-800">
+            <div className="flex flex-1 items-center gap-1 rounded-lg bg-surface-2 p-0.5 dark:bg-surface-2">
               {filterTabs.map((tab) => (
                 <button
                   key={tab.id}
@@ -227,8 +230,8 @@ export function ListPane({
                   onClick={() => onQuickFilterChange(tab.id)}
                   className={`flex-1 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium transition-colors ${
                     quickFilter === tab.id
-                      ? 'bg-white text-orange-700 shadow-xs dark:bg-slate-900 dark:text-orange-400'
-                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                      ? 'bg-white text-accent shadow-xs dark:bg-surface dark:text-accent'
+                      : 'text-text-muted hover:text-text dark:text-text-dim dark:hover:text-text'
                   }`}
                 >
                   {tab.label}
@@ -240,27 +243,27 @@ export function ListPane({
       </div>
 
       {/* Scrollable Email List */}
-      <div className="scroll-area flex-1 divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800/80">
+      <div className="scroll-area flex-1 divide-y divide-rail overflow-y-auto dark:divide-rail">
         {error && (
           <div
             role="alert"
-            className="px-6 py-10 text-center text-xs font-medium text-rose-600 dark:text-rose-400"
+            className="px-6 py-10 text-center text-xs font-medium text-danger"
           >
             {error}
           </div>
         )}
 
         {!error && loading && rows.length === 0 ? (
-          <div className="flex flex-col items-center px-6 py-16 text-slate-400">
+          <div className="flex flex-col items-center px-6 py-16 text-text-dim">
             <LoaderCircle className="h-6 w-6 animate-spin" />
           </div>
         ) : !error && rows.length === 0 ? (
           <div className="px-6 py-16 text-center">
-            <Inbox className="mx-auto mb-3 h-8 w-8 text-slate-300 dark:text-slate-600" />
-            <p className="font-display text-sm font-semibold text-slate-700 dark:text-slate-300">
+            <Inbox className="mx-auto mb-3 h-8 w-8 text-text-muted dark:text-text-muted" />
+            <p className="font-display text-sm font-semibold text-text">
               {hasSearch ? `No results in ${title}` : `No messages in ${title}`}
             </p>
-            <p className="mb-4 mt-1 text-xs text-slate-500 dark:text-slate-400">
+            <p className="mb-4 mt-1 text-xs text-text-muted">
               {quickFilter !== 'all'
                 ? 'Try switching back to All messages or clearing your search.'
                 : hasSearch
@@ -271,7 +274,7 @@ export function ListPane({
               <button
                 type="button"
                 onClick={onOpenCompose}
-                className="rounded-lg bg-orange-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-orange-700"
+                className="rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-accent-hover"
               >
                 Compose Email
               </button>
@@ -299,14 +302,22 @@ export function ListPane({
                       onSelect(row);
                     }
                   }}
-                  className={`group flex cursor-pointer items-start gap-2.5 px-3.5 py-3 transition-colors ${
+                  className={`group relative flex cursor-pointer items-start gap-2.5 px-3 py-2.5 transition-colors ${
                     isSelected
-                      ? 'bg-orange-50/80 dark:bg-orange-950/40'
+                      ? 'bg-accent-soft'
                       : !row.seen
-                        ? 'bg-white hover:bg-slate-50 dark:bg-slate-900 dark:hover:bg-slate-800/60'
-                        : 'bg-slate-50/40 hover:bg-slate-100/70 dark:bg-slate-900/60 dark:hover:bg-slate-800/50'
+                        ? 'bg-white hover:bg-surface-2 dark:hover:bg-surface-2/60'
+                        : 'bg-surface-2/50 hover:bg-surface-2'
                   }`}
                 >
+                  {/* The sender's face — the app's picture or their Gravatar,
+                      the initials when neither exists */}
+                  <SenderAvatar
+                    email={sender.email}
+                    initials={initialsFor(row.from)}
+                    size="sm"
+                  />
+
                   {/* Selection checkbox + Star */}
                   <div
                     className="flex shrink-0 flex-col items-center gap-1.5 pt-0.5"
@@ -317,8 +328,8 @@ export function ListPane({
                       onClick={() => toggleOne(row.id)}
                       className={`rounded p-0.5 transition-colors ${
                         isChecked
-                          ? 'text-orange-600 dark:text-orange-400'
-                          : 'text-slate-300 hover:text-slate-500 dark:text-slate-600 dark:hover:text-slate-400'
+                          ? 'text-accent'
+                          : 'text-text-muted hover:text-text-muted dark:text-text-muted dark:hover:text-text-dim'
                       }`}
                       aria-label={`Select message ${row.subject}`}
                     >
@@ -333,8 +344,8 @@ export function ListPane({
                       onClick={() => onToggleStar(row)}
                       className={`rounded p-0.5 transition-colors ${
                         row.flagged
-                          ? 'text-amber-500'
-                          : 'text-slate-300 hover:text-amber-500 dark:text-slate-600'
+                          ? 'text-warning'
+                          : 'text-text-muted hover:text-warning dark:text-text-muted'
                       }`}
                       aria-label={row.flagged ? 'Remove star' : 'Star message'}
                     >
@@ -351,38 +362,55 @@ export function ListPane({
                       <span
                         className={`truncate text-sm ${
                           !row.seen
-                            ? 'font-bold text-slate-900 dark:text-white'
-                            : 'font-medium text-slate-700 dark:text-slate-300'
+                            ? 'font-bold text-text'
+                            : 'font-medium text-text'
                         }`}
                       >
                         {headline}
                       </span>
-                      <span className="shrink-0 font-mono text-[11px] tabular-nums text-slate-400 dark:text-slate-500">
+                      {/* The time, and the clip when there is one — the
+                          row's second line stays for the subject, so a row
+                          carries its facts at a glance. */}
+                      <span className="flex shrink-0 items-center gap-1.5 font-mono text-[11px] tabular-nums text-text-dim">
+                        {row.hasAttachment && (
+                          <Paperclip aria-label="has attachment" className="h-3 w-3" />
+                        )}
                         {formatEmailTimestamp(row.receivedAt)}
                       </span>
                     </div>
 
-                    <div
-                      className={`mb-0.5 truncate text-xs ${
-                        !row.seen
-                          ? 'font-semibold text-orange-700 dark:text-orange-400'
-                          : 'font-medium text-slate-800 dark:text-slate-200'
-                      }`}
-                    >
-                      {row.subject || '(No subject)'}
+                    <div className="flex items-center gap-1.5">
+                      <div
+                        className={`min-w-0 truncate text-xs ${
+                          !row.seen
+                            ? 'font-semibold text-accent'
+                            : 'font-medium text-text'
+                        }`}
+                      >
+                        {row.subject || '(No subject)'}
+                      </div>
                     </div>
 
-                    <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                    <p className="mt-0.5 truncate pr-8 text-xs text-text-muted">
                       {row.preview || (showRecipient ? 'No content' : '')}
                     </p>
-
-                    {row.hasAttachment && (
-                      <div className="mt-1.5 flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400">
-                        <Paperclip className="h-3 w-3" />
-                        <span>attachment</span>
-                      </div>
-                    )}
                   </div>
+
+                  {/* The row's contextual delete: it earns the row on hover
+                      and on keyboard focus, so the list stays quiet until
+                      the person is over the message that owns it. */}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onTrash(row);
+                    }}
+                    data-tip={isTrash ? 'Delete forever' : 'Move to Trash'}
+                    className="tip-btn tip-below absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-text-dim opacity-0 transition-opacity hover:bg-danger-soft hover:text-danger focus-visible:opacity-100 group-hover:opacity-100"
+                    aria-label={isTrash ? `Delete ${row.subject} forever` : `Move ${row.subject} to Trash`}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
                 </div>
               );
             })}
@@ -392,7 +420,7 @@ export function ListPane({
                 <button
                   type="button"
                   onClick={onLoadOlder}
-                  className="rounded-lg px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                  className="rounded-lg px-4 py-2 text-xs font-medium text-text-muted hover:bg-surface-2 dark:text-text-muted dark:hover:bg-surface-2"
                 >
                   Load older messages
                 </button>
@@ -401,6 +429,31 @@ export function ListPane({
           </>
         )}
       </div>
+
+      {/* The shortcuts the list answers to — a quiet line, on the wide
+          screens where the keyboard is the point. */}
+      {checkedIds.length === 0 && (
+        <div className="flex shrink-0 flex-wrap items-center justify-center gap-x-4 gap-y-1 border-t border-rail bg-surface-2/60 px-3 py-1.5 text-[11px] text-text-dim lg:flex dark:border-rail">
+          <Hint key="jk" keys="j k" label="navigate" />
+          <Hint key="x" keys="x" label="select" />
+          <Hint key="s" keys="s" label="star" />
+          <Hint key="r" keys="r" label="read" />
+          <Hint key="d" keys="d" label="trash" />
+          <Hint key="c" keys="c" label="compose" />
+          <Hint key="/" keys="/" label="search" />
+        </div>
+      )}
     </section>
+  );
+}
+
+function Hint({ keys, label }: { keys: string; label: string }) {
+  return (
+    <span className="inline-flex items-center gap-1">
+      <kbd className="rounded border border-rail bg-surface px-1 font-mono text-[10px] text-text-muted dark:border-rail-light dark:bg-surface-2">
+        {keys}
+      </kbd>
+      <span>{label}</span>
+    </span>
   );
 }

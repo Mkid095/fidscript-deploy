@@ -154,9 +154,9 @@ export function Sidebar({
   }
 
   const sidebarContent = (
-    <div className="flex h-full select-none flex-col border-r border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+    <div className="flex h-full select-none flex-col border-r border-rail bg-white dark:border-rail dark:bg-surface">
       {/* Brand Header */}
-      <div className="flex h-16 shrink-0 items-center justify-between border-b border-slate-200 px-4 dark:border-slate-800">
+      <div className="flex h-16 shrink-0 items-center justify-between border-b border-rail px-4 dark:border-rail">
         <div className="flex min-w-0 items-center gap-2.5">
           <Image
             src="/logo.png"
@@ -165,14 +165,14 @@ export function Sidebar({
             height={32}
             className="h-8 w-8 shrink-0 rounded-lg"
           />
-          <span className="truncate font-display text-base font-bold tracking-tight text-slate-900 dark:text-white">
+          <span className="truncate font-display text-base font-bold tracking-tight text-text">
             fidscript webmail
           </span>
         </div>
         <button
           type="button"
           onClick={onCloseMobile}
-          className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg p-2 text-slate-500 hover:bg-slate-100 lg:hidden dark:hover:bg-slate-800"
+          className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg p-2 text-text-muted hover:bg-surface-2 lg:hidden dark:hover:bg-surface-2"
           aria-label="Close navigation menu"
         >
           <X className="h-5 w-5" />
@@ -187,7 +187,7 @@ export function Sidebar({
             onOpenCompose();
             onCloseMobile();
           }}
-          className="inline-flex min-h-[44px] w-full items-center justify-center gap-2.5 whitespace-nowrap rounded-lg bg-orange-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-orange-700 active:bg-orange-800"
+          className="inline-flex min-h-[44px] w-full items-center justify-center gap-2.5 whitespace-nowrap rounded-lg bg-accent px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-accent-hover active:brightness-90"
         >
           <PenSquare className="h-4 w-4 shrink-0" />
           <span>Compose</span>
@@ -202,7 +202,7 @@ export function Sidebar({
         {folderError && (
           <div
             role="alert"
-            className="px-3.5 py-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700 dark:bg-rose-950/40 dark:border-rose-800 dark:text-rose-300"
+            className="px-3.5 py-2.5 rounded-lg bg-danger-soft border border-danger/30 text-xs font-medium text-danger dark:bg-danger-soft dark:border-danger/30 dark:text-danger"
           >
             {folderError}
           </div>
@@ -210,7 +210,7 @@ export function Sidebar({
 
         {/* Core Folders */}
         <div>
-          <div className="mb-1.5 px-2.5 text-[11px] font-semibold tracking-wider text-slate-400 dark:text-slate-500">
+          <div className="mb-1.5 px-2.5 text-[11px] font-semibold tracking-wider text-text-dim">
             Mailbox
           </div>
           <ul className="space-y-0.5">
@@ -225,16 +225,16 @@ export function Sidebar({
                     onClick={() => handleFolderClick(item.key)}
                     className={`flex min-h-[40px] w-full items-center justify-between gap-2.5 rounded-lg px-2.5 py-2 text-sm transition-colors ${
                       isActive
-                        ? 'bg-orange-50 font-semibold text-orange-700 dark:bg-orange-950/60 dark:text-orange-300'
-                        : 'font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800/70'
+                        ? 'bg-accent-soft font-semibold text-accent dark:bg-accent-soft dark:text-accent'
+                        : 'font-medium text-text hover:bg-surface-2 dark:text-text-muted dark:hover:bg-surface-2/70'
                     }`}
                   >
                     <span className="flex min-w-0 items-center gap-2.5">
                       <Icon
                         className={`h-4 w-4 shrink-0 ${
                           isActive
-                            ? 'text-orange-600 dark:text-orange-400'
-                            : 'text-slate-500 dark:text-slate-400'
+                            ? 'text-accent'
+                            : 'text-text-muted'
                         }`}
                       />
                       <span className="truncate">{item.label}</span>
@@ -243,8 +243,8 @@ export function Sidebar({
                       <span
                         className={`shrink-0 font-mono text-xs tabular-nums ${
                           item.highlight
-                            ? 'font-semibold text-orange-600 dark:text-orange-400'
-                            : 'text-slate-400 dark:text-slate-500'
+                            ? 'font-semibold text-accent'
+                            : 'text-text-dim'
                         }`}
                       >
                         {item.count}
@@ -260,13 +260,13 @@ export function Sidebar({
         {/* Custom Folders */}
         <div>
           <div className="mb-1.5 flex items-center justify-between px-2.5">
-            <span className="text-[11px] font-semibold tracking-wider text-slate-400 dark:text-slate-500">
+            <span className="text-[11px] font-semibold tracking-wider text-text-dim">
               Folders
             </span>
             <button
               type="button"
               onClick={openNewFolder}
-              className="rounded p-1 text-slate-400 transition-colors hover:bg-slate-100 hover:text-orange-600 dark:hover:bg-slate-800 dark:hover:text-orange-400"
+              className="rounded p-1 text-text-dim transition-colors hover:bg-surface-2 hover:text-accent dark:hover:bg-surface-2 dark:hover:text-accent"
               aria-label="Create custom folder"
               title="New folder"
             >
@@ -293,11 +293,11 @@ export function Sidebar({
                         value={editingFolderName}
                         onChange={(e) => setEditingFolderName(e.target.value)}
                         maxLength={40}
-                        className="min-w-0 flex-1 rounded-md border border-orange-500 bg-white px-2 py-1 text-xs text-slate-900 focus:outline-none dark:bg-slate-950 dark:text-slate-100"
+                        className="min-w-0 flex-1 rounded-md border border-accent bg-white px-2 py-1 text-xs text-text focus:outline-none dark:bg-canvas dark:text-text"
                       />
                       <button
                         type="submit"
-                        className="p-1 text-orange-600 hover:text-orange-700"
+                        className="p-1 text-accent hover:text-accent"
                         aria-label="Confirm rename"
                       >
                         <Check className="h-3.5 w-3.5" />
@@ -305,7 +305,7 @@ export function Sidebar({
                       <button
                         type="button"
                         onClick={() => setEditingFolderId(null)}
-                        className="p-1 text-slate-400 hover:text-slate-600"
+                        className="p-1 text-text-dim hover:text-text-muted"
                         aria-label="Cancel rename"
                       >
                         <X className="h-3.5 w-3.5" />
@@ -322,8 +322,8 @@ export function Sidebar({
                     onClick={() => handleFolderClick(slug)}
                     className={`flex min-h-[40px] min-w-0 flex-1 items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm transition-colors ${
                       isActive
-                        ? 'bg-orange-50 font-semibold text-orange-700 dark:bg-orange-950/60 dark:text-orange-300'
-                        : 'font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800/70'
+                        ? 'bg-accent-soft font-semibold text-accent dark:bg-accent-soft dark:text-accent'
+                        : 'font-medium text-text hover:bg-surface-2 dark:text-text-muted dark:hover:bg-surface-2/70'
                     }`}
                   >
                     <span className="flex min-w-0 items-center gap-2.5">
@@ -333,15 +333,15 @@ export function Sidebar({
                             paint
                               ? ''
                               : isActive
-                                ? 'text-orange-600 dark:text-orange-400'
-                                : 'text-slate-500 dark:text-slate-400'
+                                ? 'text-accent'
+                                : 'text-text-muted'
                           }`}
                           style={paint ? { color: paint } : undefined}
                         />
                         {paint && !isActive && (
                           <span
                             aria-hidden
-                            className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full border border-white dark:border-slate-900"
+                            className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full border border-surface dark:border-canvas"
                             style={{ backgroundColor: paint }}
                           />
                         )}
@@ -349,7 +349,7 @@ export function Sidebar({
                       <span className="truncate">{folder.name}</span>
                     </span>
                     {folder.totalEmails > 0 && (
-                      <span className="hidden shrink-0 font-mono text-xs tabular-nums text-slate-400 group-hover:hidden dark:text-slate-500">
+                      <span className="hidden shrink-0 font-mono text-xs tabular-nums text-text-dim group-hover:hidden dark:text-text-muted">
                         {folder.totalEmails}
                       </span>
                     )}
@@ -361,7 +361,7 @@ export function Sidebar({
                         setEditingFolderId(folder.id);
                         setEditingFolderName(folder.name);
                       }}
-                      className="rounded p-1 text-slate-400 hover:text-orange-600 dark:hover:text-orange-400"
+                      className="rounded p-1 text-text-dim hover:text-accent"
                       aria-label={`Rename ${folder.name}`}
                     >
                       <Pencil className="h-3 w-3" />
@@ -369,7 +369,7 @@ export function Sidebar({
                     <button
                       type="button"
                       onClick={() => void handleDeleteFolder(folder)}
-                      className="rounded p-1 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400"
+                      className="rounded p-1 text-text-dim hover:text-danger"
                       aria-label={`Delete ${folder.name}`}
                     >
                       <Trash2 className="h-3 w-3" />
@@ -384,7 +384,7 @@ export function Sidebar({
             <button
               type="button"
               onClick={openNewFolder}
-              className="mt-1 flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-orange-600 transition-colors hover:bg-orange-50 dark:text-orange-400 dark:hover:bg-orange-950/40"
+              className="mt-1 flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-accent transition-colors hover:bg-accent-soft dark:text-accent dark:hover:bg-accent-soft"
             >
               <Plus className="h-3.5 w-3.5 shrink-0" />
               <span>Add folder</span>
@@ -393,8 +393,8 @@ export function Sidebar({
         </div>
 
         {/* Workspace: the account's pages, inside the app. */}
-        <div className="border-t border-slate-200 pt-2 dark:border-slate-800">
-          <div className="mb-1.5 px-2.5 text-[11px] font-semibold tracking-wider text-slate-400 dark:text-slate-500">
+        <div className="border-t border-rail pt-2 dark:border-rail">
+          <div className="mb-1.5 px-2.5 text-[11px] font-semibold tracking-wider text-text-dim">
             Workspace
           </div>
           <ul className="space-y-0.5">
@@ -411,15 +411,15 @@ export function Sidebar({
                     }}
                     className={`flex min-h-[40px] w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm transition-colors ${
                       isActive
-                        ? 'bg-orange-50 font-semibold text-orange-700 dark:bg-orange-950/60 dark:text-orange-300'
-                        : 'font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800/70'
+                        ? 'bg-accent-soft font-semibold text-accent dark:bg-accent-soft dark:text-accent'
+                        : 'font-medium text-text hover:bg-surface-2 dark:text-text-muted dark:hover:bg-surface-2/70'
                     }`}
                   >
                     <Icon
                       className={`h-4 w-4 shrink-0 ${
                         isActive
-                          ? 'text-orange-600 dark:text-orange-400'
-                          : 'text-slate-500 dark:text-slate-400'
+                          ? 'text-accent'
+                          : 'text-text-muted'
                       }`}
                     />
                     <span className="truncate">{item.label}</span>
@@ -444,7 +444,7 @@ export function Sidebar({
       {openMobile && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
           <div
-            className="fixed inset-0 bg-slate-950/50 backdrop-blur-[1px]"
+            className="fixed inset-0 bg-black/40 backdrop-blur-[1px]"
             onClick={onCloseMobile}
             aria-hidden="true"
           />
@@ -457,19 +457,19 @@ export function Sidebar({
       {/* New-folder dialog: name, a paint, done. */}
       {newFolderOpen && (
         <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-[2px]"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px]"
           onClick={() => setNewFolderOpen(false)}
         >
           <form
             onSubmit={handleCreateFolder}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-800 dark:bg-slate-900"
+            className="w-full max-w-sm space-y-4 rounded-xl border border-rail bg-white p-5 shadow-2xl dark:border-rail dark:bg-surface"
           >
             <div>
-              <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
+              <h2 className="font-display text-base font-bold text-text">
                 New folder
               </h2>
-              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+              <p className="mt-0.5 text-xs text-text-muted">
                 A folder under your mailbox, with a colour of its own.
               </p>
             </div>
@@ -477,7 +477,7 @@ export function Sidebar({
             <div>
               <label
                 htmlFor="new-folder-name"
-                className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300"
+                className="mb-1 block text-xs font-medium text-text-muted"
               >
                 Name
               </label>
@@ -489,12 +489,12 @@ export function Sidebar({
                 onChange={(e) => setNewFolderName(e.target.value)}
                 placeholder="For example: Newsletters"
                 maxLength={40}
-                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-orange-600 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                className="w-full rounded-lg border border-rail bg-surface-2 px-3 py-2 text-sm text-text placeholder:text-text-dim focus:outline-none focus:ring-2 focus:ring-accent dark:border-rail-light dark:bg-canvas dark:text-text"
               />
             </div>
 
             <div>
-              <span className="mb-1.5 block text-xs font-medium text-slate-600 dark:text-slate-300">
+              <span className="mb-1.5 block text-xs font-medium text-text-muted">
                 Colour
               </span>
               <div className="flex items-center gap-2.5">
@@ -505,7 +505,7 @@ export function Sidebar({
                     onClick={() => setNewFolderColor(c.value)}
                     className={`h-7 w-7 rounded-full transition-transform ${
                       newFolderColor === c.value
-                        ? 'ring-2 ring-offset-2 ring-slate-900 ring-offset-white scale-110 dark:ring-slate-100 dark:ring-offset-slate-900'
+                        ? 'ring-2 ring-offset-2 ring-text ring-offset-surface scale-110 dark:ring-text dark:ring-offset-surface'
                         : 'hover:scale-105'
                     }`}
                     style={{ backgroundColor: c.value }}
@@ -519,24 +519,24 @@ export function Sidebar({
             {folderError && (
               <p
                 role="alert"
-                className="text-xs font-medium text-rose-600 dark:text-rose-400"
+                className="text-xs font-medium text-danger"
               >
                 {folderError}
               </p>
             )}
 
-            <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+            <div className="flex items-center justify-end gap-2 border-t border-rail pt-3 dark:border-rail">
               <button
                 type="button"
                 onClick={() => setNewFolderOpen(false)}
-                className="rounded-lg px-3.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                className="rounded-lg px-3.5 py-2 text-xs font-medium text-text-muted hover:bg-surface-2 dark:text-text-muted dark:hover:bg-surface-2"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={!newFolderName.trim() || creating}
-                className="rounded-lg bg-orange-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-orange-700 disabled:opacity-50"
+                className="rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-accent-hover disabled:opacity-50"
               >
                 {creating ? 'Creating…' : 'Create folder'}
               </button>

@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { PenSquare, Search, Users } from 'lucide-react';
 
+import { SenderAvatar } from './sender-avatar';
+
 interface Contact {
   id: string;
   displayName: string;
@@ -58,71 +60,72 @@ export function ContactsView({ email, onWriteTo }: ContactsViewProps) {
   }, [contacts, query]);
 
   return (
-    <div className="scroll-area h-full overflow-y-auto bg-slate-50 dark:bg-slate-950">
+    <div className="scroll-area h-full overflow-y-auto bg-canvas">
       <div className="mx-auto max-w-3xl space-y-6 p-5 sm:p-8">
         <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+          <h1 className="font-display text-2xl font-bold tracking-tight text-text">
             Contacts
           </h1>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+          <p className="mt-1 text-sm text-text-muted">
             The address book for {email}, kept at Stalwart.
           </p>
         </div>
 
         {/* Search */}
         <div className="relative">
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-text-dim" />
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search by name, address, or organisation…"
             aria-label="Search contacts"
-            className="min-h-[40px] w-full rounded-lg border border-slate-200 bg-white py-2 pl-10 pr-4 text-sm text-slate-900 transition-colors placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+            className="min-h-[40px] w-full rounded-lg border border-rail bg-white py-2 pl-10 pr-4 text-sm text-text transition-colors placeholder:text-text-dim focus:bg-white focus:outline-none focus:ring-2 focus:ring-accent dark:border-rail-light dark:bg-surface dark:text-text"
           />
         </div>
 
         {error && (
           <div
             role="alert"
-            className="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300"
+            className="rounded-lg border border-danger/30 bg-danger-soft px-3.5 py-2.5 text-xs font-medium text-danger dark:border-danger/30 dark:bg-danger-soft dark:text-danger"
           >
             The address book did not come back: {error}
           </div>
         )}
 
         {loading ? (
-          <p className="text-sm text-slate-400">Loading…</p>
+          <p className="text-sm text-text-dim">Loading…</p>
         ) : contacts.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-slate-300 bg-white/50 p-10 text-center dark:border-slate-700 dark:bg-slate-900/40">
-            <Users className="mx-auto mb-3 h-8 w-8 text-slate-300 dark:text-slate-600" />
-            <p className="font-display text-sm font-semibold text-slate-700 dark:text-slate-300">
+          <div className="rounded-xl border border-dashed border-rail bg-surface/50 p-10 text-center dark:border-rail-light dark:bg-surface/40">
+            <Users className="mx-auto mb-3 h-8 w-8 text-text-muted dark:text-text-muted" />
+            <p className="font-display text-sm font-semibold text-text">
               No contacts yet
             </p>
-            <p className="mx-auto mt-1 max-w-xs text-xs text-slate-500 dark:text-slate-400">
+            <p className="mx-auto mt-1 max-w-xs text-xs text-text-muted">
               The address book is empty. Cards you add on other clients with
               CardDAV appear here.
             </p>
           </div>
         ) : shown.length === 0 ? (
-          <p className="py-8 text-center text-sm text-slate-500 dark:text-slate-400">
+          <p className="py-8 text-center text-sm text-text-muted">
             Nothing matches “{query}”.
           </p>
         ) : (
-          <ul className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white dark:divide-slate-800/80 dark:border-slate-800 dark:bg-slate-900">
+          <ul className="divide-y divide-rail overflow-hidden rounded-xl border border-rail bg-white dark:divide-rail dark:border-rail dark:bg-surface">
             {shown.map((contact) => (
               <li key={contact.id} className="flex items-center gap-3 px-4 py-3">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-orange-200 bg-orange-600/10 font-display text-xs font-bold text-orange-700 dark:border-orange-800 dark:bg-orange-500/20 dark:text-orange-300">
-                  {(contact.displayName[0] ?? '?').toUpperCase()}
-                </span>
+                <SenderAvatar
+                  email={contact.email}
+                  initials={(contact.displayName[0] ?? '?').toUpperCase()}
+                />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium text-slate-900 dark:text-white">
+                  <p className="truncate text-sm font-medium text-text">
                     {contact.displayName}
                     {contact.organization ? (
-                      <span className="text-slate-400"> · {contact.organization}</span>
+                      <span className="text-text-dim"> · {contact.organization}</span>
                     ) : null}
                   </p>
-                  <p className="truncate font-mono text-xs text-slate-500 dark:text-slate-400">
+                  <p className="truncate font-mono text-xs text-text-muted">
                     {contact.email}
                   </p>
                 </div>
@@ -130,7 +133,7 @@ export function ContactsView({ email, onWriteTo }: ContactsViewProps) {
                   <button
                     type="button"
                     onClick={() => onWriteTo(contact)}
-                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-rail bg-white px-3 py-1.5 text-xs font-medium text-text transition-colors hover:bg-surface-2 dark:border-rail-light dark:bg-surface dark:text-text dark:hover:bg-surface-2"
                   >
                     <PenSquare className="h-3.5 w-3.5" />
                     <span>Write</span>
@@ -138,7 +141,7 @@ export function ContactsView({ email, onWriteTo }: ContactsViewProps) {
                 ) : (
                   <a
                     href={`mailto:${contact.email}`}
-                    className="shrink-0 text-xs font-medium text-orange-600 hover:underline dark:text-orange-400"
+                    className="shrink-0 text-xs font-medium text-accent hover:underline dark:text-accent"
                   >
                     Write
                   </a>

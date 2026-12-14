@@ -92,33 +92,34 @@ export function TopBar({ email, searchQuery, onSearchChange, onOpenMobileSidebar
   }
 
   return (
-    <header className="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-3 dark:border-slate-800 dark:bg-slate-900 sm:px-5 sm:gap-6">
+    <header className="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-rail bg-white px-3 dark:border-rail dark:bg-surface sm:px-5 sm:gap-6">
       {/* Left: Mobile Menu Trigger + Search Bar */}
       <div className="flex min-w-0 max-w-2xl flex-1 items-center gap-2.5">
         <button
           type="button"
           onClick={onOpenMobileSidebar}
-          className="flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-lg p-2 text-slate-600 hover:bg-slate-100 lg:hidden dark:text-slate-300 dark:hover:bg-slate-800"
+          className="flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-lg p-2 text-text-muted hover:bg-surface-2 lg:hidden dark:text-text-muted dark:hover:bg-surface-2"
           aria-label="Open navigation drawer"
         >
           <Menu className="h-5 w-5" />
         </button>
 
         <div className="relative min-w-0 flex-1">
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-text-dim" />
           <input
+            id="mail-search-input"
             type="search"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder="Search emails by sender, subject, or keyword..."
             aria-label="Search emails"
-            className="min-h-[40px] w-full rounded-lg border border-slate-200 bg-slate-50 py-2 pl-10 pr-9 text-sm text-slate-900 transition-colors placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-600 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:focus:bg-slate-900"
+            className="min-h-[40px] w-full rounded-lg border border-rail bg-surface-2 py-2 pl-10 pr-9 text-sm text-text transition-colors placeholder:text-text-dim focus:bg-white focus:outline-none focus:ring-2 focus:ring-accent dark:border-rail-light dark:bg-canvas dark:text-text dark:focus:bg-surface"
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => onSearchChange('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-text-dim hover:text-text dark:hover:text-text"
               aria-label="Clear search"
             >
               <X className="h-3.5 w-3.5" />
@@ -132,12 +133,12 @@ export function TopBar({ email, searchQuery, onSearchChange, onOpenMobileSidebar
         <button
           type="button"
           onClick={toggleTheme}
-          className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg p-2 text-slate-600 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+          className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg p-2 text-text-muted transition-colors hover:bg-surface-2 dark:text-text-muted dark:hover:bg-surface-2"
           aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
           title={theme === 'dark' ? 'Light mode' : 'Dark mode'}
         >
           {theme === 'dark' ? (
-            <Sun className="h-5 w-5 text-orange-400" />
+            <Sun className="h-5 w-5 text-accent" />
           ) : (
             <Moon className="h-5 w-5" />
           )}
@@ -147,7 +148,7 @@ export function TopBar({ email, searchQuery, onSearchChange, onOpenMobileSidebar
           <button
             type="button"
             onClick={() => setProfileOpen((prev) => !prev)}
-            className="flex min-h-[40px] items-center gap-2 rounded-lg py-1 pl-1.5 pr-2 transition-colors hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="flex min-h-[40px] items-center gap-2 rounded-lg py-1 pl-1.5 pr-2 transition-colors hover:bg-surface-2"
             aria-label="Account menu"
             aria-expanded={profileOpen}
           >
@@ -155,40 +156,40 @@ export function TopBar({ email, searchQuery, onSearchChange, onOpenMobileSidebar
               <img
                 src={avatarUrl}
                 alt=""
-                className="h-8 w-8 rounded-full border border-slate-200 object-cover dark:border-slate-600"
+                className="h-8 w-8 rounded-full border border-rail object-cover dark:border-rail-light"
               />
             ) : (
-              <span className="flex h-8 w-8 items-center justify-center rounded-full border border-orange-200 bg-orange-600/10 font-display text-xs font-bold text-orange-700 dark:border-orange-800 dark:bg-orange-500/20 dark:text-orange-300">
+              <span className="flex h-8 w-8 items-center justify-center rounded-full border border-accent/30 bg-accent/10 font-display text-xs font-bold text-accent dark:border-accent/30 dark:bg-accent-soft/20 dark:text-accent">
                 {getInitials(email.split('@')[0])}
               </span>
             )}
             <span className="hidden max-w-[140px] text-left md:block">
-              <span className="block truncate text-xs font-semibold leading-tight text-slate-900 dark:text-white">
+              <span className="block truncate text-xs font-semibold leading-tight text-text">
                 {email.split('@')[0]}
               </span>
-              <span className="block truncate text-[11px] leading-tight text-slate-500 dark:text-slate-400">
+              <span className="block truncate text-[11px] leading-tight text-text-muted">
                 {email}
               </span>
             </span>
-            <ChevronDown className="hidden h-3.5 w-3.5 shrink-0 text-slate-400 sm:block" />
+            <ChevronDown className="hidden h-3.5 w-3.5 shrink-0 text-text-dim sm:block" />
           </button>
 
           {profileOpen && (
-            <div className="absolute right-0 z-40 mt-2 w-64 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg dark:border-slate-800 dark:bg-slate-900 sm:w-72">
-              <div className="flex items-center gap-3 border-b border-slate-200 p-4 dark:border-slate-800">
+            <div className="absolute right-0 z-40 mt-2 w-64 overflow-hidden rounded-xl border border-rail bg-white shadow-lg dark:border-rail dark:bg-surface sm:w-72">
+              <div className="flex items-center gap-3 border-b border-rail p-4 dark:border-rail">
                 {avatarUrl ? (
                   <img
                     src={avatarUrl}
                     alt=""
-                    className="h-11 w-11 shrink-0 rounded-full border border-slate-200 object-cover dark:border-slate-600"
+                    className="h-11 w-11 shrink-0 rounded-full border border-rail object-cover dark:border-rail-light"
                   />
                 ) : (
-                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-orange-200 bg-orange-600/10 font-display text-sm font-bold text-orange-700 dark:border-orange-800 dark:bg-orange-500/20 dark:text-orange-300">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-accent/30 bg-accent/10 font-display text-sm font-bold text-accent dark:border-accent/30 dark:bg-accent-soft/20 dark:text-accent">
                     {getInitials(email.split('@')[0])}
                   </span>
                 )}
                 <div className="min-w-0">
-                  <div className="truncate text-xs text-slate-500 dark:text-slate-400">
+                  <div className="truncate text-xs text-text-muted">
                     {email}
                   </div>
                 </div>
@@ -198,26 +199,26 @@ export function TopBar({ email, searchQuery, onSearchChange, onOpenMobileSidebar
                 <Link
                   href="/"
                   onClick={() => setProfileOpen(false)}
-                  className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                  className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-text transition-colors hover:bg-surface-2 dark:text-text dark:hover:bg-surface-2"
                 >
-                  <LayoutDashboard className="h-4 w-4 text-slate-500 dark:text-slate-400" />
+                  <LayoutDashboard className="h-4 w-4 text-text-muted" />
                   <span>Dashboard</span>
                 </Link>
                 <Link
                   href="/settings"
                   onClick={() => setProfileOpen(false)}
-                  className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                  className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-text transition-colors hover:bg-surface-2 dark:text-text dark:hover:bg-surface-2"
                 >
-                  <Settings className="h-4 w-4 text-slate-500 dark:text-slate-400" />
+                  <Settings className="h-4 w-4 text-text-muted" />
                   <span>Settings</span>
                 </Link>
               </div>
 
-              <div className="border-t border-slate-200 p-1.5 dark:border-slate-800">
+              <div className="border-t border-rail p-1.5 dark:border-rail">
                 <button
                   type="button"
                   onClick={() => void signOut()}
-                  className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-rose-600 transition-colors hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                  className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-danger transition-colors hover:bg-danger-soft dark:text-danger dark:hover:bg-danger-soft"
                 >
                   <LogOut className="h-4 w-4" />
                   <span>Sign Out</span>

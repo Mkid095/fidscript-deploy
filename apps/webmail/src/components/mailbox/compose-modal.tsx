@@ -412,34 +412,34 @@ export function ComposeModal({
     void handleSend();
   }
 
-  const rowLabel = 'w-14 shrink-0 pr-2 text-right text-xs font-medium text-slate-500 dark:text-slate-400';
+  const rowLabel = 'w-14 shrink-0 pr-2 text-right text-xs font-medium text-text-muted';
   const rowInput =
-    'min-w-0 flex-1 bg-transparent py-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none dark:text-slate-100';
+    'min-w-0 flex-1 bg-transparent py-3.5 text-sm text-text placeholder:text-text-dim focus:outline-none dark:text-text';
   const rowToggle =
-    'shrink-0 px-2 py-3.5 text-xs font-medium text-slate-500 hover:text-orange-600 dark:text-slate-400 dark:hover:text-orange-400';
+    'shrink-0 px-2 py-3.5 text-xs font-medium text-text-muted hover:text-accent dark:text-text-dim dark:hover:text-accent';
 
   return (
     <>
       {collapsed ? (
         // The corner bar: what Gmail leaves behind when the panel is
         // minimized — expand, the subject, and the way out.
-        <div className="fixed bottom-0 right-0 z-50 flex h-9 w-full items-center gap-2 border-t border-slate-200 bg-white px-3 shadow-lg dark:border-slate-800 dark:bg-slate-900 sm:w-auto sm:rounded-tl-xl sm:border sm:border-t-0 sm:border-l-0 sm:px-3">
+        <div className="fixed bottom-0 right-0 z-50 flex h-9 w-full items-center gap-2 border-t border-rail bg-white px-3 shadow-lg dark:border-rail dark:bg-surface sm:w-auto sm:rounded-tl-xl sm:border sm:border-t-0 sm:border-l-0 sm:px-3">
           <button
             type="button"
             onClick={() => setCollapsed(false)}
-            className="rounded p-1 text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
+            className="rounded p-1 text-text-muted hover:bg-surface-2 dark:text-text-dim dark:hover:bg-surface-2"
             aria-label="Expand composer"
             title="Expand"
           >
             <Minus className="h-4 w-4" />
           </button>
-          <span className="min-w-0 flex-1 truncate text-xs font-medium text-slate-700 dark:text-slate-200 sm:flex-none">
+          <span className="min-w-0 flex-1 truncate text-xs font-medium text-text sm:flex-none">
             {subject || title}
           </span>
           <button
             type="button"
             onClick={handleClose}
-            className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+            className="rounded p-1 text-text-dim hover:bg-surface-2 hover:text-text dark:hover:bg-surface-2 dark:hover:text-text"
             aria-label="Close composer"
             title="Discard"
           >
@@ -454,8 +454,8 @@ export function ComposeModal({
           aria-label={title}
         >
           <div
-            className={`flex h-full w-full flex-col overflow-hidden bg-white shadow-2xl dark:bg-slate-900 sm:pointer-events-auto sm:h-auto sm:max-h-[92vh] sm:w-[540px] sm:max-w-full sm:rounded-t-xl sm:border sm:border-b-0 sm:border-slate-200 sm:dark:border-slate-800 ${
-              isDragging ? 'ring-2 ring-orange-500' : ''
+            className={`flex h-full w-full flex-col overflow-hidden bg-white shadow-2xl dark:bg-surface sm:pointer-events-auto sm:h-auto sm:max-h-[92vh] sm:w-[540px] sm:max-w-full sm:rounded-t-xl sm:border sm:border-b-0 sm:border-rail sm:dark:border-rail ${
+              isDragging ? 'ring-2 ring-accent' : ''
             }`}
             onDragOver={(e) => {
               e.preventDefault();
@@ -465,13 +465,13 @@ export function ComposeModal({
             onDrop={handleDrop}
           >
             {/* Header */}
-            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 px-4 py-2.5 dark:border-slate-800">
+            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-rail px-4 py-2.5 dark:border-rail">
               <div className="flex min-w-0 items-center gap-2">
-                <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+                <h2 className="text-sm font-semibold text-text">
                   {title}
                 </h2>
                 {templateName && (
-                  <span className="rounded-full bg-orange-50 px-2 py-0.5 text-[11px] font-medium text-orange-700 ring-1 ring-orange-200 dark:bg-orange-950/50 dark:text-orange-300 dark:ring-orange-800">
+                  <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent ring-1 ring-accent/30 dark:bg-accent-soft dark:text-accent dark:ring-accent/40">
                     Template: {templateName}
                   </span>
                 )}
@@ -480,7 +480,7 @@ export function ComposeModal({
                 <button
                   type="button"
                   onClick={() => setCollapsed(true)}
-                  className="rounded p-1.5 text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
+                  className="rounded p-1.5 text-text-muted hover:bg-surface-2 dark:text-text-dim dark:hover:bg-surface-2"
                   aria-label="Minimize composer"
                   title="Minimize"
                 >
@@ -489,7 +489,7 @@ export function ComposeModal({
                 <button
                   type="button"
                   onClick={handleClose}
-                  className="rounded p-1.5 text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
+                  className="rounded p-1.5 text-text-muted hover:bg-surface-2 dark:text-text-dim dark:hover:bg-surface-2"
                   aria-label="Close composer"
                   title="Discard"
                 >
@@ -500,22 +500,22 @@ export function ComposeModal({
 
             {/* Discard banner: the dirty message's three fates. */}
             {confirmDiscard && (
-              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-orange-200 bg-orange-50 px-4 py-2.5 dark:border-orange-900/60 dark:bg-orange-950/40">
-                <span className="text-xs text-orange-900 dark:text-orange-200">
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-accent/30 bg-accent-soft px-4 py-2.5 dark:border-accent/40 dark:bg-accent-soft">
+                <span className="text-xs text-accent dark:text-accent">
                   This message is not saved. Keep it or discard it.
                 </span>
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
                     onClick={() => setConfirmDiscard(false)}
-                    className="rounded px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-white/80 dark:text-slate-200 dark:hover:bg-slate-800"
+                    className="rounded px-2 py-1 text-xs font-semibold text-text hover:bg-white/80 dark:text-text dark:hover:bg-surface-2"
                   >
                     Keep writing
                   </button>
                   <button
                     type="button"
                     onClick={() => void handleSaveDraft()}
-                    className="rounded px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-white/80 dark:text-slate-200 dark:hover:bg-slate-800"
+                    className="rounded px-2 py-1 text-xs font-semibold text-text hover:bg-white/80 dark:text-text dark:hover:bg-surface-2"
                   >
                     Save draft
                   </button>
@@ -525,7 +525,7 @@ export function ComposeModal({
                       revokePreviews();
                       onClose();
                     }}
-                    className="rounded px-2 py-1 text-xs font-semibold text-rose-600 hover:bg-white/80 dark:text-rose-400 dark:hover:bg-slate-800"
+                    className="rounded px-2 py-1 text-xs font-semibold text-danger hover:bg-white/80 dark:text-danger dark:hover:bg-surface-2"
                   >
                     Discard
                   </button>
@@ -536,7 +536,7 @@ export function ComposeModal({
             {error && (
               <div
                 role="alert"
-                className="shrink-0 border-b border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+                className="shrink-0 border-b border-danger/30 bg-danger-soft px-4 py-2.5 text-xs font-medium text-danger dark:border-danger/40 dark:bg-danger-soft dark:text-danger"
               >
                 {error}
               </div>
@@ -548,13 +548,13 @@ export function ComposeModal({
                 {/* From — Gmail's first row; a picker only when the
                     account has more than one identity. */}
                 {identities.length > 0 && (
-                  <div className="flex items-center border-b border-slate-100 pl-4 dark:border-slate-800/60">
+                  <div className="flex items-center border-b border-rail pl-4 dark:border-rail/60">
                     {identities.length > 1 ? (
                       <select
                         value={from}
                         onChange={(e) => setFrom(e.target.value)}
                         aria-label="From"
-                        className="w-full cursor-pointer border-none bg-transparent py-2.5 text-xs font-medium text-slate-700 focus:outline-none dark:text-slate-200"
+                        className="w-full cursor-pointer border-none bg-transparent py-2.5 text-xs font-medium text-text focus:outline-none dark:text-text"
                       >
                         {identities.map((identity) => (
                           <option key={identity.id} value={identity.id}>
@@ -565,7 +565,7 @@ export function ComposeModal({
                         ))}
                       </select>
                     ) : (
-                      <div className="w-full truncate py-2.5 text-xs font-medium text-slate-500 dark:text-slate-400">
+                      <div className="w-full truncate py-2.5 text-xs font-medium text-text-muted">
                         {activeIdentity?.name
                           ? `${activeIdentity.name} <${activeIdentity.email}>`
                           : activeIdentity?.email}
@@ -575,7 +575,7 @@ export function ComposeModal({
                 )}
 
                 {/* To, with the Cc/Bcc affordance on the row itself. */}
-                <div className="border-b border-slate-200 dark:border-slate-800">
+                <div className="border-b border-rail">
                   <div className="flex items-center pl-4">
                     <label htmlFor="compose-to" className={rowLabel}>
                       To
@@ -610,7 +610,7 @@ export function ComposeModal({
                   </div>
 
                   {showCc && (
-                    <div className="flex items-center border-t border-slate-100 pl-4 dark:border-slate-800/60">
+                    <div className="flex items-center border-t border-rail pl-4 dark:border-rail/60">
                       <label htmlFor="compose-cc" className={rowLabel}>
                         Cc
                       </label>
@@ -627,7 +627,7 @@ export function ComposeModal({
                   )}
 
                   {showBcc && (
-                    <div className="flex items-center border-t border-slate-100 pl-4 dark:border-slate-800/60">
+                    <div className="flex items-center border-t border-rail pl-4 dark:border-rail/60">
                       <label htmlFor="compose-bcc" className={rowLabel}>
                         Bcc
                       </label>
@@ -647,14 +647,14 @@ export function ComposeModal({
                 {/* Attachment chips, where Gmail keeps them: under the
                     recipients, over the subject. */}
                 {attachments.length > 0 && (
-                  <div className="flex flex-wrap gap-2 border-b border-slate-100 px-4 py-2.5 dark:border-slate-800/60">
+                  <div className="flex flex-wrap gap-2 border-b border-rail px-4 py-2.5 dark:border-rail/60">
                     {attachments.map((attachment, index) => {
                       const Icon = kindIcon(attachment.contentType);
                       return (
                         <span
                           key={`${attachment.blobId}-${index}`}
                           title={`${attachment.filename} — ${attachment.locked ? 'kept with this draft' : 'click × to remove'}`}
-                          className="group relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded border border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-950"
+                          className="group relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded border border-rail bg-surface-2 dark:border-rail-light dark:bg-canvas"
                         >
                           {attachment.previewUrl ? (
                             <img
@@ -663,13 +663,13 @@ export function ComposeModal({
                               className="h-full w-full object-cover"
                             />
                           ) : (
-                            <Icon className="h-5 w-5 text-slate-500 dark:text-slate-400" />
+                            <Icon className="h-5 w-5 text-text-muted" />
                           )}
                           {!attachment.locked && (
                             <button
                               type="button"
                               onClick={() => removeAttachment(index)}
-                              className="absolute right-0.5 top-0.5 hidden h-4 w-4 items-center justify-center rounded-full bg-slate-900/70 text-white group-hover:flex"
+                              className="absolute right-0.5 top-0.5 hidden h-4 w-4 items-center justify-center rounded-full bg-surface/70 text-white group-hover:flex"
                               aria-label={`Remove ${attachment.filename}`}
                             >
                               <X className="h-3 w-3" />
@@ -678,7 +678,7 @@ export function ComposeModal({
                         </span>
                       );
                     })}
-                    <span className="self-center text-[11px] text-slate-400 dark:text-slate-500">
+                    <span className="self-center text-[11px] text-text-dim">
                       {attachments.length} attachment
                       {attachments.length === 1 ? '' : 's'}
                       {attachments.some((a) => a.locked) &&
@@ -688,7 +688,7 @@ export function ComposeModal({
                 )}
 
                 {/* Subject */}
-                <div className="border-b border-slate-200 pl-4 dark:border-slate-800">
+                <div className="border-b border-rail pl-4 dark:border-rail">
                   <label htmlFor="compose-subject" className={rowLabel}>
                     Subject
                   </label>
@@ -709,17 +709,17 @@ export function ComposeModal({
                   onChange={(e) => setText(e.target.value)}
                   placeholder="Write your message"
                   rows={10}
-                  className="min-h-[220px] w-full resize-y border-none bg-white p-4 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 focus:outline-none dark:bg-slate-900 dark:text-slate-100"
+                  className="min-h-[220px] w-full resize-y border-none bg-white p-4 text-sm leading-relaxed text-text placeholder:text-text-dim focus:outline-none dark:bg-surface dark:text-text"
                 />
               </div>
 
               {/* Toolbar: what the mail row keeps under the body. */}
-              <div className="flex shrink-0 flex-wrap items-center gap-1 border-t border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-950">
+              <div className="flex shrink-0 flex-wrap items-center gap-1 border-t border-rail bg-surface-2 px-3 py-1.5 dark:border-rail dark:bg-canvas">
                 {signature && (
                   <button
                     type="button"
                     onClick={insertSignature}
-                    className="rounded px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-200/70 dark:text-slate-300 dark:hover:bg-slate-800"
+                    className="rounded px-2.5 py-1.5 text-xs font-medium text-text-muted hover:bg-surface-3/70 dark:text-text-muted dark:hover:bg-surface-2"
                     title="Insert your signature"
                   >
                     Insert signature
@@ -729,7 +729,7 @@ export function ComposeModal({
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
                   disabled={uploading || attachments.length >= MAX_ATTACHMENTS}
-                  className="inline-flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-200/70 disabled:opacity-50 dark:text-slate-300 dark:hover:bg-slate-800"
+                  className="inline-flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-medium text-text-muted hover:bg-surface-3/70 disabled:opacity-50 dark:text-text-muted dark:hover:bg-surface-2"
                   title="Attach files"
                 >
                   <Paperclip className="h-3.5 w-3.5" />
@@ -754,12 +754,12 @@ export function ComposeModal({
               />
 
               {/* Footer: the send side. */}
-              <div className="flex shrink-0 items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-3 py-2.5 dark:border-slate-800 dark:bg-slate-950">
+              <div className="flex shrink-0 items-center justify-between gap-3 border-t border-rail bg-surface-2 px-3 py-2.5 dark:border-rail dark:bg-canvas">
                 <button
                   type="button"
                   disabled={submitting}
                   onClick={() => void handleSaveDraft()}
-                  className="inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-200/70 disabled:opacity-50 dark:text-slate-300 dark:hover:bg-slate-800"
+                  className="inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-medium text-text-muted hover:bg-surface-3/70 disabled:opacity-50 dark:text-text-muted dark:hover:bg-surface-2"
                 >
                   <Save className="h-3.5 w-3.5" />
                   <span>Save draft</span>
@@ -767,7 +767,7 @@ export function ComposeModal({
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="inline-flex min-w-[64px] items-center justify-center gap-1.5 rounded-md bg-orange-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-orange-700 disabled:opacity-60"
+                  className="inline-flex min-w-[64px] items-center justify-center gap-1.5 rounded-md bg-accent px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-accent-hover disabled:opacity-60"
                 >
                   <Send className="h-3.5 w-3.5" />
                   <span>{submitting ? 'Sending…' : 'Send'}</span>
