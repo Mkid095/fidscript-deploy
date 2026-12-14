@@ -5,6 +5,8 @@
  * says what it does — issue a code, rate-limit the request, never reveal
  * whether the address exists — and the message says what it looks like.
  */
+import { BRAND_LOGO_IMG_HTML } from '@/common/brand-logo';
+
 export const CODE_TTL_MINUTES = 10;
 
 /** The plain-text version of the code mail. */
@@ -30,13 +32,7 @@ export function magicCodeHtml(code: string): string {
           <!-- Header -->
           <tr>
             <td style="background:#0f1117;padding:32px 40px 24px;text-align:center;border-bottom:1px solid #1e2130;">
-              <img
-                src="https://res.cloudinary.com/dfp7uhzy3/image/upload/v1782017464/Generated_Image_June_21__2026_-_2_00AM-removebg-preview_ekpdad.png"
-                alt="FIDScript"
-                width="56"
-                height="56"
-                style="display:block;margin:0 auto 8px;border-radius:8px;"
-              />
+              ${BRAND_LOGO_IMG_HTML}
               <p style="margin:0;font-size:13px;font-weight:700;letter-spacing:0.15em;color:#f97316;text-transform:uppercase;">fidscript deploy</p>
               <p style="margin:4px 0 0;font-size:10px;color:#64748b;letter-spacing:0.1em;">by NextMavens</p>
             </td>

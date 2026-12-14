@@ -2,6 +2,7 @@ import { Injectable, NotFoundException, ConflictException, BadRequestException, 
 import { PrismaService } from '@/prisma/prisma.service';
 import { EventService } from '@/modules/events/event.service';
 import { PlatformMailService } from '@/modules/email/platform-mail.service';
+import { BRAND_LOGO_IMG_HTML } from '@/common/brand-logo';
 import * as crypto from 'crypto';
 
 // Default permissions per role
@@ -441,7 +442,7 @@ export class OrganizationService {
     <tr><td align="center">
       <table width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;background:#0f1117;border:1px solid #1e2130;border-radius:12px;overflow:hidden;">
         <tr><td style="background:#0f1117;padding:32px 40px 24px;text-align:center;border-bottom:1px solid #1e2130;">
-          <img src="https://res.cloudinary.com/dfp7uhzy3/image/upload/v1782017464/Generated_Image_June_21__2026_-_2_00AM-removebg-preview_ekpdad.png" alt="FIDScript" width="56" height="56" style="display:block;margin:0 auto 8px;border-radius:8px;" />
+          ${BRAND_LOGO_IMG_HTML}
           <p style="margin:0;font-size:13px;font-weight:700;letter-spacing:0.15em;color:#f97316;text-transform:uppercase;">fidscript deploy</p>
         </td></tr>
         <tr><td style="background:#0f1117;padding:36px 40px 32px;text-align:center;">
