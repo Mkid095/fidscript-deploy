@@ -20,7 +20,6 @@ import {
   Settings,
   Star,
   Trash2,
-  Users,
   X,
 } from 'lucide-react';
 
@@ -56,7 +55,6 @@ const workspaceItems: Array<{
   icon: ComponentType<{ className?: string }>;
 }> = [
   { page: 'settings', label: 'Settings', icon: Settings },
-  { page: 'contacts', label: 'Contacts', icon: Users },
 ];
 
 const COLLAPSED_KEY = 'fidscript_mail_sidebar_collapsed';

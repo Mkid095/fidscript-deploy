@@ -11,6 +11,7 @@
 import type {
   Identity,
   Mailbox,
+  MailContact,
   MessageDetail,
   MessageSummary,
 } from './types';
@@ -300,6 +301,26 @@ export interface MailClientConfig {
 /** GET /api/mail-clients — the account's settings for Outlook & co. */
 export function getMailClients(): Promise<MailClientConfig> {
   return request('/api/mail-clients');
+}
+
+// ── The derived address book (the account's actual correspondence) ──────
+
+/**
+ * GET /api/addressbook — the senders of what arrived and the recipients
+ * of what went out, most-recent-first. Answered as the autocomplete's
+ * own shape: a `MailContact` per address, the name from the mail's
+ * headers when it carried one.
+ */
+export async function listAddressBook(): Promise<MailContact[]> {
+  const body = await request<{ addresses?: Array<{ email: string; name: string | null; count: number; lastContacted: string }> }>(
+    '/api/addressbook',
+  );
+  return (body.addresses ?? []).map((entry) => ({
+    id: entry.email,
+    displayName: entry.name || entry.email,
+    email: entry.email,
+    organization: '',
+  }));
 }
 
 // ── Profile picture (the app's own; the signature points at it) ───────

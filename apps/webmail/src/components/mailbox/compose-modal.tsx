@@ -20,7 +20,7 @@ import {
 
 import { Button } from '@/components/mail/button';
 import { cn } from '@/components/mail/cn';
-import { fetchPart, getSettings, MailboxApiError, uploadAttachment } from '@/lib/mailbox/api';
+import { fetchPart, getSettings, listAddressBook, MailboxApiError, uploadAttachment } from '@/lib/mailbox/api';
 import type {
   ComposeInitial,
   Identity,
@@ -184,15 +184,17 @@ export function ComposeModal({
   const activeIdentity = identities.find((item) => item.id === identity) ?? identities[0] ?? null;
   const signatureHtml = activeIdentity?.signatureHtml ?? '';
 
-  // The book, once, for the recipient autocomplete.
+  // The book, once, for the recipient autocomplete: the people the
+  // account actually mails with, derived from the mail itself.
   useEffect(() => {
     let cancelled = false;
-    fetch('/api/contacts')
-      .then((res) => res.json())
-      .then((body: { contacts?: MailContact[] }) => {
-        if (!cancelled && body.contacts) setContacts(body.contacts);
+    listAddressBook()
+      .then((book) => {
+        if (!cancelled) setContacts(book);
       })
-      .catch(() => {});
+      .catch(() => {
+        // No mail yet — the autocomplete falls back to the fields' own history.
+      });
     return () => {
       cancelled = true;
     };

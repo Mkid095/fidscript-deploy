@@ -8,6 +8,7 @@ import {
   createFolder,
   destroyFolder,
   getMessage,
+  listAddressBook,
   listMailboxes,
   listMailboxColors,
   messageAction,
@@ -40,7 +41,6 @@ import type {
 } from '@/lib/mailbox/types';
 
 import { ComposeModal, type ComposePayload, type ComposeTarget } from './compose-modal';
-import { ContactsView } from './contacts-view';
 import { DetailPane } from './detail-pane';
 import { ListPane, type BulkAction } from './list-pane';
 import { SettingsView } from './settings-view';
@@ -173,7 +173,7 @@ export function MailboxApp({
   const [mobileShowDetail, setMobileShowDetail] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
-  // A workspace page open in the viewport (settings, contacts)
+  // A workspace page open in the viewport (settings)
   // — the mail panes step aside while it is up.
   const [activePage, setActivePage] = useState<WorkspacePage | null>(null);
 
@@ -214,17 +214,18 @@ export function MailboxApp({
   // it, so a counts refresh (a new `mailboxes` object) does not re-arm it.
   const mailboxKey = query?.mailbox ?? null;
 
-  // The address book, once: the suggestions and the composer's
-  // autocomplete draw from it.
+  // The address book, once: the people the account actually mails with,
+  // derived from the mail itself (the senders of what arrived, the
+  // recipients of what went out). The top bar's suggestions and the
+  // composer's autocomplete draw from it.
   useEffect(() => {
     let cancelled = false;
-    fetch('/api/contacts')
-      .then((res) => res.json())
-      .then((body: { contacts?: MailContact[] }) => {
-        if (!cancelled && body.contacts) setContacts(body.contacts);
+    listAddressBook()
+      .then((book) => {
+        if (!cancelled) setContacts(book);
       })
       .catch(() => {
-        // No book — the autocomplete simply stays to what the mail shows.
+        // No mail yet — the autocomplete falls back to the fields' own history.
       });
     return () => {
       cancelled = true;
@@ -697,15 +698,6 @@ export function MailboxApp({
     setComposeOpen(true);
   }
 
-  // "Write" from a contact: the composer opens with the card in To.
-  function writeToContact(contact: { email: string; displayName: string }) {
-    openCompose({
-      mode: 'new',
-      to: contact.email,
-      text: contact.displayName ? `Hi ${contact.displayName},\n\n` : '',
-    });
-  }
-
   async function handleComposeSubmit(
     payload: ComposePayload,
     target: ComposeTarget,
@@ -944,11 +936,7 @@ export function MailboxApp({
         <main className="flex min-h-0 flex-1 overflow-hidden">
           {activePage ? (
             <div className="h-full min-w-0 flex-1">
-              {activePage === 'settings' ? (
-                <SettingsView email={email} />
-              ) : (
-                <ContactsView email={email} onWriteTo={writeToContact} />
-              )}
+              <SettingsView email={email} />
             </div>
           ) : (
             <>

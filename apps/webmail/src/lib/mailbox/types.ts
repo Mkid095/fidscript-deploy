@@ -16,7 +16,7 @@ export type {
   Identity,
 } from '@/lib/stalwart/mail';
 
-export type WorkspacePage = 'settings' | 'contacts';
+export type WorkspacePage = 'settings';
 
 /** What the rail is showing: a folder, or one of the workspace pages
     that live inside the app instead of on their own route. */
@@ -39,6 +39,22 @@ export interface MailContact {
   displayName: string;
   email: string;
   organization: string;
+}
+
+/**
+ * The derived address book: an address the account has actually mailed
+ * with — a sender of what arrived, or a recipient of what went out.
+ * Derived on demand from the mail itself; Stalwart's message store is
+ * what "saves" it, so there is no separate book to keep in sync.
+ */
+export interface AddressBookEntry {
+  email: string;
+  /** The name the mail carried, when it carried one. */
+  name: string | null;
+  /** How often the address appeared in the scanned windows. */
+  count: number;
+  /** The newest contact, as an ISO date. */
+  lastContacted: string;
 }
 
 /**
