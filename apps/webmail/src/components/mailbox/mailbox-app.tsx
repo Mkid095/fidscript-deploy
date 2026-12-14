@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { PenSquare } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 
@@ -30,6 +30,7 @@ import type {
   AdvancedFilter,
   ComposeInitial,
   Identity,
+  LiveState,
   Mailbox,
   MailContact,
   MessageDetail,
@@ -44,7 +45,6 @@ import { DetailPane } from './detail-pane';
 import { ListPane, type BulkAction } from './list-pane';
 import { SettingsView } from './settings-view';
 import { Sidebar } from './sidebar';
-import { TemplatesView } from './templates-view';
 import { TopBar } from './topbar';
 
 /**
@@ -102,6 +102,12 @@ export function MailboxApp({
 
   // The list window for the active folder + filter + search.
   const [rows, setRows] = useState<MessageSummary[]>([]);
+  // The live poll's diff base: the window the app already knows, read
+  // without re-arming the interval when the list grows or narrows.
+  const rowsRef = useRef<MessageSummary[]>(rows);
+  useEffect(() => {
+    rowsRef.current = rows;
+  }, [rows]);
   const [nextPosition, setNextPosition] = useState<number | null>(null);
   const [listLoading, setListLoading] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
@@ -120,6 +126,10 @@ export function MailboxApp({
 
   // The refresh control's in-flight mark.
   const [refreshing, setRefreshing] = useState(false);
+
+  // The live room's state, reported by the top bar's indicator: new mail
+  // arrives on a background poll, not on a refresh the user makes.
+  const [liveState, setLiveState] = useState<LiveState>('live');
 
   // The app's one notification channel: a quiet card, bottom-left.
   const { toasts, push, dismiss } = useToasts();
@@ -140,7 +150,7 @@ export function MailboxApp({
   const [mobileShowDetail, setMobileShowDetail] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
-  // A workspace page open in the viewport (settings, templates, contacts)
+  // A workspace page open in the viewport (settings, contacts)
   // — the mail panes step aside while it is up.
   const [activePage, setActivePage] = useState<WorkspacePage | null>(null);
 
@@ -177,6 +187,9 @@ export function MailboxApp({
     () => (advanced.scope === 'all' ? { mailbox: 'all' } : queryForSlug(mailboxes, folderSlug)),
     [mailboxes, folderSlug, advanced.scope],
   );
+  // The wire's half of the query as a plain value: the live poll keys on
+  // it, so a counts refresh (a new `mailboxes` object) does not re-arm it.
+  const mailboxKey = query?.mailbox ?? null;
 
   // The address book, once: the suggestions and the composer's
   // autocomplete draw from it.
@@ -256,6 +269,81 @@ export function MailboxApp({
       cancelled = true;
     };
   }, [query, refreshTick]);
+
+  // ── The live room ───────────────────────────────────────────────────
+  // Mail arrives without a refresh. This Stalwart build's event stream
+  // delivers nothing, so the app keeps its own: a quiet poll re-asks the
+  // open window and the folder counts while the tab is up. The top bar's
+  // dot reports the poll's state; it does not toggle it — realtime is the
+  // default, not a setting.
+  useEffect(() => {
+    if (!mailboxKey) return;
+    const limit = folderSlug === 'starred' ? 200 : 50;
+    const POLL_MS = 5_000;
+
+    let timer: number | null = null;
+    let busy = false;
+
+    const tick = async () => {
+      if (document.visibilityState === 'hidden') {
+        setLiveState('paused');
+        return;
+      }
+      if (busy) return;
+      busy = true;
+      try {
+        const [res, boxes] = await Promise.all([
+          queryMessages({ mailbox: mailboxKey, limit }),
+          listMailboxes(),
+        ]);
+        // Arrivals: what the window now carries that the app did not.
+        const known = new Set(rowsRef.current.map((row) => row.id));
+        const fresh = res.messages.filter((msg) => !known.has(msg.id));
+        if (fresh.length > 0) {
+          setRows((prev) => {
+            const have = new Set(prev.map((row) => row.id));
+            const added = fresh.filter((msg) => !have.has(msg.id));
+            return added.length > 0 ? [...added, ...prev] : prev;
+          });
+          // A toast, not a siren: someone else's mail, and only while the
+          // room is the viewport. The user's own sends stay quiet.
+          const own = email.toLowerCase();
+          const otherMail = fresh.some(
+            (msg) => (msg.from?.email ?? '').toLowerCase() !== own,
+          );
+          if (activePage === null && otherMail) {
+            push('info', 'New mail', fresh[0].subject || '(no subject)');
+          }
+        }
+        setMailboxes(boxes.mailboxes);
+        setLiveState('live');
+      } catch {
+        // The server is unreachable for a moment; the next tick retries.
+        setLiveState('offline');
+      } finally {
+        busy = false;
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void tick();
+      } else {
+        setLiveState('paused');
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    void tick();
+    timer = window.setInterval(() => {
+      void tick();
+    }, POLL_MS);
+
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      if (timer !== null) window.clearInterval(timer);
+    };
+  }, [mailboxKey, folderSlug, activePage, email, push]);
 
   // The detail message, fetched for the ?m= value.
   useEffect(() => {
@@ -576,21 +664,6 @@ export function MailboxApp({
     setComposeOpen(true);
   }
 
-  // "Use in the composer": the template's HTML goes on the wire, its
-  // text alternative (or a stripped version) is what the box shows.
-  function useTemplateInComposer(template: {
-    name: string;
-    html: string;
-    text: string;
-  }) {
-    openCompose({
-      mode: 'new',
-      html: template.html,
-      text: template.text || stripToText(template.html),
-      templateName: template.name,
-    });
-  }
-
   // "Write" from a contact: the composer opens with the card in To.
   function writeToContact(contact: { email: string; displayName: string }) {
     openCompose({
@@ -831,6 +904,7 @@ export function MailboxApp({
           onOpenMessage={(row) => openMessage(row)}
           onRefresh={refresh}
           refreshing={refreshing}
+          liveState={liveState}
           onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
         />
 
@@ -839,8 +913,6 @@ export function MailboxApp({
             <div className="h-full min-w-0 flex-1">
               {activePage === 'settings' ? (
                 <SettingsView email={email} />
-              ) : activePage === 'templates' ? (
-                <TemplatesView email={email} onUseInComposer={useTemplateInComposer} />
               ) : (
                 <ContactsView email={email} onWriteTo={writeToContact} />
               )}
@@ -1023,22 +1095,4 @@ export function MailboxApp({
 function prefixOnce(subject: string, prefix: string): string {
   const base = subject.trim() || 'Untitled';
   return base.startsWith(prefix) ? base : `${prefix} ${base}`;
-}
-
-/** The composer box shows words, not markup: a template's HTML as text. */
-function stripToText(html: string): string {
-  const withoutStyle = html.replace(/<style[\s\S]*?<\/style>/gi, '');
-  const withBreaks = withoutStyle
-    .replace(/<\/(p|div|tr|li|h[1-6])>/gi, '\n')
-    .replace(/<br\s*\/?>/gi, '\n');
-  const text = withBreaks.replace(/<[^>]+>/g, '');
-  return text
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
 }

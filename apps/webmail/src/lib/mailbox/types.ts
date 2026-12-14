@@ -16,7 +16,7 @@ export type {
   Identity,
 } from '@/lib/stalwart/mail';
 
-export type WorkspacePage = 'settings' | 'templates' | 'contacts';
+export type WorkspacePage = 'settings' | 'contacts';
 
 /** What the rail is showing: a folder, or one of the workspace pages
     that live inside the app instead of on their own route. */
@@ -25,6 +25,13 @@ export type ActiveNav =
   | { kind: 'page'; page: WorkspacePage };
 
 export type QuickFilter = 'all' | 'unread' | 'starred' | 'files';
+
+/**
+ * The state of the app's live room: new mail arrives on a background
+ * poll (this Stalwart build's event stream does not deliver), and the
+ * top bar's indicator reports whether that poll is running.
+ */
+export type LiveState = 'live' | 'paused' | 'offline';
 
 /** An address-book entry, as the app's own route answers it. */
 export interface MailContact {
@@ -63,10 +70,8 @@ export interface ComposeInitial {
   cc?: string;
   subject?: string;
   text?: string;
-  /** An HTML body the composer should send alongside the text (templates). */
+  /** An HTML body the composer should send alongside the text. */
   html?: string;
-  /** The template the HTML came from, shown as a note in the composer. */
-  templateName?: string;
   /** A draft's existing attachments, keyed by blob. */
   attachments?: Array<{
     blobId: string;

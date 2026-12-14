@@ -23,6 +23,7 @@ import { getInitials, formatEmailTimestamp } from '@/lib/mailbox/format';
 import {
   EMPTY_ADVANCED_FILTER,
   type AdvancedFilter,
+  type LiveState,
   type MailContact,
   type MessageSummary,
 } from '@/lib/mailbox/types';
@@ -40,16 +41,21 @@ interface TopBarProps {
   onOpenMessage: (row: MessageSummary) => void;
   onRefresh: () => void;
   refreshing: boolean;
+  /** The live room's state, the top bar's quiet indicator of it. */
+  liveState: LiveState;
   onOpenMobileSidebar: () => void;
 }
 
 /**
  * The bar over the panes: first-class search — the app's own suggestion
- * list and the advanced narrowing the server does not answer — the theme
- * switch, and the account menu.
+ * list and the advanced narrowing the server does not answer — the live
+ * indicator, the theme switch, and the account menu.
  *
- * The reference's notification bell is not drawn: there is no push
- * stream behind it, and a bell that never rings would be decoration.
+ * New mail arrives on a background poll, so the app reports that with a
+ * quiet live indicator rather than a bell the user has to chase: the dot
+ * is green while the poll is running, amber while the tab is backgrounded,
+ * and red while the server is unreachable. It tells the state; it does
+ * not change it.
  * The theme toggle writes the platform's own `fidscript_theme` cookie,
  * the way the console's does, so the choice carries across both apps.
  */
@@ -64,6 +70,7 @@ export function TopBar({
   onOpenMessage,
   onRefresh,
   refreshing,
+  liveState,
   onOpenMobileSidebar,
 }: TopBarProps) {
   const router = useRouter();
@@ -403,8 +410,52 @@ export function TopBar({
         </div>
       </div>
 
-      {/* Right: theme + account. */}
+      {/* Right: live room + theme + account. */}
       <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+        {/* The live room's state: new mail arrives on a background poll,
+            and this is how the app says so. Green while it runs, amber
+            while the tab is backgrounded, red while the server is out of
+            reach. It reports the state; it does not change it. */}
+        <span
+          className="flex shrink-0 items-center gap-1.5 rounded-full border border-hairline bg-surface-inset px-2 py-1 text-[11px] font-medium text-ink-muted"
+          title={
+            liveState === 'live'
+              ? 'Live — new mail arrives automatically'
+              : liveState === 'paused'
+                ? 'Paused — this tab is in the background'
+                : 'Reconnecting — the mail server is out of reach'
+          }
+          aria-label={
+            liveState === 'live'
+              ? 'Live: new mail arrives automatically'
+              : liveState === 'paused'
+                ? 'Live updates paused: this tab is in the background'
+                : 'Live updates reconnecting'
+          }
+        >
+          <span className="relative flex h-2 w-2">
+            {liveState === 'live' && (
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-ok opacity-60" />
+            )}
+            <span
+              className={cn(
+                'relative inline-flex h-2 w-2 rounded-full',
+                liveState === 'live'
+                  ? 'bg-ok'
+                  : liveState === 'paused'
+                    ? 'bg-warn'
+                    : 'bg-bad',
+              )}
+            />
+          </span>
+          <span className="hidden sm:inline">
+            {liveState === 'live'
+              ? 'Live'
+              : liveState === 'paused'
+                ? 'Paused'
+                : 'Reconnecting'}
+          </span>
+        </span>
         <button
           type="button"
           onClick={toggleTheme}

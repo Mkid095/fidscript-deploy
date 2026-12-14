@@ -11,7 +11,6 @@ import {
   Folder,
   FolderPlus,
   Inbox,
-  LayoutTemplate,
   MailWarning,
   Pencil,
   PanelLeftClose,
@@ -57,7 +56,6 @@ const workspaceItems: Array<{
   icon: ComponentType<{ className?: string }>;
 }> = [
   { page: 'settings', label: 'Settings', icon: Settings },
-  { page: 'templates', label: 'Templates', icon: LayoutTemplate },
   { page: 'contacts', label: 'Contacts', icon: Users },
 ];
 
