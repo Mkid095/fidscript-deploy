@@ -2,26 +2,38 @@
 
 import { useState } from 'react';
 import {
-  CheckSquare,
-  FolderInput,
+  Archive,
+  Check,
+  Columns2,
+  Folder,
   Inbox,
-  LoaderCircle,
+  List,
   Mail,
   MailOpen,
+  MailWarning,
+  MoreVertical,
   Paperclip,
+  RotateCw,
   Square,
   Star,
   Trash2,
 } from 'lucide-react';
 
+import { TipButton, EmptyState } from '@/components/mail/primitives';
+import { Button } from '@/components/mail/button';
+import { cn } from '@/components/mail/cn';
+import { SenderAvatar } from './sender-avatar';
 import { moveDestinations } from '@/lib/mailbox/folders';
 import { formatEmailTimestamp, initialsFor } from '@/lib/mailbox/format';
-import { TipButton } from '@/components/ui';
-
-import { SenderAvatar } from './sender-avatar';
 import type { Mailbox, MessageSummary, QuickFilter } from '@/lib/mailbox/types';
 
-export type BulkAction = 'mark_read' | 'mark_unread' | 'move_folder' | 'delete';
+export type BulkAction =
+  | 'mark_read'
+  | 'mark_unread'
+  | 'move_folder'
+  | 'delete'
+  | 'archive'
+  | 'report_spam';
 
 interface ListPaneProps {
   title: string;
@@ -33,28 +45,48 @@ interface ListPaneProps {
   error: string | null;
   nextPosition: number | null;
   onLoadOlder: () => void;
+  /** The folder's total, when the account's mailbox numbers say so. */
+  total: number | null;
   quickFilter: QuickFilter;
   onQuickFilterChange: (filter: QuickFilter) => void;
   hasSearch: boolean;
+  onClearSearch: () => void;
   selectedId: string | null;
   onSelect: (row: MessageSummary) => void;
   onToggleStar: (row: MessageSummary) => void;
   /** The row's contextual delete: to the trash, or gone, in the trash. */
   onTrash: (row: MessageSummary) => void;
+  /** The row's contextual read/unread flip. */
+  onToggleRead: (row: MessageSummary) => void;
+  /** Archive, when the account has an archive mailbox. */
+  canArchive: boolean;
+  onArchive: (row: MessageSummary) => void;
   onBulk: (action: BulkAction, target?: string) => void;
+  /** The "more" menu's sweep: every message in the window, not just the selection. */
+  onMarkVisibleRead: () => void;
   onEmptyTrash: () => void;
   onOpenCompose: () => void;
+  onRefresh: () => void;
+  refreshing: boolean;
+  /** The reading layout: a two-pane list that swaps to a full reader, or the three-pane split. */
+  readingMode: 'list' | 'split';
+  onChangeReadingMode: (mode: 'list' | 'split') => void;
   mailboxes: Mailbox[];
   checkedIds: string[];
   onCheckedIdsChange: (ids: string[]) => void;
 }
 
 /**
- * The middle pane: the folder's heading, the quick-filter tabs or the bulk
- * bar, the message window, and the "load older" tail.
+ * The middle pane: the toolbar, the quick-filter strip, the message
+ * window, and the tail.
  *
- * Selection and the quick filter live in the app (they move the URL and
- * the list); this pane owns only which of the loaded window is checked.
+ * The reference design's inbox: the toolbar carries the selection, the
+ * refresh, and the more menu — and stands aside for the bulk bar when
+ * something is selected. Rows are compact and consistent: the checkbox,
+ * the star, the face, the words, and the time, which earns its quick
+ * actions on hover. Selection and the filters live in the app (they
+ * move the URL and the list); this pane owns which of the window is
+ * checked.
  */
 export function ListPane({
   title,
@@ -65,39 +97,58 @@ export function ListPane({
   error,
   nextPosition,
   onLoadOlder,
+  total,
   quickFilter,
   onQuickFilterChange,
   hasSearch,
+  onClearSearch,
   selectedId,
   onSelect,
   onToggleStar,
   onTrash,
+  onToggleRead,
+  canArchive,
+  onArchive,
   onBulk,
+  onMarkVisibleRead,
   onEmptyTrash,
   onOpenCompose,
+  onRefresh,
+  refreshing,
+  readingMode,
+  onChangeReadingMode,
   mailboxes,
   checkedIds,
   onCheckedIdsChange,
 }: ListPaneProps) {
+  const [presetsOpen, setPresetsOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [moveDropdownOpen, setMoveDropdownOpen] = useState(false);
+
   const allChecked = rows.length > 0 && checkedIds.length === rows.length;
 
   function toggleSelectAll() {
     onCheckedIdsChange(allChecked ? [] : rows.map((row) => row.id));
   }
 
-  function toggleOne(id: string) {
-    onCheckedIdsChange(
-      checkedIds.includes(id)
-        ? checkedIds.filter((item) => item !== id)
-        : [...checkedIds, id],
-    );
+  function applyPreset(preset: 'all' | 'unread' | 'starred' | 'none') {
+    const next =
+      preset === 'all'
+        ? rows.map((row) => row.id)
+        : preset === 'unread'
+          ? rows.filter((row) => !row.seen).map((row) => row.id)
+          : preset === 'starred'
+            ? rows.filter((row) => row.flagged).map((row) => row.id)
+            : [];
+    onCheckedIdsChange(next);
+    setPresetsOpen(false);
   }
 
   function runBulk(action: BulkAction, target?: string) {
     if (checkedIds.length === 0) return;
     onBulk(action, target);
     setMoveDropdownOpen(false);
+    setMoreOpen(false);
   }
 
   const filterTabs: Array<{ id: QuickFilter; label: string }> = [
@@ -112,85 +163,67 @@ export function ListPane({
   return (
     <section
       aria-label={`${title} email list`}
-      className="flex h-full flex-col border-r border-rail bg-white dark:border-rail dark:bg-surface"
+      className="flex h-full flex-col border-r border-hairline bg-surface-primary dark:border-hairline dark:bg-surface-primary"
     >
-      {/* Folder Heading & Actions */}
-      <div className="shrink-0 space-y-2.5 border-b border-rail px-4 pb-2.5 pt-3.5 dark:border-rail">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 items-baseline gap-2">
-            <h1 className="truncate font-display text-lg font-bold text-text">
-              {title}
-            </h1>
-            <span className="shrink-0 font-mono text-xs tabular-nums text-text-dim">
-              {rows.length}
-            </span>
-          </div>
-
-          {isTrash && rows.length > 0 && (
+      {/* The toolbar: the selection, the refresh, the more menu, the
+          count — or the bulk bar, while something is selected. */}
+      <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-subtle-line px-3">
+        {checkedIds.length > 0 ? (
+          <div className="flex min-w-0 flex-1 items-center gap-1">
             <button
               type="button"
-              onClick={onEmptyTrash}
-              className="shrink-0 whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-medium text-danger transition-colors hover:bg-danger-soft dark:text-danger dark:hover:bg-danger-soft"
+              onClick={toggleSelectAll}
+              className="icon-btn h-7 w-7 text-accent!"
+              aria-label="Deselect all"
+              data-tip="Deselect"
             >
-              Empty Trash
+              <Square className="h-4 w-4" />
             </button>
-          )}
-        </div>
+            <span className="min-w-0 truncate text-xs font-semibold text-accent">
+              {checkedIds.length} selected
+            </span>
 
-        {/* Segmented Filter Bar OR Bulk Selection Bar */}
-        {checkedIds.length > 0 ? (
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-accent/30 bg-accent-soft px-2 py-1 dark:border-accent/30 dark:bg-accent-soft">
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={toggleSelectAll}
-                className="rounded p-1 text-accent"
-                aria-label="Deselect all"
-              >
-                <CheckSquare className="h-4 w-4" />
-              </button>
-              <span className="text-xs font-semibold tabular-nums text-accent dark:text-accent">
-                {checkedIds.length} selected
-              </span>
-            </div>
-
-            <div className="flex items-center gap-0.5">
-              <TipButton
-                tip="Mark as read"
-                tipBelow
-                onClick={() => runBulk('mark_read')}
-                className="h-7 w-7 rounded-md bg-transparent text-accent hover:bg-accent-soft hover:text-accent"
-              >
-                <MailOpen className="h-4 w-4" />
+            <div className="ml-1 flex min-w-0 items-center gap-0.5 overflow-x-auto">
+              {canArchive && (
+                <TipButton tip="Archive" tipBelow onClick={() => runBulk('archive')}>
+                  <Archive className="h-4 w-4" />
+                </TipButton>
+              )}
+              <TipButton tip="Report spam" tipBelow onClick={() => runBulk('report_spam')}>
+                <MailWarning className="h-4 w-4" />
               </TipButton>
               <TipButton
-                tip="Mark as unread"
+                tip={isTrash ? 'Delete forever' : 'Move to Trash'}
                 tipBelow
-                onClick={() => runBulk('mark_unread')}
-                className="h-7 w-7 rounded-md bg-transparent text-accent hover:bg-accent-soft hover:text-accent"
+                onClick={() => runBulk('delete')}
               >
+                <Trash2 className="h-4 w-4" />
+              </TipButton>
+              <span className="mx-0.5 h-4 w-px shrink-0 bg-hairline" aria-hidden />
+              <TipButton tip="Mark as read" tipBelow onClick={() => runBulk('mark_read')}>
+                <MailOpen className="h-4 w-4" />
+              </TipButton>
+              <TipButton tip="Mark as unread" tipBelow onClick={() => runBulk('mark_unread')}>
                 <Mail className="h-4 w-4" />
               </TipButton>
 
-              {/* Move to folder dropdown */}
               <div className="relative">
                 <TipButton
                   tip="Move to folder"
                   tipBelow
                   active={moveDropdownOpen}
-                  onClick={() => setMoveDropdownOpen((p) => !p)}
-                  className="h-7 w-7 rounded-md bg-transparent text-accent hover:bg-accent-soft hover:text-accent"
+                  onClick={() => setMoveDropdownOpen((open) => !open)}
                 >
-                  <FolderInput className="h-4 w-4" />
+                  <Folder className="h-4 w-4" />
                 </TipButton>
                 {moveDropdownOpen && (
-                  <div className="absolute right-0 top-full z-30 mt-1 w-44 rounded-lg border border-rail bg-white py-1 shadow-lg dark:border-rail-light dark:bg-surface">
+                  <div className="absolute left-0 top-full z-30 mt-1 w-44 rounded-lg border border-hairline bg-surface-primary py-1 shadow-lg dark:border-hairline">
                     {destinations.map((dest) => (
                       <button
                         key={dest.id}
                         type="button"
                         onClick={() => runBulk('move_folder', dest.id)}
-                        className="w-full truncate px-3 py-1.5 text-left text-xs text-text hover:bg-surface-2 dark:text-text dark:hover:bg-surface-2"
+                        className="w-full truncate px-3 py-1.5 text-left text-xs text-ink transition-colors hover:bg-surface-hover"
                       >
                         {dest.name}
                       </button>
@@ -198,229 +231,208 @@ export function ListPane({
                   </div>
                 )}
               </div>
-
-              <TipButton
-                tip={isTrash ? 'Delete forever' : 'Move to Trash'}
-                tipBelow
-                onClick={() => runBulk('delete')}
-                className="h-7 w-7 rounded-md bg-transparent text-danger hover:bg-danger-soft hover:text-danger"
-              >
-                <Trash2 className="h-4 w-4" />
-              </TipButton>
             </div>
           </div>
         ) : (
-          <div className="flex items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={toggleSelectAll}
-              disabled={rows.length === 0}
-              className="shrink-0 rounded p-1.5 text-text-dim hover:text-text disabled:opacity-40 dark:hover:text-text"
-              aria-label="Select all messages"
-              title="Select all"
-            >
-              <Square className="h-4 w-4" />
-            </button>
-
-            <div className="flex flex-1 items-center gap-1 rounded-lg bg-surface-2 p-0.5 dark:bg-surface-2">
-              {filterTabs.map((tab) => (
+          <>
+            <div className="flex items-center gap-1">
+              <div className="relative">
                 <button
-                  key={tab.id}
                   type="button"
-                  onClick={() => onQuickFilterChange(tab.id)}
-                  className={`flex-1 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium transition-colors ${
-                    quickFilter === tab.id
-                      ? 'bg-white text-accent shadow-xs dark:bg-surface dark:text-accent'
-                      : 'text-text-muted hover:text-text dark:text-text-dim dark:hover:text-text'
-                  }`}
+                  onClick={() => setPresetsOpen((open) => !open)}
+                  className={cn(
+                    'icon-btn h-7 w-7',
+                    allChecked && 'text-accent!',
+                  )}
+                  aria-label="Select all messages"
+                  data-tip="Select all"
                 >
-                  {tab.label}
+                  {allChecked ? <Check className="h-4 w-4" /> : <Square className="h-4 w-4" />}
                 </button>
-              ))}
+                {presetsOpen && (
+                  <div className="absolute left-0 top-full z-30 mt-1 w-40 rounded-lg border border-hairline bg-surface-primary py-1 shadow-lg dark:border-hairline">
+                    {(
+                      [
+                        ['all', 'All messages'],
+                        ['unread', 'Unread'],
+                        ['starred', 'Starred'],
+                        ['none', 'None'],
+                      ] as const
+                    ).map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        onClick={() => applyPreset(value)}
+                        className="w-full px-3 py-1.5 text-left text-xs text-ink transition-colors hover:bg-surface-hover"
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <TipButton tip="Refresh" onClick={onRefresh} disabled={refreshing}>
+                <RotateCw className={cn('h-4 w-4', refreshing && 'animate-spin')} />
+              </TipButton>
+
+              <div className="relative">
+                <TipButton
+                  tip="More actions"
+                  active={moreOpen}
+                  onClick={() => setMoreOpen((open) => !open)}
+                >
+                  <MoreVertical className="h-4 w-4" />
+                </TipButton>
+                {moreOpen && (
+                  <div className="absolute left-0 top-full z-30 mt-1 w-48 rounded-lg border border-hairline bg-surface-primary py-1 shadow-lg dark:border-hairline">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onMarkVisibleRead();
+                        setMoreOpen(false);
+                      }}
+                      className="w-full px-3 py-1.5 text-left text-xs text-ink transition-colors hover:bg-surface-hover"
+                    >
+                      Mark all visible as read
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <span className="ml-1 hidden min-w-0 truncate font-display text-sm font-bold text-ink-strong sm:block">
+                {title}
+              </span>
+              {isTrash && rows.length > 0 && (
+                <Button
+                  variant="danger"
+                  size="xs"
+                  className="ml-1 shrink-0"
+                  onClick={onEmptyTrash}
+                >
+                  Empty Trash
+                </Button>
+              )}
             </div>
-          </div>
+
+            <div className="flex shrink-0 items-center gap-2">
+              <span className="font-mono text-[11px] tabular-nums text-ink-faint">
+                {total !== null
+                  ? `${rows.length} of ${total}`
+                  : `${rows.length} message${rows.length === 1 ? '' : 's'}`}
+              </span>
+              {/* The reading layout: two panes that swap, or the three-pane split. */}
+              <div className="hidden items-center gap-0.5 rounded-md border border-hairline p-0.5 xl:flex">
+                <button
+                  type="button"
+                  onClick={() => onChangeReadingMode('list')}
+                  className={cn(
+                    'icon-btn h-6 w-6',
+                    readingMode === 'list' && 'bg-accent-subtle text-accent!',
+                  )}
+                  aria-label="List view"
+                  data-tip="List"
+                >
+                  <List className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangeReadingMode('split')}
+                  className={cn(
+                    'icon-btn h-6 w-6',
+                    readingMode === 'split' && 'bg-accent-subtle text-accent!',
+                  )}
+                  aria-label="Split view"
+                  data-tip="Split"
+                >
+                  <Columns2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          </>
         )}
       </div>
 
-      {/* Scrollable Email List */}
-      <div className="scroll-area flex-1 divide-y divide-rail overflow-y-auto dark:divide-rail">
-        {error && (
-          <div
-            role="alert"
-            className="px-6 py-10 text-center text-xs font-medium text-danger"
+      {/* The quick-filter strip. */}
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-subtle-line bg-surface-app/60 px-3 py-1.5 dark:bg-surface-rail/60">
+        <div className="flex min-w-0 items-center gap-1 overflow-x-auto">
+          {filterTabs.map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => onQuickFilterChange(tab.id)}
+              className={cn(
+                'shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
+                quickFilter === tab.id
+                  ? 'border border-hairline bg-surface-primary text-accent shadow-xs dark:bg-surface-inset'
+                  : 'border border-transparent text-ink-muted hover:bg-surface-hover hover:text-ink',
+              )}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+        {hasSearch && (
+          <button
+            type="button"
+            onClick={onClearSearch}
+            className="shrink-0 text-xs font-medium text-accent hover:underline"
           >
+            Clear search
+          </button>
+        )}
+      </div>
+
+      {/* The list, or its honest empty and error states. */}
+      <div className="scroll-area flex-1 overflow-y-auto">
+        {error && (
+          <div role="alert" className="px-6 py-10 text-center text-xs font-medium text-bad">
             {error}
           </div>
         )}
 
         {!error && loading && rows.length === 0 ? (
-          <div className="flex flex-col items-center px-6 py-16 text-text-dim">
-            <LoaderCircle className="h-6 w-6 animate-spin" />
-          </div>
+          <SkeletonRows />
         ) : !error && rows.length === 0 ? (
-          <div className="px-6 py-16 text-center">
-            <Inbox className="mx-auto mb-3 h-8 w-8 text-text-muted dark:text-text-muted" />
-            <p className="font-display text-sm font-semibold text-text">
-              {hasSearch ? `No results in ${title}` : `No messages in ${title}`}
-            </p>
-            <p className="mb-4 mt-1 text-xs text-text-muted">
-              {quickFilter !== 'all'
-                ? 'Try switching back to All messages or clearing your search.'
-                : hasSearch
-                  ? 'Nothing in this folder matches that search.'
-                  : 'Messages routed or sent here will appear automatically.'}
-            </p>
-            {quickFilter === 'all' && !hasSearch && (
-              <button
-                type="button"
-                onClick={onOpenCompose}
-                className="rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-accent-hover"
-              >
-                Compose Email
-              </button>
-            )}
-          </div>
+          <InboxEmptyState
+            title={title}
+            hasSearch={hasSearch}
+            quickFilter={quickFilter}
+            onClearSearch={onClearSearch}
+            onOpenCompose={onOpenCompose}
+            showCompose={showRecipient ? title !== 'Sent' : true}
+          />
         ) : (
           <>
-            {rows.map((row) => {
-              const isSelected = row.id === selectedId;
-              const isChecked = checkedIds.includes(row.id);
-              const sender = row.from ?? { name: null, email: '(undisclosed)' };
-              const headline = showRecipient
-                ? `To: ${row.to[0]?.email ?? '(no recipient)'}`
-                : (sender.name ?? sender.email);
-
-              return (
-                <div
+            <ul>
+              {rows.map((row) => (
+                <MessageRow
                   key={row.id}
-                  onClick={() => onSelect(row)}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      onSelect(row);
-                    }
-                  }}
-                  className={`group relative flex cursor-pointer items-start gap-2.5 px-3 py-2.5 transition-colors ${
-                    isSelected
-                      ? 'bg-accent-soft'
-                      : !row.seen
-                        ? 'bg-white hover:bg-surface-2 dark:hover:bg-surface-2/60'
-                        : 'bg-surface-2/50 hover:bg-surface-2'
-                  }`}
-                >
-                  {/* The sender's face — the app's picture or their Gravatar,
-                      the initials when neither exists */}
-                  <SenderAvatar
-                    email={sender.email}
-                    initials={initialsFor(row.from)}
-                    size="sm"
-                  />
-
-                  {/* Selection checkbox + Star */}
-                  <div
-                    className="flex shrink-0 flex-col items-center gap-1.5 pt-0.5"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => toggleOne(row.id)}
-                      className={`rounded p-0.5 transition-colors ${
-                        isChecked
-                          ? 'text-accent'
-                          : 'text-text-muted hover:text-text-muted dark:text-text-muted dark:hover:text-text-dim'
-                      }`}
-                      aria-label={`Select message ${row.subject}`}
-                    >
-                      {isChecked ? (
-                        <CheckSquare className="h-4 w-4" />
-                      ) : (
-                        <Square className="h-4 w-4" />
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onToggleStar(row)}
-                      className={`rounded p-0.5 transition-colors ${
-                        row.flagged
-                          ? 'text-warning'
-                          : 'text-text-muted hover:text-warning dark:text-text-muted'
-                      }`}
-                      aria-label={row.flagged ? 'Remove star' : 'Star message'}
-                    >
-                      <Star
-                        className="h-4 w-4"
-                        fill={row.flagged ? 'currentColor' : 'none'}
-                      />
-                    </button>
-                  </div>
-
-                  {/* Message Summary Content */}
-                  <div className="min-w-0 flex-1">
-                    <div className="mb-0.5 flex items-center justify-between gap-2">
-                      <span
-                        className={`truncate text-sm ${
-                          !row.seen
-                            ? 'font-bold text-text'
-                            : 'font-medium text-text'
-                        }`}
-                      >
-                        {headline}
-                      </span>
-                      {/* The time, and the clip when there is one — the
-                          row's second line stays for the subject, so a row
-                          carries its facts at a glance. */}
-                      <span className="flex shrink-0 items-center gap-1.5 font-mono text-[11px] tabular-nums text-text-dim">
-                        {row.hasAttachment && (
-                          <Paperclip aria-label="has attachment" className="h-3 w-3" />
-                        )}
-                        {formatEmailTimestamp(row.receivedAt)}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-1.5">
-                      <div
-                        className={`min-w-0 truncate text-xs ${
-                          !row.seen
-                            ? 'font-semibold text-accent'
-                            : 'font-medium text-text'
-                        }`}
-                      >
-                        {row.subject || '(No subject)'}
-                      </div>
-                    </div>
-
-                    <p className="mt-0.5 truncate pr-8 text-xs text-text-muted">
-                      {row.preview || (showRecipient ? 'No content' : '')}
-                    </p>
-                  </div>
-
-                  {/* The row's contextual delete: it earns the row on hover
-                      and on keyboard focus, so the list stays quiet until
-                      the person is over the message that owns it. */}
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onTrash(row);
-                    }}
-                    data-tip={isTrash ? 'Delete forever' : 'Move to Trash'}
-                    className="tip-btn tip-below absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-text-dim opacity-0 transition-opacity hover:bg-danger-soft hover:text-danger focus-visible:opacity-100 group-hover:opacity-100"
-                    aria-label={isTrash ? `Delete ${row.subject} forever` : `Move ${row.subject} to Trash`}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </div>
-              );
-            })}
+                  row={row}
+                  showRecipient={showRecipient}
+                  isSelected={row.id === selectedId}
+                  isChecked={checkedIds.includes(row.id)}
+                  canArchive={canArchive}
+                  onSelect={() => onSelect(row)}
+                  onToggle={() => onCheckedIdsChange(
+                    checkedIds.includes(row.id)
+                      ? checkedIds.filter((id) => id !== row.id)
+                      : [...checkedIds, row.id],
+                  )}
+                  onStar={() => onToggleStar(row)}
+                  onTrash={() => onTrash(row)}
+                  onArchive={() => onArchive(row)}
+                  onRead={() => onToggleRead(row)}
+                />
+              ))}
+            </ul>
 
             {nextPosition !== null && !loading && (
               <div className="px-4 py-3 text-center">
                 <button
                   type="button"
                   onClick={onLoadOlder}
-                  className="rounded-lg px-4 py-2 text-xs font-medium text-text-muted hover:bg-surface-2 dark:text-text-muted dark:hover:bg-surface-2"
+                  className="rounded-lg px-4 py-2 text-xs font-medium text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink"
                 >
                   Load older messages
                 </button>
@@ -430,27 +442,256 @@ export function ListPane({
         )}
       </div>
 
-      {/* The shortcuts the list answers to — a quiet line, on the wide
-          screens where the keyboard is the point. */}
-      {checkedIds.length === 0 && (
-        <div className="flex shrink-0 flex-wrap items-center justify-center gap-x-4 gap-y-1 border-t border-rail bg-surface-2/60 px-3 py-1.5 text-[11px] text-text-dim lg:flex dark:border-rail">
-          <Hint key="jk" keys="j k" label="navigate" />
-          <Hint key="x" keys="x" label="select" />
-          <Hint key="s" keys="s" label="star" />
-          <Hint key="r" keys="r" label="read" />
-          <Hint key="d" keys="d" label="trash" />
-          <Hint key="c" keys="c" label="compose" />
-          <Hint key="/" keys="/" label="search" />
+      {/* The keyboard register, a quiet line where the keyboard is the
+          point. */}
+      {checkedIds.length === 0 && !loading && rows.length > 0 && (
+        <div className="hidden shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-1 border-t border-subtle-line bg-surface-app/40 px-3 py-1.5 text-[11px] text-ink-faint lg:flex dark:bg-surface-rail/40">
+          <Hint keys="j k" label="navigate" />
+          <Hint keys="x" label="select" />
+          <Hint keys="s" label="star" />
+          <Hint keys="r" label="read" />
+          <Hint keys="d" label="trash" />
+          <Hint keys="c" label="compose" />
+          <Hint keys="/" label="search" />
         </div>
       )}
     </section>
   );
 }
 
+/* The list's skeleton: the shape of the thing, before the thing. */
+function SkeletonRows() {
+  return (
+    <div aria-hidden className="divide-y divide-subtle-line">
+      {Array.from({ length: 6 }).map((_, index) => (
+        <div key={index} className="flex items-start gap-2.5 px-3 py-2.5">
+          <div className="h-8 w-8 shrink-0 animate-pulse rounded-full bg-surface-subtle" />
+          <div className="w-4 shrink-0" />
+          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+            <div className="flex items-center justify-between">
+              <div className="h-3.5 w-32 animate-pulse rounded bg-surface-subtle" />
+              <div className="h-3 w-10 animate-pulse rounded bg-surface-subtle" />
+            </div>
+            <div className="h-3 w-3/5 animate-pulse rounded bg-surface-subtle" />
+            <div className="h-3 w-4/5 animate-pulse rounded bg-surface-subtle/70" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/* The honest empties: what is here, and what to do, in one place. */
+function InboxEmptyState({
+  title,
+  hasSearch,
+  quickFilter,
+  onClearSearch,
+  onOpenCompose,
+  showCompose,
+}: {
+  title: string;
+  hasSearch: boolean;
+  quickFilter: QuickFilter;
+  onClearSearch: () => void;
+  onOpenCompose: () => void;
+  showCompose: boolean;
+}) {
+  const body =
+    quickFilter !== 'all'
+      ? 'Nothing in this view. Show all, or clear the search, and the messages will be back.'
+      : hasSearch
+        ? `Nothing in ${title.toLowerCase()} matches that search.`
+        : title === 'Inbox'
+          ? 'Messages that arrive for this mailbox will land here.'
+          : title === 'Sent'
+            ? 'Messages you send will stay here.'
+            : title === 'Drafts'
+              ? 'Save a half-written message and it will be waiting here.'
+              : `Messages filed under ${title.toLowerCase()} will appear here.`;
+
+  return (
+    <EmptyState
+      icon={<Inbox />}
+      title={hasSearch ? `No results in ${title}` : `No messages in ${title}`}
+      hint={body}
+      action={
+        hasSearch ? (
+          <Button variant="secondary" size="sm" onClick={onClearSearch}>
+            Clear search & filters
+          </Button>
+        ) : showCompose ? (
+          <Button variant="primary" size="sm" onClick={onOpenCompose}>
+            Compose Email
+          </Button>
+        ) : null
+      }
+    />
+  );
+}
+
+/* One message: compact, consistent, and its time earns its actions. */
+function MessageRow({
+  row,
+  showRecipient,
+  isSelected,
+  isChecked,
+  canArchive,
+  onSelect,
+  onToggle,
+  onStar,
+  onTrash,
+  onArchive,
+  onRead,
+}: {
+  row: MessageSummary;
+  showRecipient: boolean;
+  isSelected: boolean;
+  isChecked: boolean;
+  canArchive: boolean;
+  onSelect: () => void;
+  onToggle: () => void;
+  onStar: () => void;
+  onTrash: () => void;
+  onArchive: () => void;
+  onRead: () => void;
+}) {
+  const sender = row.from ?? { name: null, email: '(undisclosed)' };
+  const headline = showRecipient
+    ? `To: ${row.to[0]?.email ?? '(no recipient)'}`
+    : (sender.name ?? sender.email);
+
+  return (
+    <li
+      onClick={onSelect}
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onSelect();
+        }
+      }}
+      className={cn(
+        'group relative flex cursor-pointer items-start gap-2.5 px-3 py-2.5 transition-colors',
+        isSelected
+          ? 'bg-surface-selected'
+          : isChecked
+            ? 'bg-accent-subtle/50'
+            : !row.seen
+              ? 'bg-surface-primary hover:bg-surface-hover'
+              : 'bg-surface-subtle/60 hover:bg-surface-hover',
+      )}
+    >
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onToggle();
+        }}
+        aria-label={`Select message ${row.subject}`}
+        className={cn(
+          'mt-2 shrink-0 text-ink-faint transition-colors hover:text-ink',
+          isChecked && 'text-accent',
+        )}
+      >
+        {isChecked ? <Check className="h-3.5 w-3.5" /> : <Square className="h-3.5 w-3.5" />}
+      </button>
+
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onStar();
+        }}
+        aria-label={row.flagged ? 'Remove star' : 'Star message'}
+        className={cn(
+          'mt-2 shrink-0 transition-colors',
+          row.flagged ? 'text-warn' : 'text-ink-faint hover:text-warn',
+        )}
+      >
+        <Star className="h-4 w-4" fill={row.flagged ? 'currentColor' : 'none'} />
+      </button>
+
+      <SenderAvatar email={sender.email} initials={initialsFor(row.from)} size="sm" />
+
+      {/* The words: who, what, and the first of the message. */}
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2">
+          <span
+            className={cn(
+              'min-w-0 flex-1 truncate text-[13px]',
+              row.seen ? 'font-medium text-ink' : 'font-bold text-ink-strong',
+            )}
+          >
+            {headline}
+          </span>
+          {/* The time, which the quick actions replace on hover. */}
+          <span className="shrink-0 font-mono text-[11px] tabular-nums text-ink-faint group-hover:hidden">
+            {formatEmailTimestamp(row.receivedAt)}
+          </span>
+          <span
+            className="hidden shrink-0 items-center gap-0.5 group-hover:flex"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {canArchive && (
+              <button
+                type="button"
+                onClick={onArchive}
+                className="icon-btn h-6 w-6"
+                aria-label="Archive message"
+                data-tip="Archive"
+              >
+                <Archive className="h-3.5 w-3.5" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onRead}
+              className="icon-btn h-6 w-6"
+              aria-label={row.seen ? 'Mark as unread' : 'Mark as read'}
+              data-tip={row.seen ? 'Unread' : 'Read'}
+            >
+              {row.seen ? <Mail className="h-3.5 w-3.5" /> : <MailOpen className="h-3.5 w-3.5" />}
+            </button>
+            <button
+              type="button"
+              onClick={onTrash}
+              className="icon-btn h-6 w-6 hover:text-bad!"
+              aria-label="Move to trash"
+              data-tip="Trash"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          </span>
+        </div>
+
+        <div className="mt-0.5 flex items-center gap-1.5">
+          <span
+            className={cn(
+              'min-w-0 truncate text-xs',
+              row.seen ? 'text-ink' : 'font-semibold text-ink-strong',
+            )}
+          >
+            {row.subject || '(No subject)'}
+          </span>
+          {row.preview && (
+            <span className="min-w-0 truncate text-xs text-ink-muted">— {row.preview}</span>
+          )}
+          {row.hasAttachment && (
+            <span className="ml-auto shrink-0 text-ink-faint">
+              <Paperclip className="h-3 w-3" />
+            </span>
+          )}
+        </div>
+      </div>
+    </li>
+  );
+}
+
 function Hint({ keys, label }: { keys: string; label: string }) {
   return (
     <span className="inline-flex items-center gap-1">
-      <kbd className="rounded border border-rail bg-surface px-1 font-mono text-[10px] text-text-muted dark:border-rail-light dark:bg-surface-2">
+      <kbd className="rounded border border-hairline bg-surface-primary px-1 font-mono text-[10px] text-ink-muted dark:border-hairline dark:bg-surface-inset">
         {keys}
       </kbd>
       <span>{label}</span>

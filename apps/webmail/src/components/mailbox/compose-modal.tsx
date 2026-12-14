@@ -1,32 +1,41 @@
 'use client';
 
+import { useEffect, useRef, useState, type FormEvent, type DragEvent } from 'react';
 import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type DragEvent,
-  type FormEvent,
-} from 'react';
-import {
+  Clock,
   FileText,
   Film,
-  Image as ImageIcon,
-  Minus,
+  ImagePlus,
+  ImageIcon,
+  Maximize2,
+  Minimize2,
   Music,
   Paperclip,
-  Save,
-  Send,
+  Stamp,
+  Trash2,
   X,
+  Check,
+  Send,
 } from 'lucide-react';
 
-import {
-  ComposeAttachment,
-  getSettings,
-  MailboxApiError,
-  uploadAttachment,
-} from '@/lib/mailbox/api';
-import type { ComposeInitial, Identity } from '@/lib/mailbox/types';
+import { Button } from '@/components/mail/button';
+import { cn } from '@/components/mail/cn';
+import { fetchPart, getSettings, MailboxApiError, uploadAttachment } from '@/lib/mailbox/api';
+import type {
+  ComposeInitial,
+  Identity,
+  MailContact,
+} from '@/lib/mailbox/types';
+
+import { RecipientInput } from './recipient-input';
+import { RichTextEditor } from './rich-text-editor';
+
+export interface ComposeAttachment {
+  blobId: string;
+  filename: string;
+  contentType: string;
+  size: number;
+}
 
 export interface ComposePayload {
   /** The saved draft being edited; the app retires it after a send. */
@@ -36,7 +45,7 @@ export interface ComposePayload {
   bcc: string[];
   subject: string;
   text: string;
-  /** An HTML body to send alongside the text (e.g. a template). */
+  /** An HTML body to send alongside the text. */
   html?: string;
   identityId: string | null;
   attachments: ComposeAttachment[];
@@ -48,18 +57,14 @@ interface ComposeModalProps {
   identities: Identity[];
   initial: ComposeInitial | null;
   onClose: () => void;
-  /** Sends or saves; a draft save answers with the (possibly new) draft id. */
+  /** Sends or saves; a draft save answers with the (possibly new) id. */
   onSubmit: (
     payload: ComposePayload,
     target: ComposeTarget,
-  ) => Promise<{ draftId?: string }>;
+  ) => Promise<{ draftId?: string; suppressed?: string[] }>;
 }
 
-interface LocalAttachment {
-  blobId: string;
-  filename: string;
-  contentType: string;
-  size: number;
+interface LocalAttachment extends ComposeAttachment {
   /** A local object URL for a freshly uploaded file; null for prefill. */
   previewUrl: string | null;
   /** Prefilled from a draft being edited: it rides along, it does not go. */
@@ -68,12 +73,12 @@ interface LocalAttachment {
 
 const MAX_ATTACHMENTS = 8;
 const MAX_ATTACHMENT_BYTES = 6_000_000;
+const AUTOSAVE_MS = 10_000;
 
 // The picture-in-signature marker the settings view writes. The stored
 // block points at the picture's public URL, but that only renders where
 // the client will load remote images — so before sending we inline the
-// picture as a data: URI and the message carries its own face, which
-// every inbox (Gmail and friends) shows without a "display images" step.
+// picture as a data: URI and the message carries its own face.
 const AVATAR_OPEN = '<!-- fidscript:avatar -->';
 
 function blobToBase64(blob: Blob): Promise<string> {
@@ -88,12 +93,6 @@ function blobToBase64(blob: Blob): Promise<string> {
   });
 }
 
-/**
- * If the signature carries the picture block, fetch that identity's picture
- * and rewrite the <img> to a self-contained data: URI, so the face rides
- * in the message itself and renders in every client, not just ours.
- * Without a picture (or no block) the html passes through untouched.
- */
 async function embedAvatarInline(html: string, email?: string): Promise<string> {
   const start = html.indexOf(AVATAR_OPEN);
   if (start === -1) return html;
@@ -106,15 +105,15 @@ async function embedAvatarInline(html: string, email?: string): Promise<string> 
   } catch {
     return html;
   }
-  if (!response.ok) return html; // no picture on file — leave the block as is
+  if (!response.ok) return html;
   const blob = await response.blob();
   const b64 = await blobToBase64(blob);
   const uri = `data:${blob.type || 'image/png'};base64,${b64}`;
-  // Swap the <img src> only inside the marker block, so a real attachment
-  // or body image elsewhere is left alone.
   const end = html.indexOf('<!-- /fidscript:avatar -->', start);
   const blockEnd = end === -1 ? html.length : end + '<!-- /fidscript:avatar -->'.length;
-  const block = html.slice(start, blockEnd).replace(/(<img\b[^>]*\ssrc=")[^"]*(")/, `$1${uri}$2`);
+  const block = html
+    .slice(start, blockEnd)
+    .replace(/(<img\b[^>]*\ssrc=")[^"]*(")/, `$1${uri}$2`);
   return html.slice(0, start) + block + html.slice(blockEnd);
 }
 
@@ -127,14 +126,17 @@ function kindIcon(type: string) {
 }
 
 /**
- * The composer, in the shape of a professional mail client: a panel
- * floating out of the bottom-right corner — not a backdrop-blanked modal —
- * with Gmail's row grammar (From, To, + Cc + Bcc, Subject), attachment
- * chips, the signature toolbar, and a footer that sends.
+ * The composer: a window docked in the corner of the mail app, not a
+ * backdrop-blanked modal.
  *
- * Collapsing shrinks it to the corner bar, the way Gmail does; closing a
- * dirty message offers to keep, discard, or save. On the phone it is a
- * full-screen sheet, because that is where the thumb lives.
+ * The reference design's one idea, kept: writing a letter must never
+ * block reading mail. The window docks bottom-right, minimizes to a
+ * bar, and expands to the full reading room; on the phone it takes the
+ * screen, because that is where the thumb lives. The body is the
+ * rich-text surface, the recipients are chips with the book's people
+ * underneath them, and a draft saves itself every few seconds while it
+ * is being written — the honest way, against the real endpoint, saying
+ * what it does and does not keep.
  */
 export function ComposeModal({
   identities,
@@ -142,90 +144,90 @@ export function ComposeModal({
   onClose,
   onSubmit,
 }: ComposeModalProps) {
-  const editingDraft = Boolean(initial?.draftId);
-  const [draftId, setDraftId] = useState<string | undefined>(
-    initial?.draftId,
-  );
-  const [from, setFrom] = useState<string>(
-    identities.find((i) => i.isDefault)?.id ?? identities[0]?.id ?? '',
+  const draftId = initial?.draftId;
+  const from = initial?.mode === 'draft' ? identities[0]?.id ?? null : null;
+
+  const [identity, setIdentity] = useState<string>(
+    from ?? (identities.length === 1 ? identities[0].id : ''),
   );
   const [to, setTo] = useState(initial?.to ?? '');
   const [cc, setCc] = useState(initial?.cc ?? '');
-  const [showCc, setShowCc] = useState(Boolean(initial?.cc));
-  const [showBcc, setShowBcc] = useState(false);
   const [bcc, setBcc] = useState('');
   const [subject, setSubject] = useState(initial?.subject ?? '');
+  const [html, setHtml] = useState(initial?.html ?? '');
   const [text, setText] = useState(initial?.text ?? '');
-  const [attachments, setAttachments] = useState<LocalAttachment[]>(
-    (initial?.attachments ?? []).map((a) => ({
-      blobId: a.blobId,
-      filename: a.filename,
-      contentType: a.contentType,
-      size: a.size,
+  const [resetSignal, setResetSignal] = useState(0);
+  const [attachments, setAttachments] = useState<LocalAttachment[]>(() =>
+    (initial?.attachments ?? []).map((attachment) => ({
+      ...attachment,
       previewUrl: null,
-      locked: editingDraft,
+      locked: true,
     })),
   );
-  const [collapsed, setCollapsed] = useState(false);
-  const [isDragging, setIsDragging] = useState(false);
-  const [uploading, setUploading] = useState(false);
+  const [ccOpen, setCcOpen] = useState(false);
+  const [bccOpen, setBccOpen] = useState(false);
+  const [mode, setMode] = useState<'normal' | 'minimized' | 'expanded'>('normal');
+  const [dirty, setDirty] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [savedAt, setSavedAt] = useState<string | null>(null);
-
-  // A template, when the composer is opened from one: its HTML is what
-  // gets sent; the textarea carries the readable fallback.
-  const [templateHtml, setTemplateHtml] = useState(initial?.html ?? '');
-  const [templateName, setTemplateName] = useState(initial?.templateName ?? '');
-
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [saving, setSaving] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [contacts, setContacts] = useState<MailContact[]>([]);
+  const [showSignature, setShowSignature] = useState(false);
   const previewUrlsRef = useRef<string[]>([]);
-  const closeRef = useRef<() => void>(() => {});
+  const attachInputRef = useRef<HTMLInputElement>(null);
 
-  const activeIdentity = identities.find((i) => i.id === from) ?? null;
-  const signature = activeIdentity?.signatureText ?? null;
+  const activeIdentity = identities.find((item) => item.id === identity) ?? identities[0] ?? null;
+  const signatureHtml = activeIdentity?.signatureHtml ?? '';
 
-  const hasContent =
-    to.trim() !== '' ||
-    cc.trim() !== '' ||
-    bcc.trim() !== '' ||
-    subject.trim() !== '' ||
-    text.trim() !== '' ||
-    attachments.length > 0;
+  // The book, once, for the recipient autocomplete.
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/contacts')
+      .then((res) => res.json())
+      .then((body: { contacts?: MailContact[] }) => {
+        if (!cancelled && body.contacts) setContacts(body.contacts);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
-  const title = useMemo(() => {
-    switch (initial?.mode) {
-      case 'reply':
-        return 'Reply';
-      case 'forward':
-        return 'Forward';
-      case 'draft':
-        return 'Draft';
-      default:
-        return 'New message';
-    }
-  }, [initial?.mode]);
+  // The history: addresses already in the field, for the rest of the
+  // suggestions.
+  const history = [to, cc, bcc].flatMap((value) =>
+    value
+      .split(/[,;\n]/)
+      .map((address) => address.trim())
+      .filter(Boolean),
+  );
+
+  function markDirty() {
+    setDirty(true);
+  }
 
   function revokePreviews() {
     for (const url of previewUrlsRef.current) URL.revokeObjectURL(url);
     previewUrlsRef.current = [];
   }
 
-  function handleClose() {
-    if (hasContent) {
-      setConfirmDiscard(true);
-      return;
-    }
-    revokePreviews();
-    onClose();
-  }
-  closeRef.current = handleClose;
+  // Cmd/Ctrl+Enter sends, the way the design says a letter leaves. The
+  // listener is registered once and reads the latest handler through a
+  // ref, so it never acts on a stale body.
+  const handleSendRef = useRef<() => void>(() => {});
+  handleSendRef.current = () => void handleSend();
 
-  // Escape closes, the way a real compose does.
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') closeRef.current();
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+        e.preventDefault();
+        handleSendRef.current();
+      }
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -254,21 +256,12 @@ export function ComposeModal({
         if (previewUrl) previewUrlsRef.current.push(previewUrl);
         setAttachments((prev) => [
           ...prev,
-          {
-            blobId: attachment.blobId,
-            filename: attachment.filename,
-            contentType: attachment.contentType,
-            size: attachment.size,
-            previewUrl,
-            locked: false,
-          },
+          { ...attachment, previewUrl, locked: false },
         ]);
       }
     } catch (err) {
       setError(
-        err instanceof MailboxApiError || err instanceof Error
-          ? err.message
-          : 'An attachment could not be read.',
+        err instanceof Error ? err.message : 'An attachment could not be read.',
       );
     } finally {
       setUploading(false);
@@ -284,19 +277,12 @@ export function ComposeModal({
   function removeAttachment(index: number) {
     setAttachments((prev) => {
       const item = prev[index];
-      if (item?.previewUrl) {
+      if (item?.previewUrl && !item.locked) {
         URL.revokeObjectURL(item.previewUrl);
-        previewUrlsRef.current = previewUrlsRef.current.filter(
-          (u) => u !== item.previewUrl,
-        );
+        previewUrlsRef.current = previewUrlsRef.current.filter((u) => u !== item.previewUrl);
       }
       return prev.filter((_, i) => i !== index);
     });
-  }
-
-  function insertSignature() {
-    if (!signature) return;
-    setText((prev) => (prev.trim() ? `${prev.replace(/\n*$/, '')}\n\n${signature}` : signature));
   }
 
   function parseAddresses(value: string): string[] {
@@ -307,54 +293,44 @@ export function ComposeModal({
   }
 
   /**
-   * The body that actually goes out.
-   *
-   * The plain-text body is the default; a template carries its HTML. On top
-   * of either, the identity's HTML signature is appended — the profile
-   * photo travels this way, because JMAP submission does not append
-   * signatures itself. A mailbox with no signature set stays plain text,
-   * exactly as it always has.
+   * The bodies that actually go out: the rich-text surface's shadow,
+   * with the identity's HTML signature appended on top — JMAP
+   * submission does not append signatures itself. A mailbox with no
+   * signature stays exactly what was written.
    */
-  function buildOutboundHtml(signatureHtml: string): string | undefined {
-    if (templateHtml) {
-      return signatureHtml ? `${templateHtml}\n${signatureHtml}` : templateHtml;
-    }
-    if (!signatureHtml) return undefined;
-    const body = text
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/\n/g, '<br>');
-    return body ? `${body}\n${signatureHtml}` : signatureHtml;
+  function buildOutboundHtml(signature: string): string | undefined {
+    const body = html || text;
+    if (!body && !signature) return undefined;
+    const merged = signature ? `${body || ''}\n${signature}` : body;
+    return merged || undefined;
   }
 
   async function buildPayload(target: ComposeTarget): Promise<ComposePayload> {
     const toAddresses = parseAddresses(to);
     if (target === 'send' && toAddresses.length === 0) {
-      return Promise.reject(new Error('Enter at least one recipient in To.'));
+      throw new Error('Enter at least one recipient in To.');
     }
     // The signature may have been edited in Settings this very session;
     // the prop copy is a page-load snapshot, so the current one is the
     // source of truth for what rides out with the message.
-    let signatureHtml = activeIdentity?.signatureHtml ?? '';
+    let signature = activeIdentity?.signatureHtml ?? '';
     try {
       const fresh = await getSettings();
       const id =
-        fresh.identities.find((i) => i.id === from) ??
+        fresh.identities.find((i) => i.id === identity) ??
         fresh.identities.find((i) => i.isDefault) ??
         fresh.identities[0];
-      signatureHtml = id?.signatureHtml ?? signatureHtml;
+      signature = id?.signatureHtml ?? signature;
     } catch {
       /* keep the snapshot */
     }
-    // Outbound only: the sent copy inlines the picture (data: URI), so it
-    // renders for external recipients. A draft keeps the light URL form —
-    // it is inlined when the draft is actually sent.
-    const outboundHtml = buildOutboundHtml(signatureHtml);
-    const html =
+
+    const outboundHtml = buildOutboundHtml(signature);
+    const finalHtml =
       target === 'send' && outboundHtml
         ? await embedAvatarInline(outboundHtml, activeIdentity?.email)
         : outboundHtml;
+
     return {
       draftId,
       to: toAddresses,
@@ -362,8 +338,8 @@ export function ComposeModal({
       bcc: parseAddresses(bcc),
       subject: subject.trim(),
       text,
-      html,
-      identityId: from || null,
+      html: finalHtml,
+      identityId: identity || null,
       attachments: attachments.map(
         ({ blobId, filename, contentType, size }) => ({
           blobId,
@@ -377,406 +353,494 @@ export function ComposeModal({
 
   async function handleSend() {
     setError('');
+    setNotice('');
     setSubmitting(true);
     try {
       const payload = await buildPayload('send');
-      await onSubmit(payload, 'send');
-      revokePreviews();
-      onClose();
+      const result = await onSubmit(payload, 'send');
+      if (result.suppressed && result.suppressed.length > 0) {
+        setNotice(
+          `Sent, but ${result.suppressed.length} recipient${
+            result.suppressed.length > 1 ? 's were' : ' was'
+          } suppressed: ${result.suppressed.join(', ')}.`,
+        );
+      } else {
+        revokePreviews();
+        onClose();
+        return;
+      }
+      setDirty(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'The message could not be sent.');
+      if (err instanceof MailboxApiError && err.status === 429) {
+        setError(
+          'Sending was blocked by the volume guard while this mailbox warms up. ' +
+            err.message,
+        );
+      } else {
+        setError(err instanceof Error ? err.message : 'The message could not be sent.');
+      }
     } finally {
       setSubmitting(false);
     }
   }
 
-  async function handleSaveDraft() {
+  async function saveDraft(): Promise<string | null> {
     setError('');
-    setSubmitting(true);
+    setSaving(true);
     try {
       const payload = await buildPayload('draft');
       const res = await onSubmit(payload, 'draft');
-      if (res.draftId) setDraftId(res.draftId);
-      setSavedAt(
-        new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      );
+      if (res.draftId) {
+        // The draft now exists on the wire; subsequent autosaves update it.
+        setSavedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+      }
+      return res.draftId ?? null;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'The draft could not be saved.');
+      return null;
     } finally {
-      setSubmitting(false);
+      setSaving(false);
     }
   }
 
-  function handleFormSubmit(e: FormEvent) {
-    e.preventDefault();
-    void handleSend();
+  // The autosave: every few seconds, a dirty letter saves itself. It
+  // says what it kept — the draft's to/subject/bodies — and says, in
+  // the status line, that it did.
+  useEffect(() => {
+    if (!dirty) return;
+    const timer = window.setInterval(() => {
+      void saveDraft().then((id) => {
+        if (id) setDirty(false);
+      });
+    }, AUTOSAVE_MS);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dirty, to, cc, bcc, subject, html, text, attachments.length]);
+
+  function requestClose() {
+    if (confirmDiscard) {
+      revokePreviews();
+      onClose();
+      return;
+    }
+    if (dirty && (html || text || to || subject)) {
+      setConfirmDiscard(true);
+      return;
+    }
+    revokePreviews();
+    onClose();
   }
 
-  const rowLabel = 'w-14 shrink-0 pr-2 text-right text-xs font-medium text-text-muted';
-  const rowInput =
-    'min-w-0 flex-1 bg-transparent py-3.5 text-sm text-text placeholder:text-text-dim focus:outline-none dark:text-text';
-  const rowToggle =
-    'shrink-0 px-2 py-3.5 text-xs font-medium text-text-muted hover:text-accent dark:text-text-dim dark:hover:text-accent';
+  // The one-line status: what the draft keeps, and when it last did.
+  const statusLine = saving ? (
+    'Saving…'
+  ) : savedAt ? (
+    <span className="inline-flex items-center gap-1 text-ok">
+      <Check className="h-3 w-3" />
+      Draft saved {savedAt}
+    </span>
+  ) : null;
 
-  return (
-    <>
-      {collapsed ? (
-        // The corner bar: what Gmail leaves behind when the panel is
-        // minimized — expand, the subject, and the way out.
-        <div className="fixed bottom-0 right-0 z-50 flex h-9 w-full items-center gap-2 border-t border-rail bg-white px-3 shadow-lg dark:border-rail dark:bg-surface sm:w-auto sm:rounded-tl-xl sm:border sm:border-t-0 sm:border-l-0 sm:px-3">
-          <button
-            type="button"
-            onClick={() => setCollapsed(false)}
-            className="rounded p-1 text-text-muted hover:bg-surface-2 dark:text-text-dim dark:hover:bg-surface-2"
-            aria-label="Expand composer"
-            title="Expand"
-          >
-            <Minus className="h-4 w-4" />
-          </button>
-          <span className="min-w-0 flex-1 truncate text-xs font-medium text-text sm:flex-none">
-            {subject || title}
+  /* ── The dock bar: the minimized window. ── */
+  if (mode === 'minimized') {
+    return (
+      <div className="fixed bottom-0 right-4 z-50 w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-t-xl border border-b-0 border-hairline bg-surface-primary shadow-xl dark:border-hairline">
+        <div className="flex items-center gap-2.5 px-4 py-3">
+          <Stamp className="h-4 w-4 shrink-0 text-accent" />
+          <span className="min-w-0 flex-1 truncate text-xs font-medium text-ink-strong">
+            {subject || (initial?.mode ? `Editing: ${initial.subject}` : 'New Message')}
           </span>
           <button
             type="button"
-            onClick={handleClose}
-            className="rounded p-1 text-text-dim hover:bg-surface-2 hover:text-text dark:hover:bg-surface-2 dark:hover:text-text"
-            aria-label="Close composer"
-            title="Discard"
+            onClick={() => setMode('normal')}
+            className="icon-btn h-7 w-7"
+            aria-label="Restore the composer"
           >
-            <X className="h-4 w-4" />
+            <Maximize2 className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={requestClose}
+            className="icon-btn h-7 w-7"
+            aria-label="Close the composer"
+          >
+            <X className="h-3.5 w-3.5" />
           </button>
         </div>
-      ) : (
-        <div
-          className="fixed inset-0 z-50 sm:inset-auto sm:bottom-0 sm:right-0"
-          role="dialog"
-          aria-modal="true"
-          aria-label={title}
+      </div>
+    );
+  }
+
+  const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
+
+  return (
+    <div
+      className={cn(
+        'fixed z-50 flex flex-col overflow-hidden border border-hairline bg-surface-primary shadow-2xl dark:border-hairline',
+        isMobile
+          ? 'inset-0 w-full'
+          : mode === 'expanded'
+            ? 'inset-4 m-auto h-[90vh] w-[min(64rem,calc(100vw-2rem))]'
+            : 'bottom-0 right-5 h-[620px] max-h-[86vh] w-[600px] rounded-t-xl',
+      )}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Compose message"
+    >
+      {/* The title bar: the letter's name, its save state, its shape. */}
+      <div className="flex shrink-0 items-center gap-2 border-b border-subtle-line px-4 py-2.5">
+        <span className="min-w-0 flex-1 truncate text-xs font-semibold text-ink-strong">
+          {subject || (initial?.mode === 'draft' ? 'Saved draft' : 'New Message')}
+        </span>
+        <span className="shrink-0 text-[11px] text-ink-faint">{statusLine}</span>
+        <button
+          type="button"
+          onClick={() => setMode('minimized')}
+          className="icon-btn hidden h-7 w-7 md:inline-flex"
+          aria-label="Minimize the composer"
+          data-tip="Minimize"
         >
-          <div
-            className={`flex h-full w-full flex-col overflow-hidden bg-white shadow-2xl dark:bg-surface sm:pointer-events-auto sm:h-auto sm:max-h-[92vh] sm:w-[540px] sm:max-w-full sm:rounded-t-xl sm:border sm:border-b-0 sm:border-rail sm:dark:border-rail ${
-              isDragging ? 'ring-2 ring-accent' : ''
-            }`}
-            onDragOver={(e) => {
-              e.preventDefault();
-              setIsDragging(true);
-            }}
-            onDragLeave={() => setIsDragging(false)}
-            onDrop={handleDrop}
-          >
-            {/* Header */}
-            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-rail px-4 py-2.5 dark:border-rail">
-              <div className="flex min-w-0 items-center gap-2">
-                <h2 className="text-sm font-semibold text-text">
-                  {title}
-                </h2>
-                {templateName && (
-                  <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent ring-1 ring-accent/30 dark:bg-accent-soft dark:text-accent dark:ring-accent/40">
-                    Template: {templateName}
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center gap-0.5">
-                <button
-                  type="button"
-                  onClick={() => setCollapsed(true)}
-                  className="rounded p-1.5 text-text-muted hover:bg-surface-2 dark:text-text-dim dark:hover:bg-surface-2"
-                  aria-label="Minimize composer"
-                  title="Minimize"
-                >
-                  <Minus className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={handleClose}
-                  className="rounded p-1.5 text-text-muted hover:bg-surface-2 dark:text-text-dim dark:hover:bg-surface-2"
-                  aria-label="Close composer"
-                  title="Discard"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
+          <Minimize2 className="h-3.5 w-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={() => setMode(mode === 'expanded' ? 'normal' : 'expanded')}
+          className="icon-btn hidden h-7 w-7 md:inline-flex"
+          aria-label={mode === 'expanded' ? 'Restore the composer' : 'Expand the composer'}
+          data-tip={mode === 'expanded' ? 'Restore' : 'Expand'}
+        >
+          {mode === 'expanded' ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+        </button>
+        <button
+          type="button"
+          onClick={requestClose}
+          className="icon-btn h-7 w-7"
+          aria-label="Close the composer"
+        >
+          <X className="h-3.5 w-3.5" />
+        </button>
+      </div>
+
+      {/* The letter itself, with the drag-and-drop edge around it. */}
+      <div
+        onDragOver={(e) => {
+          e.preventDefault();
+          setIsDragging(true);
+        }}
+        onDragLeave={() => setIsDragging(false)}
+        onDrop={handleDrop}
+        className={cn(
+          'flex min-h-0 flex-1 flex-col overflow-y-auto',
+          isDragging && 'outline-2 outline-offset-[-4px] outline-accent',
+        )}
+      >
+        {/* From, when the account carries more than one face. */}
+        {identities.length > 1 && (
+          <div className="flex items-center gap-2 border-b border-subtle-line px-4 py-2">
+            <span className="w-10 shrink-0 text-right text-xs font-medium text-ink-faint">
+              From
+            </span>
+            <select
+              value={identity}
+              onChange={(e) => setIdentity(e.target.value)}
+              className="min-w-0 flex-1 rounded-md border border-hairline bg-surface-primary px-2 py-1.5 text-xs text-ink dark:bg-surface-primary"
+              aria-label="Send as"
+            >
+              {identities.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name || item.email} ({item.email})
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {/* The rows: To, +Cc +Bcc, Subject — Gmail's own grammar. */}
+        <div className="border-b border-subtle-line px-4">
+          <div className="flex items-center gap-2 py-1.5">
+            <span className="w-10 shrink-0 text-right text-xs font-medium text-ink-faint">
+              To
+            </span>
+            <div className="min-w-0 flex-1">
+              <RecipientInput
+                label="Recipients"
+                value={to}
+                onChange={(next) => {
+                  setTo(next);
+                  markDirty();
+                }}
+                contacts={contacts}
+                history={history}
+                placeholder="Add recipients"
+                autoFocus={mode === 'normal' && !isMobile}
+              />
             </div>
-
-            {/* Discard banner: the dirty message's three fates. */}
-            {confirmDiscard && (
-              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-accent/30 bg-accent-soft px-4 py-2.5 dark:border-accent/40 dark:bg-accent-soft">
-                <span className="text-xs text-accent dark:text-accent">
-                  This message is not saved. Keep it or discard it.
-                </span>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDiscard(false)}
-                    className="rounded px-2 py-1 text-xs font-semibold text-text hover:bg-white/80 dark:text-text dark:hover:bg-surface-2"
-                  >
-                    Keep writing
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleSaveDraft()}
-                    className="rounded px-2 py-1 text-xs font-semibold text-text hover:bg-white/80 dark:text-text dark:hover:bg-surface-2"
-                  >
-                    Save draft
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      revokePreviews();
-                      onClose();
-                    }}
-                    className="rounded px-2 py-1 text-xs font-semibold text-danger hover:bg-white/80 dark:text-danger dark:hover:bg-surface-2"
-                  >
-                    Discard
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {error && (
-              <div
-                role="alert"
-                className="shrink-0 border-b border-danger/30 bg-danger-soft px-4 py-2.5 text-xs font-medium text-danger dark:border-danger/40 dark:bg-danger-soft dark:text-danger"
-              >
-                {error}
-              </div>
-            )}
-
-            {/* The form */}
-            <form onSubmit={handleFormSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
-              <div className="scroll-area min-h-0 flex-1 overflow-y-auto">
-                {/* From — Gmail's first row; a picker only when the
-                    account has more than one identity. */}
-                {identities.length > 0 && (
-                  <div className="flex items-center border-b border-rail pl-4 dark:border-rail/60">
-                    {identities.length > 1 ? (
-                      <select
-                        value={from}
-                        onChange={(e) => setFrom(e.target.value)}
-                        aria-label="From"
-                        className="w-full cursor-pointer border-none bg-transparent py-2.5 text-xs font-medium text-text focus:outline-none dark:text-text"
-                      >
-                        {identities.map((identity) => (
-                          <option key={identity.id} value={identity.id}>
-                            {identity.name
-                              ? `${identity.name} <${identity.email}>`
-                              : identity.email}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <div className="w-full truncate py-2.5 text-xs font-medium text-text-muted">
-                        {activeIdentity?.name
-                          ? `${activeIdentity.name} <${activeIdentity.email}>`
-                          : activeIdentity?.email}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* To, with the Cc/Bcc affordance on the row itself. */}
-                <div className="border-b border-rail">
-                  <div className="flex items-center pl-4">
-                    <label htmlFor="compose-to" className={rowLabel}>
-                      To
-                    </label>
-                    <input
-                      id="compose-to"
-                      type="text"
-                      value={to}
-                      onChange={(e) => setTo(e.target.value)}
-                      placeholder="recipients"
-                      className={rowInput}
-                      autoComplete="off"
-                    />
-                    {!showCc && (
-                      <button
-                        type="button"
-                        onClick={() => setShowCc(true)}
-                        className={rowToggle}
-                      >
-                        + Cc
-                      </button>
-                    )}
-                    {!showBcc && (
-                      <button
-                        type="button"
-                        onClick={() => setShowBcc(true)}
-                        className={rowToggle}
-                      >
-                        + Bcc
-                      </button>
-                    )}
-                  </div>
-
-                  {showCc && (
-                    <div className="flex items-center border-t border-rail pl-4 dark:border-rail/60">
-                      <label htmlFor="compose-cc" className={rowLabel}>
-                        Cc
-                      </label>
-                      <input
-                        id="compose-cc"
-                        type="text"
-                        value={cc}
-                        onChange={(e) => setCc(e.target.value)}
-                        placeholder="cc recipients"
-                        className={rowInput}
-                        autoComplete="off"
-                      />
-                    </div>
-                  )}
-
-                  {showBcc && (
-                    <div className="flex items-center border-t border-rail pl-4 dark:border-rail/60">
-                      <label htmlFor="compose-bcc" className={rowLabel}>
-                        Bcc
-                      </label>
-                      <input
-                        id="compose-bcc"
-                        type="text"
-                        value={bcc}
-                        onChange={(e) => setBcc(e.target.value)}
-                        placeholder="bcc recipients"
-                        className={rowInput}
-                        autoComplete="off"
-                      />
-                    </div>
-                  )}
-                </div>
-
-                {/* Attachment chips, where Gmail keeps them: under the
-                    recipients, over the subject. */}
-                {attachments.length > 0 && (
-                  <div className="flex flex-wrap gap-2 border-b border-rail px-4 py-2.5 dark:border-rail/60">
-                    {attachments.map((attachment, index) => {
-                      const Icon = kindIcon(attachment.contentType);
-                      return (
-                        <span
-                          key={`${attachment.blobId}-${index}`}
-                          title={`${attachment.filename} — ${attachment.locked ? 'kept with this draft' : 'click × to remove'}`}
-                          className="group relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded border border-rail bg-surface-2 dark:border-rail-light dark:bg-canvas"
-                        >
-                          {attachment.previewUrl ? (
-                            <img
-                              src={attachment.previewUrl}
-                              alt={attachment.filename}
-                              className="h-full w-full object-cover"
-                            />
-                          ) : (
-                            <Icon className="h-5 w-5 text-text-muted" />
-                          )}
-                          {!attachment.locked && (
-                            <button
-                              type="button"
-                              onClick={() => removeAttachment(index)}
-                              className="absolute right-0.5 top-0.5 hidden h-4 w-4 items-center justify-center rounded-full bg-surface/70 text-white group-hover:flex"
-                              aria-label={`Remove ${attachment.filename}`}
-                            >
-                              <X className="h-3 w-3" />
-                            </button>
-                          )}
-                        </span>
-                      );
-                    })}
-                    <span className="self-center text-[11px] text-text-dim">
-                      {attachments.length} attachment
-                      {attachments.length === 1 ? '' : 's'}
-                      {attachments.some((a) => a.locked) &&
-                        ' (the draft’s are kept)'}
-                    </span>
-                  </div>
-                )}
-
-                {/* Subject */}
-                <div className="border-b border-rail pl-4 dark:border-rail">
-                  <label htmlFor="compose-subject" className={rowLabel}>
-                    Subject
-                  </label>
-                  <input
-                    id="compose-subject"
-                    type="text"
-                    value={subject}
-                    onChange={(e) => setSubject(e.target.value)}
-                    placeholder="Subject"
-                    className={`${rowInput} font-medium`}
-                    autoComplete="off"
-                  />
-                </div>
-
-                {/* Body */}
-                <textarea
-                  value={text}
-                  onChange={(e) => setText(e.target.value)}
-                  placeholder="Write your message"
-                  rows={10}
-                  className="min-h-[220px] w-full resize-y border-none bg-white p-4 text-sm leading-relaxed text-text placeholder:text-text-dim focus:outline-none dark:bg-surface dark:text-text"
+            <button
+              type="button"
+              onClick={() => setCcOpen((open) => !open)}
+              className="shrink-0 text-xs font-medium text-ink-muted transition-colors hover:text-accent"
+            >
+              + Cc
+            </button>
+            <button
+              type="button"
+              onClick={() => setBccOpen((open) => !open)}
+              className="shrink-0 text-xs font-medium text-ink-muted transition-colors hover:text-accent"
+            >
+              + Bcc
+            </button>
+          </div>
+          {ccOpen && (
+            <div className="flex items-center gap-2 pb-1.5">
+              <span className="w-10 shrink-0 text-right text-xs font-medium text-ink-faint">
+                Cc
+              </span>
+              <div className="min-w-0 flex-1">
+                <RecipientInput
+                  label="Cc recipients"
+                  value={cc}
+                  onChange={(next) => {
+                    setCc(next);
+                    markDirty();
+                  }}
+                  contacts={contacts}
+                  history={history}
                 />
               </div>
+            </div>
+          )}
+          {bccOpen && (
+            <div className="flex items-center gap-2 pb-1.5">
+              <span className="w-10 shrink-0 text-right text-xs font-medium text-ink-faint">
+                Bcc
+              </span>
+              <div className="min-w-0 flex-1">
+                <RecipientInput
+                  label="Bcc recipients"
+                  value={bcc}
+                  onChange={setBcc}
+                  contacts={contacts}
+                  history={history}
+                />
+              </div>
+            </div>
+          )}
+          <div className="flex items-center gap-2 py-1.5">
+            <span className="w-10 shrink-0 text-right text-xs font-medium text-ink-faint">
+              Subj
+            </span>
+            <input
+              type="text"
+              value={subject}
+              onChange={(e) => {
+                setSubject(e.target.value);
+                markDirty();
+              }}
+              placeholder="Subject"
+              aria-label="Subject"
+              className="min-w-0 flex-1 bg-transparent py-1.5 text-sm text-ink-strong outline-none placeholder:text-ink-faint"
+            />
+          </div>
+        </div>
 
-              {/* Toolbar: what the mail row keeps under the body. */}
-              <div className="flex shrink-0 flex-wrap items-center gap-1 border-t border-rail bg-surface-2 px-3 py-1.5 dark:border-rail dark:bg-canvas">
-                {signature && (
-                  <button
-                    type="button"
-                    onClick={insertSignature}
-                    className="rounded px-2.5 py-1.5 text-xs font-medium text-text-muted hover:bg-surface-3/70 dark:text-text-muted dark:hover:bg-surface-2"
-                    title="Insert your signature"
+        {/* The letterhead row: the signature's switch and its stamp. */}
+        <div className="flex items-center justify-between gap-2 border-b border-subtle-line px-4 py-2">
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-ink-muted">
+            <input
+              type="checkbox"
+              checked={showSignature}
+              onChange={(e) => setShowSignature(e.target.checked)}
+              className="h-3.5 w-3.5 accent-accent"
+            />
+            <Stamp className="h-3.5 w-3.5 text-accent" />
+            Signature
+          </label>
+          <span className="inline-flex items-center gap-1 text-[11px] text-ink-faint">
+            <Clock className="h-3 w-3" />
+            Autosaves every 10s
+          </span>
+        </div>
+
+        {/* The body: one rich surface, the letter's own type. */}
+        <div className="min-h-0 flex-1 px-4 py-3">
+          <RichTextEditor
+            key={resetSignal}
+            initialHtml={html}
+            initialText={text}
+            resetSignal={resetSignal}
+            onChange={(next) => {
+              setHtml(next.html);
+              setText(next.text);
+              markDirty();
+            }}
+          />
+          {showSignature && signatureHtml && (
+            <button
+              type="button"
+              onClick={() => {
+                setHtml((prev) => (prev ? `${prev}\n${signatureHtml}` : signatureHtml));
+                setResetSignal((signal) => signal + 1);
+                markDirty();
+              }}
+              className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-hairline px-2.5 py-1 text-[11px] font-medium text-ink-muted transition-colors hover:text-accent"
+            >
+              <Stamp className="h-3 w-3" />
+              Insert signature
+            </button>
+          )}
+        </div>
+
+        {/* The attachment chips, the tray the drag-and-drop feeds. */}
+        {attachments.length > 0 && (
+          <div className="px-4 pb-2">
+            <div className="flex flex-wrap gap-2">
+              {attachments.map((attachment, index) => {
+                const Icon = kindIcon(attachment.contentType);
+                return (
+                  <span
+                    key={`${attachment.blobId}-${index}`}
+                    className="inline-flex max-w-[220px] items-center gap-2 rounded-lg border border-hairline bg-surface-subtle/60 px-2.5 py-1.5 text-xs dark:bg-surface-inset"
                   >
-                    Insert signature
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={uploading || attachments.length >= MAX_ATTACHMENTS}
-                  className="inline-flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-medium text-text-muted hover:bg-surface-3/70 disabled:opacity-50 dark:text-text-muted dark:hover:bg-surface-2"
-                  title="Attach files"
-                >
-                  <Paperclip className="h-3.5 w-3.5" />
-                  {uploading ? 'Attaching…' : 'Attach files'}
-                </button>
-                {savedAt && (
-                  <span className="ml-auto font-mono text-[11px] tabular-nums text-emerald-600 dark:text-emerald-400">
-                    Draft saved {savedAt}
+                    {attachment.previewUrl ? (
+                      <img
+                        src={attachment.previewUrl}
+                        alt=""
+                        className="h-8 w-8 shrink-0 rounded object-cover"
+                      />
+                    ) : (
+                      <Icon className="h-4 w-4 shrink-0 text-accent" />
+                    )}
+                    <span className="min-w-0 truncate text-ink">
+                      {attachment.filename}
+                    </span>
+                    {!attachment.locked && (
+                      <button
+                        type="button"
+                        onClick={() => removeAttachment(index)}
+                        className="shrink-0 text-ink-faint hover:text-bad"
+                        aria-label={`Remove ${attachment.filename}`}
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                   </span>
-                )}
-              </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
-              <input
-                ref={fileInputRef}
-                type="file"
-                multiple
-                onChange={(e) => {
-                  void processFiles(e.target.files);
-                  e.target.value = '';
+        {/* The send row. */}
+        <div className="mt-auto flex items-center gap-2 border-t border-subtle-line px-4 py-3">
+          <Button variant="primary" size="sm" loading={submitting} onClick={() => void handleSend()}>
+            <Send className="h-3.5 w-3.5" />
+            Send
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={saving}
+            onClick={() => void saveDraft().then(() => setConfirmDiscard(false))}
+          >
+            Save draft
+          </Button>
+          <button
+            type="button"
+            onClick={() => attachInputRef.current?.click()}
+            className="icon-btn"
+            aria-label="Add attachments"
+            data-tip="Attach"
+          >
+            <Paperclip className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setConfirmDiscard(true)}
+            className="icon-btn hover:text-bad!"
+            aria-label="Discard"
+            data-tip="Discard"
+          >
+            <Trash2 className="h-4 w-4" />
+          </button>
+          <input
+            ref={attachInputRef}
+            type="file"
+            multiple
+            className="hidden"
+            onChange={(e) => {
+              void processFiles(e.target.files);
+              e.target.value = '';
+            }}
+          />
+          <div className="ml-auto flex flex-col items-end gap-1">
+            {notice && (
+              <span className="max-w-[280px] rounded-md bg-warn-subtle px-2 py-1 text-[11px] text-warn">
+                {notice}
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* The discard question, on its own: keep, save, or let go. */}
+      {confirmDiscard && (
+        <div
+          className="absolute inset-0 z-10 flex items-center justify-center bg-surface-app/70 p-6 backdrop-blur-[1px] dark:bg-surface-app/85"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-sm rounded-card border border-hairline bg-surface-primary p-5 shadow-xl dark:border-hairline">
+            <h3 className="font-display text-sm font-semibold text-ink-strong">
+              Discard this message?
+            </h3>
+            <p className="mt-1.5 text-xs leading-relaxed text-ink-muted">
+              It has not been sent or saved. Saving keeps it as a draft;
+              discarding lets it go.
+            </p>
+            <div className="mt-4 flex flex-wrap justify-end gap-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  revokePreviews();
+                  onClose();
                 }}
-                className="hidden"
-              />
-
-              {/* Footer: the send side. */}
-              <div className="flex shrink-0 items-center justify-between gap-3 border-t border-rail bg-surface-2 px-3 py-2.5 dark:border-rail dark:bg-canvas">
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={() => void handleSaveDraft()}
-                  className="inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-medium text-text-muted hover:bg-surface-3/70 disabled:opacity-50 dark:text-text-muted dark:hover:bg-surface-2"
-                >
-                  <Save className="h-3.5 w-3.5" />
-                  <span>Save draft</span>
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="inline-flex min-w-[64px] items-center justify-center gap-1.5 rounded-md bg-accent px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-accent-hover disabled:opacity-60"
-                >
-                  <Send className="h-3.5 w-3.5" />
-                  <span>{submitting ? 'Sending…' : 'Send'}</span>
-                </button>
-              </div>
-            </form>
+              >
+                Discard
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                loading={saving}
+                onClick={() => {
+                  void saveDraft().then(() => {
+                    revokePreviews();
+                    onClose();
+                  });
+                }}
+              >
+                Save draft
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => setConfirmDiscard(false)}
+              >
+                Keep writing
+              </Button>
+            </div>
           </div>
         </div>
       )}
-    </>
+
+      {error && (
+        <div
+          role="alert"
+          className="border-t border-bad-subtle bg-bad-subtle px-4 py-2 text-xs font-medium text-bad"
+        >
+          {error}
+        </div>
+      )}
+    </div>
   );
 }

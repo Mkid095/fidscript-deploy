@@ -226,19 +226,19 @@ export function TemplatesView({ email, onUseInComposer }: TemplatesViewProps) {
     : templates;
 
   return (
-    <div className="scroll-area h-full overflow-y-auto bg-canvas">
+    <div className="scroll-area h-full overflow-y-auto bg-surface-app">
       <div className="mx-auto max-w-6xl space-y-6 p-5 sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="font-display text-2xl font-bold tracking-tight text-text">
+            <h1 className="font-display text-2xl font-bold tracking-tight text-ink">
               Templates
             </h1>
-            <p className="mt-1 text-sm text-text-muted">
+            <p className="mt-1 text-sm text-ink-muted">
               Email-safe HTML you build once and send many times — or start from.
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-rail bg-white px-3 py-2 text-xs font-semibold text-text transition-colors hover:bg-surface-2 dark:border-rail-light dark:bg-surface dark:text-text dark:hover:bg-surface-2">
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-hairline bg-surface-primary px-3 py-2 text-xs font-semibold text-ink transition-colors hover:bg-surface-subtle dark:border-hairline dark:bg-surface-primary dark:text-ink dark:hover:bg-surface-subtle">
               <Upload className="h-3.5 w-3.5 text-accent" />
               <span>Import HTML</span>
               <input
@@ -267,19 +267,19 @@ export function TemplatesView({ email, onUseInComposer }: TemplatesViewProps) {
         {error && (
           <div
             role="alert"
-            className="rounded-lg border border-danger/30 bg-danger-soft px-3.5 py-2.5 text-xs font-medium text-danger dark:border-danger/30 dark:bg-danger-soft dark:text-danger"
+            className="rounded-lg border border-danger/30 bg-bad-subtle px-3.5 py-2.5 text-xs font-medium text-bad dark:border-danger/30 dark:bg-bad-subtle dark:text-bad"
           >
             {error}
           </div>
         )}
 
-        <section className="rounded-xl border border-rail bg-white p-4 dark:border-rail dark:bg-surface">
+        <section className="rounded-xl border border-hairline bg-surface-primary p-4 dark:border-hairline dark:bg-surface-primary">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="font-display text-sm font-semibold text-text">
+              <h2 className="font-display text-sm font-semibold text-ink">
                 Signature
               </h2>
-              <p className="mt-0.5 text-xs text-text-muted">
+              <p className="mt-0.5 text-xs text-ink-muted">
                 The composer&apos;s &ldquo;Insert signature&rdquo; button pastes this under
                 your message.
               </p>
@@ -295,14 +295,14 @@ export function TemplatesView({ email, onUseInComposer }: TemplatesViewProps) {
             </button>
           </div>
           {signature === null ? (
-            <p className="mt-3 text-xs text-text-dim">Loading your signature…</p>
+            <p className="mt-3 text-xs text-ink-faint">Loading your signature…</p>
           ) : (
             <textarea
               value={signature}
               onChange={(e) => setSignature(e.target.value)}
               rows={3}
               placeholder={'Best regards,\nYour name'}
-              className="mt-3 w-full rounded-lg border border-rail bg-surface-2 p-3 text-sm text-text placeholder:text-text-dim focus:outline-none focus:ring-2 focus:ring-accent dark:border-rail-light dark:bg-canvas dark:text-text"
+              className="mt-3 w-full rounded-lg border border-hairline bg-surface-subtle p-3 text-sm text-ink placeholder:text-ink-faint focus:outline-none focus:ring-2 focus:ring-accent dark:border-hairline dark:bg-surface-app dark:text-ink"
             />
           )}
           {signatureNotice && (
@@ -313,7 +313,7 @@ export function TemplatesView({ email, onUseInComposer }: TemplatesViewProps) {
           {signatureError && (
             <div
               role="alert"
-              className="mt-2 rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-xs font-medium text-danger dark:border-danger/30 dark:bg-danger-soft dark:text-danger"
+              className="mt-2 rounded-lg border border-danger/30 bg-bad-subtle px-3 py-2 text-xs font-medium text-bad dark:border-danger/30 dark:bg-bad-subtle dark:text-bad"
             >
               {signatureError}
             </div>
@@ -330,7 +330,7 @@ export function TemplatesView({ email, onUseInComposer }: TemplatesViewProps) {
                 className={`rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
                   categoryFilter === ''
                     ? 'bg-accent text-white'
-                    : 'bg-white text-text-muted ring-1 ring-rail hover:bg-surface-2 dark:text-text-muted dark:ring-rail-light dark:hover:bg-surface-2'
+                    : 'bg-surface-primary text-ink-muted ring-1 ring-rail hover:bg-surface-subtle dark:text-ink-muted dark:ring-rail-light dark:hover:bg-surface-subtle'
                 }`}
               >
                 All
@@ -343,7 +343,7 @@ export function TemplatesView({ email, onUseInComposer }: TemplatesViewProps) {
                   className={`rounded-full px-3 py-1.5 text-xs font-medium capitalize transition-colors ${
                     categoryFilter === c
                       ? 'bg-accent text-white'
-                      : 'bg-white text-text-muted ring-1 ring-rail hover:bg-surface-2 dark:text-text-muted dark:ring-rail-light dark:hover:bg-surface-2'
+                      : 'bg-surface-primary text-ink-muted ring-1 ring-rail hover:bg-surface-subtle dark:text-ink-muted dark:ring-rail-light dark:hover:bg-surface-subtle'
                   }`}
                 >
                   {c}
@@ -352,14 +352,14 @@ export function TemplatesView({ email, onUseInComposer }: TemplatesViewProps) {
             </div>
 
             {loading ? (
-              <p className="text-sm text-text-dim">Loading…</p>
+              <p className="text-sm text-ink-faint">Loading…</p>
             ) : shown.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-rail bg-surface/50 p-8 text-center dark:border-rail-light dark:bg-surface/40">
-                <LayoutTemplate className="mx-auto mb-2 h-6 w-6 text-text-muted dark:text-text-muted" />
-                <p className="text-sm font-medium text-text-muted">
+              <div className="rounded-xl border border-dashed border-hairline bg-surface-primary/50 p-8 text-center dark:border-hairline dark:bg-surface-primary/40">
+                <LayoutTemplate className="mx-auto mb-2 h-6 w-6 text-ink-muted dark:text-ink-muted" />
+                <p className="text-sm font-medium text-ink-muted">
                   No templates here yet
                 </p>
-                <p className="mt-1 text-xs text-text-dim">
+                <p className="mt-1 text-xs text-ink-faint">
                   Create one, or take a starter set from the editor.
                 </p>
               </div>
@@ -369,18 +369,18 @@ export function TemplatesView({ email, onUseInComposer }: TemplatesViewProps) {
                   <li
                     key={t.id}
                     onClick={() => open(t)}
-                    className={`group cursor-pointer rounded-xl border bg-white p-3.5 transition-colors dark:bg-surface ${
+                    className={`group cursor-pointer rounded-xl border bg-surface-primary p-3.5 transition-colors dark:bg-surface-primary ${
                       active?.id === t.id
                         ? 'border-accent ring-1 ring-accent/40'
-                        : 'border-rail hover:border-accent/50 dark:border-rail dark:hover:border-accent/50'
+                        : 'border-hairline hover:border-accent/50 dark:border-hairline dark:hover:border-accent/50'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-text">
+                        <p className="truncate text-sm font-semibold text-ink">
                           {t.name}
                         </p>
-                        <p className="text-xs capitalize text-text-dim">{t.category}</p>
+                        <p className="text-xs capitalize text-ink-faint">{t.category}</p>
                       </div>
                       <div
                         className="flex shrink-0 items-center gap-2 text-xs"
@@ -396,7 +396,7 @@ export function TemplatesView({ email, onUseInComposer }: TemplatesViewProps) {
                         <button
                           type="button"
                           onClick={() => download(t)}
-                          className="rounded-md px-2 py-1 font-medium text-text-muted hover:bg-surface-2 dark:text-text-dim dark:hover:bg-surface-2"
+                          className="rounded-md px-2 py-1 font-medium text-ink-muted hover:bg-surface-subtle dark:text-ink-faint dark:hover:bg-surface-subtle"
                         >
                           Export
                         </button>
@@ -409,9 +409,9 @@ export function TemplatesView({ email, onUseInComposer }: TemplatesViewProps) {
           </section>
 
           {/* The designer */}
-          <section className="rounded-xl border border-rail bg-white p-4 sm:p-5 dark:border-rail dark:bg-surface">
+          <section className="rounded-xl border border-hairline bg-surface-primary p-4 sm:p-5 dark:border-hairline dark:bg-surface-primary">
             <div className="mb-3 flex items-center justify-between gap-3">
-              <h2 className="font-display text-sm font-bold text-text">
+              <h2 className="font-display text-sm font-bold text-ink">
                 {active?.id ? 'Edit template' : 'New template'}
               </h2>
               {onUseInComposer && (
@@ -438,7 +438,7 @@ export function TemplatesView({ email, onUseInComposer }: TemplatesViewProps) {
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="mb-1 block text-xs font-medium text-text-muted">
+                <label className="mb-1 block text-xs font-medium text-ink-muted">
                   Name
                 </label>
                 <input
@@ -446,17 +446,17 @@ export function TemplatesView({ email, onUseInComposer }: TemplatesViewProps) {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Template name"
-                  className="w-full rounded-lg border border-rail bg-surface-2 px-3 py-2 text-sm text-text focus:outline-none focus:ring-2 focus:ring-accent dark:border-rail-light dark:bg-canvas dark:text-text"
+                  className="w-full rounded-lg border border-hairline bg-surface-subtle px-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-accent dark:border-hairline dark:bg-surface-app dark:text-ink"
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-text-muted">
+                <label className="mb-1 block text-xs font-medium text-ink-muted">
                   Category
                 </label>
                 <select
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
-                  className="w-full cursor-pointer rounded-lg border border-rail bg-surface-2 px-3 py-2 text-sm text-text focus:outline-none focus:ring-2 focus:ring-accent dark:border-rail-light dark:bg-canvas dark:text-text"
+                  className="w-full cursor-pointer rounded-lg border border-hairline bg-surface-subtle px-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-accent dark:border-hairline dark:bg-surface-app dark:text-ink"
                 >
                   {categories.map((c) => (
                     <option key={c} value={c}>
@@ -467,7 +467,7 @@ export function TemplatesView({ email, onUseInComposer }: TemplatesViewProps) {
               </div>
             </div>
 
-            <div className="my-3 flex items-center gap-1 rounded-lg bg-surface-2 p-1 dark:bg-surface-2">
+            <div className="my-3 flex items-center gap-1 rounded-lg bg-surface-subtle p-1 dark:bg-surface-subtle">
               {(['rich', 'blocks', 'source'] as Mode[]).map((m) => (
                 <button
                   key={m}
@@ -475,8 +475,8 @@ export function TemplatesView({ email, onUseInComposer }: TemplatesViewProps) {
                   onClick={() => setMode(m)}
                   className={`flex-1 rounded-md px-3 py-1.5 text-xs font-medium capitalize transition-colors ${
                     mode === m
-                      ? 'bg-white text-accent shadow-xs dark:bg-surface dark:text-accent'
-                      : 'text-text-muted dark:text-text-dim'
+                      ? 'bg-surface-primary text-accent shadow-xs dark:bg-surface-primary dark:text-accent'
+                      : 'text-ink-muted dark:text-ink-faint'
                   }`}
                 >
                   {m === 'rich' ? 'Rich text' : m === 'blocks' ? 'Blocks' : 'HTML source'}
@@ -501,22 +501,22 @@ export function TemplatesView({ email, onUseInComposer }: TemplatesViewProps) {
                   onChange={(e) => setHtml(e.target.value)}
                   rows={10}
                   spellCheck={false}
-                  className="w-full rounded-lg border border-rail bg-surface-2 p-3 font-mono text-xs text-text focus:outline-none focus:ring-2 focus:ring-accent dark:border-rail-light dark:bg-canvas dark:text-text"
+                  className="w-full rounded-lg border border-hairline bg-surface-subtle p-3 font-mono text-xs text-ink focus:outline-none focus:ring-2 focus:ring-accent dark:border-hairline dark:bg-surface-app dark:text-ink"
                 />
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-text-dim">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-faint">
                   Preview (sandboxed — no scripts, no session)
                 </p>
                 <iframe
                   title="Template preview"
                   sandbox=""
                   srcDoc={html}
-                  className="h-52 w-full rounded-lg border border-rail bg-white dark:border-rail-light"
+                  className="h-52 w-full rounded-lg border border-hairline bg-surface-primary dark:border-hairline"
                 />
               </div>
             ) : null}
 
             <div className="mt-3">
-              <label className="mb-1 block text-xs font-medium text-text-muted">
+              <label className="mb-1 block text-xs font-medium text-ink-muted">
                 Plain-text alternative
               </label>
               <textarea
@@ -524,11 +524,11 @@ export function TemplatesView({ email, onUseInComposer }: TemplatesViewProps) {
                 onChange={(e) => setText(e.target.value)}
                 rows={3}
                 placeholder="What readers without HTML see."
-                className="w-full rounded-lg border border-rail bg-surface-2 p-2.5 text-sm text-text placeholder:text-text-dim focus:outline-none focus:ring-2 focus:ring-accent dark:border-rail-light dark:bg-canvas dark:text-text"
+                className="w-full rounded-lg border border-hairline bg-surface-subtle p-2.5 text-sm text-ink placeholder:text-ink-faint focus:outline-none focus:ring-2 focus:ring-accent dark:border-hairline dark:bg-surface-app dark:text-ink"
               />
             </div>
 
-            <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-rail pt-3 dark:border-rail">
+            <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-hairline pt-3 dark:border-hairline">
               <button
                 type="button"
                 disabled={busy || !name.trim()}
@@ -544,7 +544,7 @@ export function TemplatesView({ email, onUseInComposer }: TemplatesViewProps) {
                 onClick={() =>
                   void sendTest({ name, html, text })
                 }
-                className="inline-flex items-center gap-1.5 rounded-lg border border-rail bg-white px-4 py-2 text-xs font-medium text-text transition-colors hover:bg-surface-2 disabled:opacity-50 dark:border-rail-light dark:bg-surface dark:text-text dark:hover:bg-surface-2"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-surface-primary px-4 py-2 text-xs font-medium text-ink transition-colors hover:bg-surface-subtle disabled:opacity-50 dark:border-hairline dark:bg-surface-primary dark:text-ink dark:hover:bg-surface-subtle"
               >
                 <Send className="h-3.5 w-3.5" />
                 <span>Test-send to me</span>
@@ -553,7 +553,7 @@ export function TemplatesView({ email, onUseInComposer }: TemplatesViewProps) {
                 <button
                   type="button"
                   onClick={() => download({ id: '', name, category, html, text, createdBy: email })}
-                  className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-text-muted transition-colors hover:bg-surface-2 dark:text-text-dim dark:hover:bg-surface-2"
+                  className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-ink-muted transition-colors hover:bg-surface-subtle dark:text-ink-faint dark:hover:bg-surface-subtle"
                 >
                   <Download className="h-3.5 w-3.5" />
                   <span>Export</span>
@@ -628,26 +628,26 @@ function RichEditor({ value, onChange }: { value: string; onChange: (html: strin
 
   return (
     <div>
-      <div className="mb-2 flex flex-wrap gap-1 rounded-lg border border-rail bg-surface-2 p-1.5 dark:border-rail-light dark:bg-canvas">
+      <div className="mb-2 flex flex-wrap gap-1 rounded-lg border border-hairline bg-surface-subtle p-1.5 dark:border-hairline dark:bg-surface-app">
         {tools.map(([cmd, label]) => (
           <button
             key={cmd}
             type="button"
             onClick={() => exec(cmd)}
-            className="rounded border border-rail bg-white px-2.5 py-1 text-xs text-text-muted transition-colors hover:bg-surface-2 dark:border-rail-light dark:bg-surface dark:text-text-muted dark:hover:bg-surface-2"
+            className="rounded border border-hairline bg-surface-primary px-2.5 py-1 text-xs text-ink-muted transition-colors hover:bg-surface-subtle dark:border-hairline dark:bg-surface-primary dark:text-ink-muted dark:hover:bg-surface-subtle"
           >
             {label}
           </button>
         ))}
       </div>
-      {ready ? null : <p className="py-2 text-xs text-text-dim">Opening the editor…</p>}
+      {ready ? null : <p className="py-2 text-xs text-ink-faint">Opening the editor…</p>}
       <iframe
         ref={frame}
         title="Rich email editor"
         sandbox="allow-scripts"
-        className="min-h-[220px] w-full rounded-lg border border-rail bg-white dark:border-rail-light"
+        className="min-h-[220px] w-full rounded-lg border border-hairline bg-surface-primary dark:border-hairline"
       />
-      <p className="mt-1.5 text-[11px] text-text-dim">
+      <p className="mt-1.5 text-[11px] text-ink-faint">
         Paste is fine — the frame cannot touch this application. On save, the
         HTML is sanitised before it is stored.
       </p>
@@ -679,7 +679,7 @@ function BlockBuilder({
               className={`rounded-md px-2.5 py-1 text-xs capitalize transition-colors ${
                 block.kind === kind
                   ? 'bg-accent text-white'
-                  : 'border border-rail bg-white text-text-muted hover:bg-surface-2 dark:border-rail-light dark:bg-surface dark:text-text-muted dark:hover:bg-surface-2'
+                  : 'border border-hairline bg-surface-primary text-ink-muted hover:bg-surface-subtle dark:border-hairline dark:bg-surface-primary dark:text-ink-muted dark:hover:bg-surface-subtle'
               }`}
             >
               {kind}
@@ -699,8 +699,8 @@ function BlockBuilder({
         Add block
       </button>
       {blocks.length ? (
-        <div className="rounded-lg border border-rail bg-surface-2 p-3 dark:border-rail-light dark:bg-canvas">
-          <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-text-dim">
+        <div className="rounded-lg border border-hairline bg-surface-subtle p-3 dark:border-hairline dark:bg-surface-app">
+          <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-ink-faint">
             {blocks.length} block{blocks.length === 1 ? '' : 's'}
           </p>
           <button
@@ -719,12 +719,12 @@ function BlockBuilder({
 function BlockFields({ block, setBlock }: { block: Block; setBlock: (b: Block) => void }) {
   const set = (patch: Partial<Block>) => setBlock({ ...block, ...patch });
   const input =
-    'w-full rounded-lg border border-rail bg-surface-2 px-3 py-2 text-sm text-text focus:outline-none focus:ring-2 focus:ring-accent dark:border-rail-light dark:bg-canvas dark:text-text';
+    'w-full rounded-lg border border-hairline bg-surface-subtle px-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-accent dark:border-hairline dark:bg-surface-app dark:text-ink';
   return (
     <div className="grid grid-cols-2 gap-2">
       {(block.kind === 'heading' || block.kind === 'text') && (
         <div className="col-span-2">
-          <label className="mb-1 block text-xs font-medium text-text-muted">
+          <label className="mb-1 block text-xs font-medium text-ink-muted">
             {block.kind === 'heading' ? 'Heading' : 'Text'}
           </label>
           <input

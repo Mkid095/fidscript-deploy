@@ -278,13 +278,21 @@ export function saveFilterRules(
 // ── Mail clients (IMAP/SMTP for external apps) ────────────────────────
 
 export interface MailClientConfig {
-  imap: { host: string; port: number; security: string; username: string };
+  imap: {
+    host: string;
+    port: number;
+    security: string;
+    username: string;
+    /** The STARTTLS face of the same box: plain port, upgrade in-band. */
+    starttls?: { host: string; port: number; security: string };
+  };
   smtp: {
     host: string;
     port: number;
     security: string;
     auth: boolean;
     username: string;
+    starttls?: { host: string; port: number; security: string };
   };
   passwordNote: string;
 }

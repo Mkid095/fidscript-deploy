@@ -24,8 +24,61 @@
 
 /* ── The two themes ─────────────────────────────────────────────────────── */
 
+/*
+ * The mail application's own design language.
+ *
+ * The values are the reference design's: a layered slate surface stack
+ * (the dark theme is deliberately multi-layer, not an inversion), a
+ * hairline/subtle line pair, four ink steps, and the status colours.
+ *
+ * The accent is the platform's — the brand orange the whole domain
+ * carries — so a mail screen and an admin screen read as one company.
+ *
+ * These names do not collide with the platform set above, so the two
+ * languages coexist: the mail app uses `surface-app` / `ink` / `hairline`,
+ * the admin and system screens keep `canvas` / `surface` / `rail`.
+ */
 :root {
-  /* The surfaces, from the page up. */
+  /* The mail app's surfaces, from the page up. */
+  --surface-app: #f6f8fb;
+  --surface-rail: #f3f5f9;
+  --surface-primary: #ffffff;
+  --surface-subtle: #f8fafc;
+  --surface-hover: #f1f5f9;
+  --surface-selected: #fff7ed;
+  --surface-inset: #f1f4f9;
+
+  /* The mail app's lines. */
+  --hairline: #e2e8f0;
+  --subtle-line: #eef2f6;
+
+  /* The mail app's ink, strong to faint. */
+  --ink-strong: #0f172a;
+  --ink-default: #334155;
+  --ink-muted: #64748b;
+  --ink-faint: #94a3b8;
+
+  /* The statuses the report and the pills speak in. */
+  --ok: #059669;
+  --ok-subtle: #d1fae5;
+  --warn: #b45309;
+  --warn-subtle: #fef3c7;
+  --bad: #e11d48;
+  --bad-subtle: #ffe4e6;
+  --unknown: #64748b;
+  --unknown-subtle: #f1f5f9;
+
+  /* The accent's own text colour, and its tint (mapped onto the
+     platform's soft wash, so both languages tint the same orange). */
+  --accent-on: #ffffff;
+  --accent-subtle: var(--accent-soft);
+
+  /* The mail app's radii and control scale. */
+  --radius-card: 14px;
+  --radius-control: 10px;
+}
+
+:root {
   --canvas: #f4f5f7;
   --surface: #ffffff;
   --surface-2: #f4f5f7;
@@ -79,6 +132,34 @@
 }
 
 .dark {
+  /* The mail app's dark layer: deliberate depth, not an inversion. */
+  --surface-app: #0b0f17;
+  --surface-rail: #0f1520;
+  --surface-primary: #131b29;
+  --surface-subtle: #182234;
+  --surface-hover: #1e293b;
+  --surface-selected: rgb(249 115 22 / 0.14);
+  --surface-inset: #0d1320;
+
+  --hairline: #232f42;
+  --subtle-line: #1b2536;
+
+  --ink-strong: #f1f5f9;
+  --ink-default: #cbd5e1;
+  --ink-muted: #8fa0b5;
+  --ink-faint: #5c6b7f;
+
+  --ok: #34d399;
+  --ok-subtle: rgb(16 185 129 / 0.16);
+  --warn: #fbbf24;
+  --warn-subtle: rgb(245 158 11 / 0.14);
+  --bad: #fb7185;
+  --bad-subtle: rgb(244 63 94 / 0.16);
+  --unknown: #94a3b8;
+  --unknown-subtle: rgb(100 116 139 / 0.16);
+
+  --accent-on: #0b0f17;
+
   --canvas: #08090d;
   --surface: #0e1118;
   --surface-2: #141824;
@@ -135,6 +216,40 @@
   --color-warning-soft: var(--warning-soft);
   --color-danger-soft: var(--danger-soft);
   --color-info-soft: var(--info-soft);
+
+  /* The mail application's own language (the reference design's):
+     `surface-app`…`surface-inset`, `ink`, `hairline`, and the
+     status pair — alongside the platform set above, not instead of it. */
+  --color-surface-app: var(--surface-app);
+  --color-surface-rail: var(--surface-rail);
+  --color-surface-primary: var(--surface-primary);
+  --color-surface-subtle: var(--surface-subtle);
+  --color-surface-hover: var(--surface-hover);
+  --color-surface-selected: var(--surface-selected);
+  --color-surface-inset: var(--surface-inset);
+
+  --color-hairline: var(--hairline);
+  --color-subtle-line: var(--subtle-line);
+
+  --color-ink-strong: var(--ink-strong);
+  --color-ink: var(--ink-default);
+  --color-ink-muted: var(--ink-muted);
+  --color-ink-faint: var(--ink-faint);
+
+  --color-accent-subtle: var(--accent-subtle);
+  --color-accent-on: var(--accent-on);
+
+  --color-ok: var(--ok);
+  --color-ok-subtle: var(--ok-subtle);
+  --color-warn: var(--warn);
+  --color-warn-subtle: var(--warn-subtle);
+  --color-bad: var(--bad);
+  --color-bad-subtle: var(--bad-subtle);
+  --color-unknown: var(--unknown);
+  --color-unknown-subtle: var(--unknown-subtle);
+
+  --radius-card: var(--radius-card);
+  --radius-control: var(--radius-control);
 
   --radius-sm: var(--radius-sm);
   --radius-md: var(--radius-md);
@@ -254,6 +369,12 @@ body {
  * the pointer crosses the screen, and it shows on keyboard focus the same
  * way. `tip-below` flips it under the button for the top of the screen.
  */
+/* Layered so that Tailwind's utilities win over these control styles when
+   a class like `hidden` or `sm:inline-flex` is added on the element.
+   Unlayered CSS would otherwise force `display` and block responsive
+   hiding of icon buttons. */
+@layer components {
+
 .tip-btn {
   position: relative;
 }
@@ -288,6 +409,106 @@ body {
   top: auto;
   bottom: calc(100% + 6px);
 }
+
+/*
+ * The mail application's controls.
+ *
+ * The design language the reference built: 32px icon buttons with the
+ * pure-CSS tooltip (the bubble sits above by default — the mail rows and
+ * bars live mid-screen — and `icon-tip-below` flips it), 36px fields
+ * with the accent's wash on focus, and the card's hairline.
+ */
+.icon-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  color: var(--ink-faint);
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+.icon-btn:hover {
+  background: var(--surface-hover);
+  color: var(--ink-default);
+}
+.icon-btn[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%) translateY(2px);
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--ink-strong);
+  color: var(--surface-primary);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 120ms ease 350ms,
+    transform 120ms ease 350ms;
+  z-index: 40;
+}
+.icon-btn[data-tip]:hover::after,
+.icon-btn[data-tip]:focus-visible::after {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+.icon-tip-below[data-tip]::after {
+  bottom: auto;
+  top: calc(100% + 6px);
+  transform: translateX(-50%) translateY(-2px);
+}
+.icon-tip-below[data-tip]:hover::after,
+.icon-tip-below[data-tip]:focus-visible::after {
+  transform: translateX(-50%) translateY(0);
+}
+
+/* The mail application's one card: the primary surface, the subtle line,
+   the card's radius. Sections compose from it instead of re-deriving it. */
+.card {
+  background: var(--surface-primary);
+  border: 1px solid var(--subtle-line);
+  border-radius: var(--radius-card);
+}
+
+.field-label {
+  display: block;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--ink-default);
+  margin-bottom: 6px;
+}
+.field-input {
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--hairline);
+  background: var(--surface-primary);
+  color: var(--ink-strong);
+  font-size: 0.875rem;
+  transition:
+    border-color 120ms ease,
+    box-shadow 120ms ease;
+}
+.field-input::placeholder {
+  color: var(--ink-faint);
+}
+.field-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+} /* end @layer components */
 
 /* A toast arrives, it does not blink in. */
 @keyframes toast-enter {  from {

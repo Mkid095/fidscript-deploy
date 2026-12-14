@@ -24,10 +24,14 @@ import {
   queryForSlug,
 } from '@/lib/mailbox/folders';
 import { formatFullTimestamp } from '@/lib/mailbox/format';
+import { useToasts, ToastShelf } from '@/components/mail/toast';
+import { EMPTY_ADVANCED_FILTER } from '@/lib/mailbox/types';
 import type {
+  AdvancedFilter,
   ComposeInitial,
   Identity,
   Mailbox,
+  MailContact,
   MessageDetail,
   MessageSummary,
   QuickFilter,
@@ -108,6 +112,18 @@ export function MailboxApp({
   const [searchQuery, setSearchQuery] = useState('');
   const [search, setSearch] = useState('');
 
+  // The search's advanced narrowing, and the address book it suggests
+  // from. The narrowing applies to the loaded window; the scope is the
+  // one knob that reaches the wire.
+  const [advanced, setAdvanced] = useState<AdvancedFilter>(EMPTY_ADVANCED_FILTER);
+  const [contacts, setContacts] = useState<MailContact[]>([]);
+
+  // The refresh control's in-flight mark.
+  const [refreshing, setRefreshing] = useState(false);
+
+  // The app's one notification channel: a quiet card, bottom-left.
+  const { toasts, push, dismiss } = useToasts();
+
   // The detail pane's message.
   const [detail, setDetail] = useState<MessageDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -128,10 +144,56 @@ export function MailboxApp({
   // — the mail panes step aside while it is up.
   const [activePage, setActivePage] = useState<WorkspacePage | null>(null);
 
+  // The reading layout, the way the reference keeps it: "list" is the
+  // two-pane reading room (a full-width list that swaps to a full-viewport
+  // reader on selection) and "split" is the three-pane view. It persists
+  // per browser, the way the design's profile does.
+  const [readingMode, setReadingMode] = useState<'list' | 'split'>('list');
+
+  // The preference is stored per browser. A mount-time effect (rather than a
+  // lazy useState initializer) reconciles it: the page is SSR'd and the
+  // client component hydrates, so an initializer value can be shadowed by the
+  // server render. Reading it after mount always wins.
+  useEffect(() => {
+    const stored = window.localStorage.getItem('fidscript_mail_reading_mode');
+    if (stored === 'split') setReadingMode('split');
+  }, []);
+
+  function changeReadingMode(mode: 'list' | 'split') {
+    setReadingMode(mode);
+    try {
+      window.localStorage.setItem('fidscript_mail_reading_mode', mode);
+    } catch {
+      // storage blocked — the preference just won't stick
+    }
+  }
+
+  // In "list" mode a selected message takes the whole reading room.
+  const showDetailFullWidth = readingMode === 'list' && Boolean(selectedId);
+  const showListPane = readingMode === 'split' || !selectedId;
+  const showReaderPane = readingMode === 'split' || Boolean(selectedId);
+
   const query = useMemo(
-    () => queryForSlug(mailboxes, folderSlug),
-    [mailboxes, folderSlug],
+    () => (advanced.scope === 'all' ? { mailbox: 'all' } : queryForSlug(mailboxes, folderSlug)),
+    [mailboxes, folderSlug, advanced.scope],
   );
+
+  // The address book, once: the suggestions and the composer's
+  // autocomplete draw from it.
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/contacts')
+      .then((res) => res.json())
+      .then((body: { contacts?: MailContact[] }) => {
+        if (!cancelled && body.contacts) setContacts(body.contacts);
+      })
+      .catch(() => {
+        // No book — the autocomplete simply stays to what the mail shows.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // The search catches up to the box, a beat behind.
   useEffect(() => {
@@ -147,6 +209,7 @@ export function MailboxApp({
     setMobileShowDetail(false);
     setSearchQuery('');
     setSearch('');
+    setAdvanced(EMPTY_ADVANCED_FILTER);
     setActivePage(null);
   }, [folderSlug]);
 
@@ -182,7 +245,10 @@ export function MailboxApp({
         if (cancelled) return;
         setListError(err instanceof Error ? err.message : 'The list could not be loaded.');
       } finally {
-        if (!cancelled) setListLoading(false);
+        if (!cancelled) {
+          setListLoading(false);
+          setRefreshing(false);
+        }
       }
     })();
 
@@ -245,8 +311,28 @@ export function MailboxApp({
         return haystack.includes(q);
       });
     }
+
+    // The advanced narrowing: the fields the server does not answer,
+    // applied to whatever the window carries.
+    const fromQ = advanced.from.trim().toLowerCase();
+    if (fromQ) {
+      list = list.filter((row) =>
+        [row.from?.name, row.from?.email]
+          .filter(Boolean)
+          .some((value) => value!.toLowerCase().includes(fromQ)),
+      );
+    }
+    const subjectQ = advanced.subject.trim().toLowerCase();
+    if (subjectQ) {
+      list = list.filter((row) =>
+        (row.subject || '').toLowerCase().includes(subjectQ),
+      );
+    }
+    if (advanced.hasAttachment) {
+      list = list.filter((row) => row.hasAttachment);
+    }
     return list;
-  }, [rows, folderSlug, quickFilter, search]);
+  }, [rows, folderSlug, quickFilter, search, advanced]);
 
   // ── URL writes ─────────────────────────────────────────────────────
 
@@ -332,6 +418,7 @@ export function MailboxApp({
     }
     dropRows(ids);
     refreshMailboxes();
+    push('ok', 'Moved', `${ids.length} message${ids.length > 1 ? 's' : ''} moved.`);
   }
 
   async function destroyMessages(ids: string[]) {
@@ -343,6 +430,7 @@ export function MailboxApp({
     }
     dropRows(ids);
     refreshMailboxes();
+    push('ok', 'Deleted', `${ids.length} message${ids.length > 1 ? 's' : ''} deleted.`);
   }
 
   function dropRows(ids: string[]) {
@@ -366,6 +454,25 @@ export function MailboxApp({
       case 'move_folder':
         if (target) void moveMessages(ids, target);
         break;
+      case 'archive': {
+        const archive = findSystemMailbox(mailboxes, 'archive')?.id;
+        if (archive) void moveMessages(ids, archive);
+        break;
+      }
+      case 'report_spam': {
+        const spam = findSystemMailbox(mailboxes, 'spam')?.id;
+        if (spam) {
+          void moveMessages(ids, spam).then(() => {
+            // The junk flag follows the move; the Spam folder's view is
+            // the one that shows it. No training happens — nothing here
+            // pretends it does.
+            void messageAction({ action: 'flags', ids, flags: { junk: true } }).catch(
+              () => {},
+            );
+          });
+        }
+        break;
+      }
       case 'delete':
         if (isTrashSlug(mailboxes, folderSlug)) {
           void destroyMessages(ids);
@@ -455,6 +562,13 @@ export function MailboxApp({
     }
   }
 
+  /** The toolbar's refresh: the same window, re-asked. */
+  function refresh() {
+    setRefreshing(true);
+    setListError(null);
+    setRefreshTick((tick) => tick + 1);
+  }
+
   // ── The composer ──────────────────────────────────────────────────
 
   function openCompose(initial: ComposeInitial | null) {
@@ -489,7 +603,7 @@ export function MailboxApp({
   async function handleComposeSubmit(
     payload: ComposePayload,
     target: ComposeTarget,
-  ): Promise<{ draftId?: string }> {
+  ): Promise<{ draftId?: string; suppressed?: string[] }> {
     if (target === 'draft') {
       const res = await saveDraft({
         draftId: payload.draftId,
@@ -506,7 +620,7 @@ export function MailboxApp({
       return { draftId: res.draftId };
     }
 
-    await sendMail({
+    const sent = await sendMail({
       to: payload.to,
       cc: payload.cc,
       bcc: payload.bcc,
@@ -526,7 +640,9 @@ export function MailboxApp({
       setRefreshTick((tick) => tick + 1);
     }
     refreshMailboxes();
-    return {};
+    // The send's own answer: what actually went out, and the addresses
+    // the platform refused.
+    return { suppressed: sent.suppressed };
   }
 
   // ── Compose prefills from the detail pane ────────────────────────
@@ -574,6 +690,24 @@ export function MailboxApp({
         })),
     });
   }
+
+  // The folder's total, when the account's mailbox numbers say so: the
+  // count the rail and the toolbar's "N of total" readout both trust.
+  // Virtual views (Starred) and the all-mail scope have no single total.
+  const total = useMemo(() => {
+    if (advanced.scope === 'all') return null;
+    const q = queryForSlug(mailboxes, folderSlug);
+    if (!q || q.mailbox === 'all') return null;
+    return mailboxes.find((box) => box.id === q.mailbox)?.totalEmails ?? 0;
+  }, [mailboxes, folderSlug, advanced.scope]);
+
+  // The account's archive mailbox, when the account has one — the
+  // rail's row and the row's quick action both key off it.
+  const canArchive = findSystemMailbox(mailboxes, 'archive') !== null;
+
+  // Whether the search or the advanced narrowing is active at all.
+  const advancedActive =
+    advanced.from.trim() !== '' || advanced.subject.trim() !== '' || advanced.hasAttachment;
 
   // ── Prev / next through the folder's window ──────────────────────
   //
@@ -669,7 +803,7 @@ export function MailboxApp({
   const trashActive = isTrashSlug(mailboxes, folderSlug);
 
   return (
-    <div className="flex h-dvh w-full overflow-hidden bg-surface-2 text-text dark:bg-canvas dark:text-text">
+    <div className="flex h-dvh w-full overflow-hidden bg-surface-app text-ink dark:bg-surface-app dark:text-ink">
       <Sidebar
         openMobile={mobileSidebarOpen}
         onCloseMobile={() => setMobileSidebarOpen(false)}
@@ -688,8 +822,15 @@ export function MailboxApp({
       <div className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
         <TopBar
           email={email}
+          rows={visibleRows}
+          contacts={contacts}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
+          advanced={advanced}
+          onAdvancedChange={setAdvanced}
+          onOpenMessage={(row) => openMessage(row)}
+          onRefresh={refresh}
+          refreshing={refreshing}
           onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
         />
 
@@ -706,58 +847,96 @@ export function MailboxApp({
             </div>
           ) : (
             <>
-              {/* The list pane; on the phone it yields to the detail. */}
-              <div
-                className={`${
-                  mobileShowDetail ? 'hidden lg:flex' : 'flex'
-                } h-full w-full shrink-0 flex-col lg:w-[390px] xl:w-[430px]`}
-              >
-            <ListPane
-              title={folderTitle(mailboxes, folderSlug)}
-              isTrash={trashActive}
-              showRecipient={folderSlug === 'sent' || folderSlug === 'drafts'}
-              rows={visibleRows}
-              loading={listLoading}
-              error={listError}
-              nextPosition={nextPosition}
-              onLoadOlder={() => {
-                void loadOlder();
-              }}
-              quickFilter={quickFilter}
-              onQuickFilterChange={setQuickFilter}
-              hasSearch={search.length > 0}
-              selectedId={selectedId}
-              onSelect={openMessage}
-              onToggleStar={toggleStar}
-              onTrash={(row) => trashMessage(row.id)}
-              onBulk={handleBulk}
-              onEmptyTrash={() => {
-                void handleEmptyTrash();
-              }}
-              onOpenCompose={() => openCompose(null)}
-              mailboxes={mailboxes}
-              checkedIds={checkedIds}
-              onCheckedIdsChange={setCheckedIds}
-            />
-          </div>
+              {/* The reading room. "list" is two panes: a full-width list
+                  that swaps to a full-viewport reader on selection (the
+                  reference's default). "split" is the three-pane view.
+                  On the phone the reader always takes the screen. */}
+              {(() => {
+                const inListMode = readingMode === 'list';
+                const listClass = inListMode
+                  ? selectedId
+                    ? 'hidden'
+                    : 'flex h-full min-w-0 flex-1 flex-col'
+                  : `${
+                      mobileShowDetail ? 'hidden lg:flex' : 'flex'
+                    } h-full w-full shrink-0 flex-col lg:w-[430px] xl:w-[470px]`;
+                const readerClass = inListMode
+                  ? selectedId
+                    ? 'flex h-full min-w-0 flex-1'
+                    : 'hidden'
+                  : `${mobileShowDetail ? 'flex' : 'hidden lg:flex'} h-full min-w-0 flex-1`;
 
-          {/* The detail pane. */}
-          <div
-            className={`${
-              mobileShowDetail ? 'flex' : 'hidden lg:flex'
-            } h-full min-w-0 flex-1`}
-          >
-            <DetailPane
-              message={detail}
-              loading={detailLoading}
-              error={detailError}
-              folderKey={folderSlug}
-              mailboxes={mailboxes}
-              onBackMobile={() => setMobileShowDetail(false)}
+                return (
+                  <>
+                    <div className={listClass}>
+                      <ListPane
+                        title={folderTitle(mailboxes, folderSlug)}
+                        isTrash={trashActive}
+                        showRecipient={folderSlug === 'sent' || folderSlug === 'drafts'}
+                        rows={visibleRows}
+                        loading={listLoading}
+                        error={listError}
+                        nextPosition={nextPosition}
+                        onLoadOlder={() => {
+                          void loadOlder();
+                        }}
+                        total={total}
+                        quickFilter={quickFilter}
+                        onQuickFilterChange={setQuickFilter}
+                        hasSearch={search.length > 0 || advancedActive}
+                        onClearSearch={() => {
+                          setSearchQuery('');
+                          setSearch('');
+                          setAdvanced(EMPTY_ADVANCED_FILTER);
+                        }}
+                        selectedId={selectedId}
+                        onSelect={openMessage}
+                        onToggleStar={toggleStar}
+                        onTrash={(row) => trashMessage(row.id)}
+                        onToggleRead={(row) => void markRead([row.id], !row.seen)}
+                        canArchive={canArchive}
+                        onArchive={(row) => {
+                          const archive = findSystemMailbox(mailboxes, 'archive')?.id;
+                          if (archive) void moveMessages([row.id], archive);
+                        }}
+                        onBulk={handleBulk}
+                        onMarkVisibleRead={() => {
+                          const ids = visibleRows.map((row) => row.id);
+                          if (ids.length > 0) void markRead(ids, true);
+                        }}
+                        onEmptyTrash={() => {
+                          void handleEmptyTrash();
+                        }}
+                        onOpenCompose={() => openCompose(null)}
+                        onRefresh={refresh}
+                        refreshing={refreshing}
+                        readingMode={readingMode}
+                        onChangeReadingMode={changeReadingMode}
+                        mailboxes={mailboxes}
+                        checkedIds={checkedIds}
+                        onCheckedIdsChange={setCheckedIds}
+                      />
+                    </div>
+
+                    <div className={readerClass}>
+                      <DetailPane
+                        message={detail}
+                        loading={detailLoading}
+                        error={detailError}
+                        folderKey={folderSlug}
+                        mailboxes={mailboxes}
+                        canArchive={canArchive}
+                        onBackMobile={() => {
+                          if (inListMode) selectMessage(null);
+                          else setMobileShowDetail(false);
+                        }}
+                        showBackOnDesktop={inListMode}
               onPrev={() => openNeighbour(-1)}
               onNext={() => openNeighbour(1)}
               canPrev={selectedIdx > 0}
               canNext={selectedIdx < visibleRows.length - 1}
+              positionInWindow={selectedIdx >= 0 ? selectedIdx + 1 : 0}
+              windowSize={visibleRows.length}
               onToggleStar={(id) => {
                 const row = rows.find((r) => r.id === id);
                 if (row) void markFlagged(id, !row.flagged);
@@ -782,12 +961,28 @@ export function MailboxApp({
                   if (trash) void moveMessages([id], trash);
                 }
               }}
+              onArchive={(id) => {
+                const archive = findSystemMailbox(mailboxes, 'archive')?.id;
+                if (archive) void moveMessages([id], archive);
+              }}
+              onReportSpam={(id) => {
+                const spam = findSystemMailbox(mailboxes, 'spam')?.id;
+                if (!spam) return;
+                void moveMessages([id], spam).then(() => {
+                  void messageAction({ action: 'flags', ids: [id], flags: { junk: true } }).catch(
+                    () => {},
+                  );
+                });
+              }}
               onReply={(message) => handleReply(message, false)}
               onReplyAll={(message) => handleReply(message, true)}
               onForward={handleForward}
               onEditDraft={handleEditDraft}
-            />
-          </div>
+                      />
+                    </div>
+                  </>
+                );
+              })()}
             </>
           )}
         </main>
@@ -818,6 +1013,9 @@ export function MailboxApp({
           onSubmit={handleComposeSubmit}
         />
       )}
+
+      {/* The app's notifications, bottom-left, on their own. */}
+      <ToastShelf toasts={toasts} onDismiss={dismiss} />
     </div>
   );
 }

@@ -2,23 +2,32 @@
 
 import { useEffect, useState } from 'react';
 import {
+  Archive,
   ArrowLeft,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Edit3,
   Forward,
-  FolderInput,
-  Info,
-  LoaderCircle,
   Mail,
   MailOpen,
+  MailWarning,
+  MoreHorizontal,
+  Printer,
   Reply,
   RotateCcw,
   Star,
   Trash2,
 } from 'lucide-react';
 
+import { TipButton } from '@/components/mail/primitives';
+import { Button } from '@/components/mail/button';
+import { SafeHtmlBody } from '@/components/mail/safe-html';
+import {
+  AttachmentGrid,
+  type MailPart,
+} from '@/components/mail/attachment-grid';
+import { cn } from '@/components/mail/cn';
+import { fetchPart, partUrl } from '@/lib/mailbox/api';
 import { moveDestinations, folderTitle } from '@/lib/mailbox/folders';
 import {
   addressList,
@@ -26,10 +35,8 @@ import {
   formatFullTimestamp,
   initialsFor,
 } from '@/lib/mailbox/format';
-import { TipButton } from '@/components/ui';
 import type { Mailbox, MessageDetail } from '@/lib/mailbox/types';
 
-import { AttachmentGrid, type PartRef } from './attachment-grid';
 import { SenderAvatar } from './sender-avatar';
 
 interface DetailPaneProps {
@@ -39,17 +46,26 @@ interface DetailPaneProps {
   /** The active folder's slug; "drafts" and "trash" change the action bar. */
   folderKey: string;
   mailboxes: Mailbox[];
+  /** The account has an archive mailbox: the Archive control shows. */
+  canArchive: boolean;
   onBackMobile: () => void;
+  /** The list-mode reader is full-viewport: its Back button stays on desktop too. */
+  showBackOnDesktop?: boolean;
   /** The folder walk: the message above and below in this view. */
   onPrev: () => void;
   onNext: () => void;
   canPrev: boolean;
   canNext: boolean;
+  /** "N of M" for the walk's readout. */
+  positionInWindow: number;
+  windowSize: number;
   onToggleStar: (id: string) => void;
   onToggleRead: (id: string) => void;
   onMove: (id: string, toMailbox: string) => void;
   onRestore: (id: string) => void;
   onDelete: (id: string) => void;
+  onArchive: (id: string) => void;
+  onReportSpam: (id: string) => void;
   onReply: (message: MessageDetail) => void;
   onReplyAll: (message: MessageDetail) => void;
   onForward: (message: MessageDetail) => void;
@@ -57,13 +73,15 @@ interface DetailPaneProps {
 }
 
 /**
- * The right pane: the selected message's action bar and its content card.
+ * The reading workspace: the message, directly in the pane.
  *
- * The action bar speaks the reference's language — Reply/Forward, or
- * Edit Draft in the drafts folder — and every action is a real move the
- * back end makes: star, read state, folder move, restore, delete. The
- * body renders in a sandboxed frame when it is HTML, plain text when it
- * is not.
+ * The reference reader's one rule, kept: no nested cards, no inner
+ * scrollbars. The bar sits above; everything under it is one surface
+ * that scrolls as a whole, and the body is the app's own typed
+ * elements — the sanitized tree, not a stranger's frame. The bar's
+ * controls are the message's real moves: archive when the account has
+ * an archive, report when it is not already in the spam folder,
+ * restore inside the trash, and the walk through the folder's window.
  */
 export function DetailPane({
   message,
@@ -71,50 +89,58 @@ export function DetailPane({
   error,
   folderKey,
   mailboxes,
+  canArchive,
   onBackMobile,
+  showBackOnDesktop = false,
   onPrev,
   onNext,
   canPrev,
   canNext,
+  positionInWindow,
+  windowSize,
   onToggleStar,
   onToggleRead,
   onMove,
   onRestore,
   onDelete,
+  onArchive,
+  onReportSpam,
   onReply,
   onReplyAll,
   onForward,
   onEditDraft,
 }: DetailPaneProps) {
   const [folderMenuOpen, setFolderMenuOpen] = useState(false);
-  // The full header: the message's own facts, opened on demand, closed
-  // by the same control.
+  const [moreOpen, setMoreOpen] = useState(false);
+  // The full header: the message's own facts, opened on demand.
   const [detailsOpen, setDetailsOpen] = useState(false);
-  // A new message is a new reader: the header closes with it.
+
+  // A new message is a new reader: the menus and the header close with
+  // the old one.
   useEffect(() => {
     setDetailsOpen(false);
+    setFolderMenuOpen(false);
+    setMoreOpen(false);
   }, [message?.id]);
 
   if (!message) {
     return (
-      <div className="flex h-full flex-1 flex-col items-center justify-center bg-surface-2 p-8 text-center dark:bg-canvas">
+      <div className="flex h-full flex-1 flex-col items-center justify-center bg-surface-primary p-8 text-center dark:bg-surface-primary">
         {loading ? (
-          <LoaderCircle className="h-6 w-6 animate-spin text-text-dim" />
+          <div className="h-5 w-5 animate-spin rounded-full border-2 border-ink-faint border-t-accent" />
         ) : error ? (
-          <p className="max-w-xs text-xs font-medium text-danger">
-            {error}
-          </p>
+          <p className="max-w-xs text-xs font-medium text-bad">{error}</p>
         ) : (
           <>
-            <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl border border-accent/30 bg-accent-soft text-accent dark:border-accent/30 dark:bg-accent-soft dark:text-accent">
-              <MailOpen className="h-6 w-6" />
+            <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-surface-subtle text-ink-faint">
+              <MailOpen className="h-5 w-5" />
             </div>
-            <h2 className="font-display text-base font-semibold text-text">
+            <h2 className="font-display text-base font-semibold text-ink-strong">
               Select a message to read
             </h2>
-            <p className="mt-1 max-w-xs text-xs text-text-muted">
-              Choose any message from the list to read its full text,
-              attachments and history here.
+            <p className="mt-1 max-w-xs text-xs text-ink-muted">
+              Choose any message from the list to read its full text and
+              attachments here.
             </p>
           </>
         )}
@@ -124,35 +150,54 @@ export function DetailPane({
 
   const isDrafts = folderKey === 'drafts';
   const isTrash = folderKey === 'trash';
+  const isSpam = folderKey === 'spam';
   const destinations = moveDestinations(mailboxes);
 
-  const attachmentParts: PartRef[] = message.parts
-    .map((part, index) => ({ ...part, partRef: part.partId ?? String(index) }))
-    .filter((part) => part.isAttachment);
+  // The attachment's own bytes, by part reference. A part is an
+  // attachment when it carries a name; the message's two named-less
+  // text/html bodies are the parts that are not.
+  const attachmentParts: MailPart[] = [];
+  message.parts.forEach((part, index) => {
+    const isBody =
+      part.name === null &&
+      (part.type === 'text/plain' || part.type === 'text/html');
+    if (isBody) return;
+    attachmentParts.push({
+      partRef: part.partId ?? String(index),
+      name: part.name,
+      type: part.type,
+      size: part.size,
+    });
+  });
 
   const senderName =
     message.from?.name?.trim() || message.from?.email || '(undisclosed)';
 
   return (
-    <article className="flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-canvas">
-      {/* Detail Action Bar */}
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-rail bg-white px-4 py-2.5 dark:border-rail dark:bg-surface sm:px-6">
-        <div className="flex items-center gap-1.5">
+    <article className="flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-surface-primary dark:bg-surface-primary">
+      {/* The sticky action bar: the message's moves, and the walk. */}
+      <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-subtle-line px-3 sm:px-5">
+        <div className="flex min-w-0 items-center gap-1">
           <button
             type="button"
             onClick={onBackMobile}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-text hover:bg-surface-2 lg:hidden dark:text-text dark:hover:bg-surface-2"
+            className={cn(
+              'flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-surface-hover',
+              showBackOnDesktop ? 'inline-flex' : 'lg:hidden',
+            )}
           >
             <ArrowLeft className="h-4 w-4" />
             <span>Back</span>
           </button>
 
-          {/* The walk through the folder's window: up and down, in the
-              order the list shows it. */}
+          {/* The walk: up and down the folder's window, in the order the
+              list shows it. This build carries no reply links, so the
+              reader walks messages, not conversations. */}
           <TipButton
             tip="Previous message"
             onClick={onPrev}
             disabled={!canPrev}
+            className="hidden sm:inline-flex"
           >
             <ChevronLeft className="h-4 w-4" />
           </TipButton>
@@ -160,108 +205,108 @@ export function DetailPane({
             tip="Next message"
             onClick={onNext}
             disabled={!canNext}
+            className="hidden sm:inline-flex"
           >
             <ChevronRight className="h-4 w-4" />
           </TipButton>
 
+          <span className="ml-1 hidden shrink-0 font-mono text-[11px] tabular-nums text-ink-faint sm:inline">
+            {positionInWindow > 0 ? `${positionInWindow} of ${windowSize}` : ''}
+          </span>
+
           {isDrafts ? (
-            <button
-              type="button"
+            <Button
+              variant="primary"
+              size="sm"
+              className="ml-1"
               onClick={() => onEditDraft(message)}
-              className="inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-accent-hover"
             >
               <Edit3 className="h-3.5 w-3.5" />
-              <span>Edit Draft</span>
-            </button>
+              Edit Draft
+            </Button>
           ) : (
             <>
-              <button
-                type="button"
+              <Button
+                variant="primary"
+                size="sm"
+                className="ml-1"
                 onClick={() => onReply(message)}
-                className="inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-accent-hover"
               >
                 <Reply className="h-3.5 w-3.5" />
-                <span>Reply</span>
-              </button>
-              <button
-                type="button"
+                Reply
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
                 onClick={() => onForward(message)}
-                className="inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-rail bg-white px-3 py-1.5 text-xs font-medium text-text transition-colors hover:bg-surface-2 dark:border-rail-light dark:bg-surface dark:text-text dark:hover:bg-surface-2"
               >
                 <Forward className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">Forward</span>
-              </button>
+              </Button>
               {message.cc.length > 0 && (
-                <button
-                  type="button"
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="hidden xl:inline-flex"
                   onClick={() => onReplyAll(message)}
-                  className="hidden min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-rail bg-white px-3 py-1.5 text-xs font-medium text-text transition-colors hover:bg-surface-2 xl:inline-flex dark:border-rail-light dark:bg-surface dark:text-text dark:hover:bg-surface-2"
                 >
                   <Reply className="h-3.5 w-3.5" />
-                  <span>Reply all</span>
-                </button>
+                  Reply all
+                </Button>
               )}
             </>
           )}
         </div>
 
-        <div className="relative flex items-center gap-1">
+        <div className="flex shrink-0 items-center gap-0.5">
+          {canArchive && !isTrash && folderKey !== 'archive' && (
+            <TipButton
+              tip="Archive"
+              onClick={() => onArchive(message.id)}
+              className="hidden sm:inline-flex"
+            >
+              <Archive className="h-4 w-4" />
+            </TipButton>
+          )}
+          {!isSpam && !isDrafts && (
+            <TipButton
+              tip="Report spam"
+              onClick={() => onReportSpam(message.id)}
+              className="hidden sm:inline-flex"
+            >
+              <MailWarning className="h-4 w-4" />
+            </TipButton>
+          )}
+
           <TipButton
-            tip={detailsOpen ? 'Hide details' : 'Message details'}
-            active={detailsOpen}
-            onClick={() => setDetailsOpen((open) => !open)}
+            tip={message.flagged ? 'Unstar message' : 'Star message'}
+            active={message.flagged}
+            onClick={() => onToggleStar(message.id)}
+            className={cn(message.flagged && 'text-warn!')}
           >
-            {detailsOpen ? (
-              <ChevronDown className="h-4 w-4" />
-            ) : (
-              <Info className="h-4 w-4" />
-            )}
+            <Star className="h-4 w-4" fill={message.flagged ? 'currentColor' : 'none'} />
           </TipButton>
 
-          <button
-            type="button"
-            onClick={() => onToggleStar(message.id)}
-            data-tip={message.flagged ? 'Unstar message' : 'Star message'}
-            className={`tip-btn flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg p-2 transition-colors hover:bg-surface-2 ${
-              message.flagged ? 'text-warning' : 'text-text-muted'
-            }`}
-            aria-label={message.flagged ? 'Unstar message' : 'Star message'}
-          >
-            <Star
-              className="h-4 w-4"
-              fill={message.flagged ? 'currentColor' : 'none'}
-            />
-          </button>
-
-          <button
-            type="button"
+          <TipButton
+            tip={message.seen ? 'Mark as unread' : 'Mark as read'}
             onClick={() => onToggleRead(message.id)}
-            data-tip={message.seen ? 'Mark as unread' : 'Mark as read'}
-            className="tip-btn flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg p-2 text-text-muted transition-colors hover:bg-surface-2 dark:text-text-dim dark:hover:bg-surface-2"
-            aria-label={message.seen ? 'Mark as unread' : 'Mark as read'}
           >
-            {message.seen ? (
-              <Mail className="h-4 w-4" />
-            ) : (
-              <MailOpen className="h-4 w-4" />
-            )}
-          </button>
+            {message.seen ? <Mail className="h-4 w-4" /> : <MailOpen className="h-4 w-4" />}
+          </TipButton>
 
-          {/* Move to Folder Picker */}
           <div className="relative">
-            <button
-              type="button"
-              onClick={() => setFolderMenuOpen((p) => !p)}
-              data-tip="Move to folder"
-              className="tip-btn flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg p-2 text-text-muted transition-colors hover:bg-surface-2 dark:text-text-dim dark:hover:bg-surface-2"
-              aria-label="Move to folder"
+            <TipButton
+              tip="Move to folder"
+              active={folderMenuOpen}
+              onClick={() => setFolderMenuOpen((open) => !open)}
+              className="hidden sm:inline-flex"
             >
-              <FolderInput className="h-4 w-4" />
-            </button>
+              <FolderGlyph />
+            </TipButton>
             {folderMenuOpen && (
-              <div className="absolute right-0 top-full z-30 mt-1.5 w-48 rounded-lg border border-rail bg-white py-1.5 shadow-lg dark:border-rail-light dark:bg-surface">
-                <div className="px-3 py-1 text-[11px] font-semibold text-text-dim">
-                  Move to Folder
+              <div className="absolute right-0 top-full z-30 mt-1.5 w-48 rounded-lg border border-hairline bg-surface-primary py-1.5 shadow-lg dark:border-hairline">
+                <div className="px-3 py-1 text-[11px] font-semibold text-ink-faint">
+                  Move to folder
                 </div>
                 {destinations.map((dest) => (
                   <button
@@ -271,7 +316,7 @@ export function DetailPane({
                       onMove(message.id, dest.id);
                       setFolderMenuOpen(false);
                     }}
-                    className="flex w-full items-center justify-between px-3 py-1.5 text-left text-xs text-text hover:bg-surface-2 dark:text-text dark:hover:bg-surface-2"
+                    className="flex w-full items-center justify-between px-3 py-1.5 text-left text-xs text-ink transition-colors hover:bg-surface-hover"
                   >
                     <span className="truncate">{dest.name}</span>
                   </button>
@@ -281,71 +326,149 @@ export function DetailPane({
           </div>
 
           {isTrash && (
-            <button
-              type="button"
+            <TipButton
+              tip="Restore to Inbox"
               onClick={() => onRestore(message.id)}
-              data-tip="Restore to Inbox"
-              className="tip-btn flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg p-2 text-accent transition-colors hover:bg-accent-soft dark:text-accent dark:hover:bg-accent-soft"
-              aria-label="Restore to Inbox"
+              className="text-accent!"
             >
               <RotateCcw className="h-4 w-4" />
-            </button>
+            </TipButton>
           )}
 
-          <button
-            type="button"
+          <TipButton
+            tip={isTrash ? 'Delete permanently' : 'Move to Trash'}
             onClick={() => onDelete(message.id)}
-            data-tip={isTrash ? 'Delete permanently' : 'Move to Trash'}
-            className="tip-btn flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg p-2 text-text-muted transition-colors hover:bg-danger-soft hover:text-danger dark:text-text-dim dark:hover:bg-danger-soft dark:hover:text-danger"
-            aria-label={isTrash ? 'Delete permanently' : 'Move to Trash'}
+            className="hover:text-bad!"
           >
             <Trash2 className="h-4 w-4" />
-          </button>
+          </TipButton>
+
+          <div className="relative">
+            <TipButton
+              tip="More"
+              active={moreOpen}
+              onClick={() => setMoreOpen((open) => !open)}
+            >
+              <MoreHorizontal className="h-4 w-4" />
+            </TipButton>
+            {moreOpen && (
+              <div className="absolute right-0 top-full z-30 mt-1.5 w-44 rounded-lg border border-hairline bg-surface-primary py-1.5 shadow-lg dark:border-hairline">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDetailsOpen((open) => !open);
+                    setMoreOpen(false);
+                  }}
+                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-ink transition-colors hover:bg-surface-hover"
+                >
+                  <MailOpen className="h-3.5 w-3.5 text-ink-muted" />
+                  {detailsOpen ? 'Hide details' : 'Show details'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    window.print();
+                    setMoreOpen(false);
+                  }}
+                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-ink transition-colors hover:bg-surface-hover"
+                >
+                  <Printer className="h-3.5 w-3.5 text-ink-muted" />
+                  Print
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* Scrollable Message Content */}
-      <div className="scroll-area flex-1 overflow-y-auto p-4 sm:p-6">
-        <div className="mx-auto max-w-4xl space-y-6 rounded-xl border border-rail bg-white p-5 dark:border-rail dark:bg-surface sm:p-7">
-          {/* Subject & Folder */}
-          <div className="space-y-2 border-b border-rail pb-5 dark:border-rail">
-            <h2 className="text-balance font-display text-xl font-bold tracking-tight text-text sm:text-2xl">
-              {message.subject || '(No subject)'}
-            </h2>
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-text-muted">
-              <span>Folder: {folderTitle(mailboxes, folderKey)}</span>
-              {message.junk && (
-                <span className="inline-flex items-center gap-1.5 font-medium text-warning">
-                  <span aria-hidden="true">·</span>
-                  <span>Spam</span>
-                </span>
-              )}
-              {message.flagged && (
-                <span className="inline-flex items-center gap-1.5 font-medium text-warning">
-                  <span aria-hidden="true">·</span>
-                  <span>Starred</span>
-                </span>
-              )}
+      {/* The one scroll: the whole reading surface, nothing nested. */}
+      <div className="scroll-area flex-1 overflow-y-auto">
+        <div className="mx-auto max-w-5xl px-4 py-6 sm:px-8">
+          {/* The subject, and the message's standing. */}
+          <h2 className="text-balance font-display text-xl font-bold tracking-tight text-ink-strong sm:text-2xl">
+            {message.subject || '(No subject)'}
+          </h2>
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-ink-muted">
+            <span>{folderTitle(mailboxes, folderKey)}</span>
+            {message.junk && (
+              <span className="inline-flex items-center gap-1.5 font-medium text-warn">
+                <span aria-hidden>·</span>
+                Spam
+              </span>
+            )}
+            {message.flagged && (
+              <span className="inline-flex items-center gap-1.5 font-medium text-warn">
+                <span aria-hidden>·</span>
+                Starred
+              </span>
+            )}
+            {message.seen && (
+              <span className="inline-flex items-center gap-1.5">
+                <span aria-hidden>·</span>
+                Read
+              </span>
+            )}
+          </div>
+
+          <hr className="my-4 border-subtle-line" />
+
+          {/* The sender: the face, the name, the address, and the line
+              that opens the full header. */}
+          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+            <div className="flex min-w-0 items-center gap-3">
+              <SenderAvatar
+                email={message.from?.email ?? ''}
+                initials={initialsFor(message.from)}
+              />
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-baseline gap-x-2">
+                  <span className="text-sm font-semibold text-ink-strong">
+                    {senderName}
+                  </span>
+                  {message.from && (
+                    <span className="truncate font-mono text-xs text-ink-faint">
+                      &lt;{message.from.email}&gt;
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDetailsOpen((open) => !open)}
+                  className={cn(
+                    'mt-0.5 block truncate text-xs transition-colors',
+                    detailsOpen
+                      ? 'text-ink'
+                      : 'text-ink-muted hover:text-ink',
+                  )}
+                >
+                  To: {addressList(message.to) || '(undisclosed)'}
+                  {message.cc.length > 0 ? ` · Cc: ${addressList(message.cc)}` : ''}
+                </button>
+              </div>
+            </div>
+
+            <div className="shrink-0 font-mono text-xs tabular-nums text-ink-faint">
+              {formatFullTimestamp(message.receivedAt)}
             </div>
           </div>
 
-          {/* The full header: the message's own facts, opened from the bar
-              above. The id is the store's; this layer carries no
-              Message-Id, and the header says nothing it does not have. */}
+          {/* The full header, opened from the "To" line or the More menu.
+              The one line in it the account does not have is said
+              plainly: this build keeps no reply links. */}
           {detailsOpen && (
-            <dl className="grid grid-cols-1 gap-x-6 gap-y-2.5 rounded-lg border border-rail bg-surface-2 p-4 text-xs sm:grid-cols-2 dark:border-rail dark:bg-canvas">
+            <dl className="mt-4 grid grid-cols-1 gap-x-6 gap-y-2.5 rounded-card border border-subtle-line bg-surface-subtle p-4 text-xs sm:grid-cols-2 dark:bg-surface-inset">
               <HeaderField
                 label="From"
                 value={addressList(message.from ? [message.from] : []) || '(undisclosed)'}
               />
-              <HeaderField
-                label="To"
-                value={addressList(message.to) || '(undisclosed)'}
-              />
+              <HeaderField label="To" value={addressList(message.to) || '(undisclosed)'} />
               {message.cc.length > 0 ? (
                 <HeaderField label="Cc" value={addressList(message.cc)} />
               ) : null}
-              <HeaderField label="Received" value={formatFullTimestamp(message.receivedAt)} />
+              <HeaderField
+                label="Received"
+                value={formatFullTimestamp(message.receivedAt)}
+              />
               <HeaderField label="Size" value={formatBytes(message.size)} />
               <HeaderField
                 label="Status"
@@ -359,94 +482,56 @@ export function DetailPane({
                     .join(' · ')
                 }
               />
-              <HeaderField label="Parts" value={`${message.parts.length} total · ${attachmentParts.length} attached`} />
-              <HeaderField label="ID" value={message.id} />
+              <HeaderField
+                label="Conversation"
+                value="No reply links in this build — messages read as single items"
+              />
             </dl>
           )}
 
-          {/* Sender Header */}
-          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-            <div className="flex min-w-0 items-center gap-3">
-              <SenderAvatar
-                email={message.from?.email ?? ''}
-                initials={initialsFor(message.from)}
-              />
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-baseline gap-x-2">
-                  <span className="text-sm font-semibold text-text">
-                    {senderName}
-                  </span>
-                  {message.from && (
-                    <span className="truncate font-mono text-xs text-text-muted">
-                      &lt;{message.from.email}&gt;
-                    </span>
-                  )}
-                </div>
-                <div className="truncate text-xs text-text-muted">
-                  To: {addressList(message.to) || '(undisclosed)'}
-                  {message.cc.length > 0 ? ` · Cc: ${addressList(message.cc)}` : ''}
-                </div>
-              </div>
-            </div>
-
-            <div className="shrink-0 font-mono text-xs tabular-nums text-text-dim">
-              {formatFullTimestamp(message.receivedAt)}
-            </div>
-          </div>
-
-          {/* Attachment Previews */}
+          {/* The message's attachments, typed by the bytes themselves. */}
           {attachmentParts.length > 0 && (
-            <div className="rounded-xl border border-rail bg-surface-2 dark:border-rail dark:bg-canvas">
-              <div className="flex items-baseline justify-between gap-3 px-4 pt-3.5">
-                <span className="text-xs font-semibold text-text">
-                  {attachmentParts.length} attachment
-                  {attachmentParts.length > 1 ? 's' : ''}
-                </span>
-                <span className="font-mono text-[11px] tabular-nums text-text-dim">
-                  {formatBytes(attachmentParts.reduce((total, part) => total + part.size, 0))}
-                </span>
-              </div>
-              <div className="p-4 pt-3">
-                <AttachmentGrid messageId={message.id} parts={attachmentParts} />
-              </div>
+            <div className="mt-5">
+              <AttachmentGrid
+                parts={attachmentParts}
+                partUrl={(ref) => partUrl(message.id, ref)}
+                fetchPart={(ref) => fetchPart(message.id, ref)}
+              />
             </div>
           )}
 
-          {/* Body. The email's markup renders in a sandboxed frame; the
-              base styles underneath give unstyled text the app's type so
-              a bare "<p>Hello</p>" does not fall back to the browser
-              default. The frame stays paper-white in both themes —
-              email HTML is authored light, and the reader's job is to
-              show what was sent, not to re-skin it. */}
-          {message.html ? (
-            <iframe
-              title="Message body"
-              sandbox=""
-              srcDoc={
-                '<!doctype html><html><head><meta charset="utf-8"><style>' +
-                'html,body{margin:0;padding:16px 20px;background:#ffffff;color:#1a1c20;' +
-                'font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;' +
-                'font-size:15px;line-height:1.6;}' +
-                'img{max-width:100%;height:auto;}' +
-                'table{border-collapse:collapse;}' +
-                'pre{white-space:pre-wrap;word-break:break-word;background:#f4f5f7;padding:12px 14px;border-radius:8px;}' +
-                'blockquote{margin:1em 0;padding-left:1em;border-left:3px solid #e5e7eb;color:#4b5563;}' +
-                'a{color:#f2611d;}' +
-                'hr{border:0;border-top:1px solid #e5e7eb;margin:1.5em 0;}' +
-                '</style></head><body>' +
-                message.html +
-                '</body></html>'
-              }
-              className="min-h-[420px] w-full rounded-lg border border-rail bg-white"
-            />
-          ) : (
-            <pre className="max-w-[75ch] whitespace-pre-wrap break-words text-sm leading-relaxed text-text">
-              {message.text ?? message.preview ?? ''}
-            </pre>
-          )}
+          {/* The body: the sanitized tree in the app's own type, or the
+              plain text when there is no HTML. */}
+          <div className="mt-6">
+            {message.html ? (
+              <SafeHtmlBody html={message.html} />
+            ) : (
+              <pre className="max-w-[78ch] whitespace-pre-wrap break-words font-sans text-[14px] leading-relaxed text-ink">
+                {message.text ?? message.preview ?? ''}
+              </pre>
+            )}
+          </div>
         </div>
       </div>
     </article>
+  );
+}
+
+/* The move-to control's glyph, in the kit's line. */
+function FolderGlyph() {
+  return (
+    <svg
+      className="h-4 w-4"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z" />
+    </svg>
   );
 }
 
@@ -455,12 +540,10 @@ export function DetailPane({
 function HeaderField({ label, value }: { label: string; value: string }) {
   return (
     <div className="min-w-0">
-      <dt className="text-[10px] font-medium uppercase tracking-wide text-text-dim">
+      <dt className="text-[10px] font-medium uppercase tracking-wide text-ink-faint">
         {label}
       </dt>
-      <dd className="mt-0.5 break-words font-mono text-xs text-text-muted">
-        {value}
-      </dd>
+      <dd className="mt-0.5 break-words font-mono text-xs text-ink-muted">{value}</dd>
     </div>
   );
 }

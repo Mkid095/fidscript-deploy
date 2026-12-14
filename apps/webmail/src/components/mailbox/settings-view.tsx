@@ -366,19 +366,19 @@ export function SettingsView({ email }: SettingsViewProps) {
     return (
       <div key={id} className="flex items-center justify-between gap-3 py-2">
         <div className="min-w-0">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-text-dim">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">
             {label}
           </p>
-          <p className="truncate font-mono text-xs text-text">
+          <p className="truncate font-mono text-xs text-ink">
             {value}
-            {note && <span className="ml-2 font-sans text-[11px] text-text-dim">{note}</span>}
+            {note && <span className="ml-2 font-sans text-[11px] text-ink-faint">{note}</span>}
           </p>
         </div>
         {copyable && (
           <button
             type="button"
             onClick={() => void copyField(label, value)}
-            className="flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-text-muted hover:bg-surface-2 hover:text-text dark:text-text-dim dark:hover:bg-surface-2 dark:hover:text-text"
+            className="flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-ink-muted hover:bg-surface-subtle hover:text-ink dark:text-ink-faint dark:hover:bg-surface-subtle dark:hover:text-ink"
           >
             {copied === label ? (
               <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
@@ -393,17 +393,17 @@ export function SettingsView({ email }: SettingsViewProps) {
   }
 
   return (
-    <div className="scroll-area h-full overflow-y-auto bg-canvas">
+    <div className="scroll-area h-full overflow-y-auto bg-surface-app">
       <div className="mx-auto max-w-3xl space-y-6 p-5 sm:p-8">
         <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-text">
+          <h1 className="font-display text-2xl font-bold tracking-tight text-ink">
             Settings
           </h1>
-          <p className="mt-1 text-sm text-text-muted">{email}</p>
+          <p className="mt-1 text-sm text-ink-muted">{email}</p>
         </div>
 
         {/* Tabs */}
-        <div className="flex items-center gap-1 rounded-lg bg-surface-2 p-1 dark:bg-surface-2">
+        <div className="flex items-center gap-1 rounded-lg bg-surface-subtle p-1 dark:bg-surface-subtle">
           {tabs.map((t) => {
             const Icon = t.icon;
             return (
@@ -416,8 +416,8 @@ export function SettingsView({ email }: SettingsViewProps) {
                 }}
                 className={`flex flex-1 items-center justify-center gap-2 rounded-md px-3 py-2 text-xs font-medium transition-colors ${
                   tab === t.value
-                    ? 'bg-white text-accent shadow-xs dark:bg-surface dark:text-accent'
-                    : 'text-text-muted hover:text-text dark:text-text-dim dark:hover:text-text'
+                    ? 'bg-surface-primary text-accent shadow-xs dark:bg-surface-primary dark:text-accent'
+                    : 'text-ink-muted hover:text-ink dark:text-ink-faint dark:hover:text-ink'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" />
@@ -431,7 +431,7 @@ export function SettingsView({ email }: SettingsViewProps) {
         {error && (
           <div
             role="alert"
-            className="rounded-lg border border-danger/30 bg-danger-soft px-3.5 py-2.5 text-xs font-medium text-danger dark:border-danger/30 dark:bg-danger-soft dark:text-danger"
+            className="rounded-lg border border-danger/30 bg-bad-subtle px-3.5 py-2.5 text-xs font-medium text-bad dark:border-danger/30 dark:bg-bad-subtle dark:text-bad"
           >
             {error}
           </div>
@@ -439,12 +439,12 @@ export function SettingsView({ email }: SettingsViewProps) {
 
         {/* ── Profile ─────────────────────────────────────────────── */}
         {tab === 'profile' && (
-          <section className="space-y-4 rounded-xl border border-rail bg-white p-5 dark:border-rail dark:bg-surface">
+          <section className="space-y-4 rounded-xl border border-hairline bg-surface-primary p-5 dark:border-hairline dark:bg-surface-primary">
             <div>
-              <h2 className="font-display text-sm font-semibold text-text">
+              <h2 className="font-display text-sm font-semibold text-ink">
                 Profile photo
               </h2>
-              <p className="mt-1 text-xs leading-relaxed text-text-muted">
+              <p className="mt-1 text-xs leading-relaxed text-ink-muted">
                 Your photo stands in for the letters of your name — here in
                 the webmail, and, when switched on, inside your email
                 signature, so it travels with every message you send. The
@@ -459,10 +459,10 @@ export function SettingsView({ email }: SettingsViewProps) {
                 <img
                   src={pictureSrc}
                   alt=""
-                  className="h-20 w-20 rounded-full border border-rail object-cover dark:border-rail-light"
+                  className="h-20 w-20 rounded-full border border-hairline object-cover dark:border-hairline"
                 />
               ) : (
-                <span className="flex h-20 w-20 shrink-0 items-center justify-center rounded-full border border-rail bg-surface-2 font-display text-xl font-bold text-text-muted dark:border-rail-light dark:bg-surface-2 dark:text-text-muted">
+                <span className="flex h-20 w-20 shrink-0 items-center justify-center rounded-full border border-hairline bg-surface-subtle font-display text-xl font-bold text-ink-muted dark:border-hairline dark:bg-surface-subtle dark:text-ink-muted">
                   {getInitials(email.split('@')[0])}
                 </span>
               )}
@@ -482,7 +482,7 @@ export function SettingsView({ email }: SettingsViewProps) {
                       type="button"
                       onClick={() => void removePicture()}
                       disabled={avatarBusy}
-                      className="flex items-center gap-1.5 rounded-lg border border-rail px-3 py-1.5 text-xs font-medium text-text-muted hover:bg-surface-2 dark:border-rail-light dark:text-text-muted dark:hover:bg-surface-2"
+                      className="flex items-center gap-1.5 rounded-lg border border-hairline px-3 py-1.5 text-xs font-medium text-ink-muted hover:bg-surface-subtle dark:border-hairline dark:text-ink-muted dark:hover:bg-surface-subtle"
                     >
                       <Trash2 className="h-3.5 w-3.5" /> Remove
                     </button>
@@ -500,12 +500,12 @@ export function SettingsView({ email }: SettingsViewProps) {
                   />
                 </div>
                 {hasPicture && (
-                  <label className="flex cursor-pointer items-center gap-2 text-xs text-text-muted">
+                  <label className="flex cursor-pointer items-center gap-2 text-xs text-ink-muted">
                     <input
                       type="checkbox"
                       checked={inSignature}
                       onChange={(e) => void toggleInSignature(e.target.checked)}
-                      className="h-4 w-4 rounded border-rail text-accent focus:ring-accent"
+                      className="h-4 w-4 rounded border-hairline text-accent focus:ring-accent"
                     />
                     Show the photo in your email signature
                   </label>
@@ -513,7 +513,7 @@ export function SettingsView({ email }: SettingsViewProps) {
               </div>
             </div>
 
-            <p className="text-[11px] text-text-dim">
+            <p className="text-[11px] text-ink-faint">
               PNG, JPEG, WebP or GIF, up to 1 MB — a square photo fits the
               round frame best.
             </p>
@@ -522,12 +522,12 @@ export function SettingsView({ email }: SettingsViewProps) {
 
         {/* ── Auto-reply ────────────────────────────────────────────── */}
         {tab === 'auto-reply' && (
-          <section className="space-y-4 rounded-xl border border-rail bg-white p-5 dark:border-rail dark:bg-surface">
+          <section className="space-y-4 rounded-xl border border-hairline bg-surface-primary p-5 dark:border-hairline dark:bg-surface-primary">
             <div>
-              <h2 className="font-display text-sm font-semibold text-text">
+              <h2 className="font-display text-sm font-semibold text-ink">
                 Auto-reply while you're away
               </h2>
-              <p className="mt-1 text-xs leading-relaxed text-text-muted">
+              <p className="mt-1 text-xs leading-relaxed text-ink-muted">
                 A vacation reply is the automatic message the server sends to
                 anyone who emails you while it is on. Turn it on, say who you
                 are and until when — every sender gets the same note, so keep
@@ -535,7 +535,7 @@ export function SettingsView({ email }: SettingsViewProps) {
               </p>
             </div>
 
-            <label className="flex cursor-pointer items-center gap-2 text-sm text-text">
+            <label className="flex cursor-pointer items-center gap-2 text-sm text-ink">
               <input
                 type="checkbox"
                 checked={vacation?.enabled ?? false}
@@ -549,14 +549,14 @@ export function SettingsView({ email }: SettingsViewProps) {
                     endDate: vacation?.endDate ?? null,
                   })
                 }
-                className="h-4 w-4 rounded border-rail text-accent focus:ring-accent"
+                className="h-4 w-4 rounded border-hairline text-accent focus:ring-accent"
               />
               {vacation?.enabled ? 'Auto-reply is on' : 'Auto-reply is off'}
             </label>
             {vacation?.enabled && vacationEndDate && (
-              <p className="text-xs text-text-muted">
+              <p className="text-xs text-ink-muted">
                 Replies until{' '}
-                <span className="font-medium text-text">
+                <span className="font-medium text-ink">
                   {vacationEndDate.slice(0, 10)}
                 </span>{' '}
                 — the server stops on its own.
@@ -567,7 +567,7 @@ export function SettingsView({ email }: SettingsViewProps) {
               <div>
                 <label
                   htmlFor="vac-start"
-                  className="mb-1 block text-xs font-medium text-text-muted"
+                  className="mb-1 block text-xs font-medium text-ink-muted"
                 >
                   Reply from
                 </label>
@@ -585,13 +585,13 @@ export function SettingsView({ email }: SettingsViewProps) {
                       endDate: vacation?.endDate ?? null,
                     })
                   }
-                  className="w-full rounded-lg border border-rail bg-surface-2 px-3 py-2 text-sm text-text focus:outline-none focus:ring-2 focus:ring-accent dark:border-rail-light dark:bg-canvas dark:text-text"
+                  className="w-full rounded-lg border border-hairline bg-surface-subtle px-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-accent dark:border-hairline dark:bg-surface-app dark:text-ink"
                 />
               </div>
               <div>
                 <label
                   htmlFor="vac-end"
-                  className="mb-1 block text-xs font-medium text-text-muted"
+                  className="mb-1 block text-xs font-medium text-ink-muted"
                 >
                   Reply until (optional)
                 </label>
@@ -609,7 +609,7 @@ export function SettingsView({ email }: SettingsViewProps) {
                       endDate: e.target.value || null,
                     })
                   }
-                  className="w-full rounded-lg border border-rail bg-surface-2 px-3 py-2 text-sm text-text focus:outline-none focus:ring-2 focus:ring-accent dark:border-rail-light dark:bg-canvas dark:text-text"
+                  className="w-full rounded-lg border border-hairline bg-surface-subtle px-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-accent dark:border-hairline dark:bg-surface-app dark:text-ink"
                 />
               </div>
             </div>
@@ -617,7 +617,7 @@ export function SettingsView({ email }: SettingsViewProps) {
             <div>
               <label
                 htmlFor="vac-subject"
-                className="mb-1 block text-xs font-medium text-text-muted"
+                className="mb-1 block text-xs font-medium text-ink-muted"
               >
                 Subject
               </label>
@@ -635,13 +635,13 @@ export function SettingsView({ email }: SettingsViewProps) {
                     endDate: vacation?.endDate ?? null,
                   })
                 }
-                className="w-full rounded-lg border border-rail bg-surface-2 px-3 py-2 text-sm text-text focus:outline-none focus:ring-2 focus:ring-accent dark:border-rail-light dark:bg-canvas dark:text-text"
+                className="w-full rounded-lg border border-hairline bg-surface-subtle px-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-accent dark:border-hairline dark:bg-surface-app dark:text-ink"
               />
             </div>
             <div>
               <label
                 htmlFor="vac-text"
-                className="mb-1 block text-xs font-medium text-text-muted"
+                className="mb-1 block text-xs font-medium text-ink-muted"
               >
                 Message
               </label>
@@ -660,10 +660,10 @@ export function SettingsView({ email }: SettingsViewProps) {
                   })
                 }
                 placeholder="I'm away until Monday and will reply when I'm back."
-                className="w-full rounded-lg border border-rail bg-surface-2 p-3 text-sm text-text placeholder:text-text-dim focus:outline-none focus:ring-2 focus:ring-accent dark:border-rail-light dark:bg-canvas dark:text-text"
+                className="w-full rounded-lg border border-hairline bg-surface-subtle p-3 text-sm text-ink placeholder:text-ink-faint focus:outline-none focus:ring-2 focus:ring-accent dark:border-hairline dark:bg-surface-app dark:text-ink"
               />
             </div>
-            <p className="text-[11px] text-text-dim">
+            <p className="text-[11px] text-ink-faint">
               Every sender receives the reply — this server cannot limit it to
               your contacts yet. It saves when a field loses focus.
             </p>
@@ -672,24 +672,24 @@ export function SettingsView({ email }: SettingsViewProps) {
 
         {/* ── Filters & forwarding ──────────────────────────────────── */}
         {tab === 'filters' && (
-          <section className="space-y-4 rounded-xl border border-rail bg-white p-5 dark:border-rail dark:bg-surface">
+          <section className="space-y-4 rounded-xl border border-hairline bg-surface-primary p-5 dark:border-hairline dark:bg-surface-primary">
             <div>
-              <h2 className="font-display text-sm font-semibold text-text">
+              <h2 className="font-display text-sm font-semibold text-ink">
                 Filters &amp; forwarding
               </h2>
-              <p className="mt-1 text-xs leading-relaxed text-text-muted">
+              <p className="mt-1 text-xs leading-relaxed text-ink-muted">
                 A rule says: when mail matches, do this to it. The app turns
                 the rules into the sorting script the server runs on every
                 message — no sieve to write by hand.
               </p>
             </div>
 
-            <label className="flex cursor-pointer items-center gap-2 text-sm text-text">
+            <label className="flex cursor-pointer items-center gap-2 text-sm text-ink">
               <input
                 type="checkbox"
                 checked={filtersActive}
                 onChange={(e) => setFiltersActive(e.target.checked)}
-                className="h-4 w-4 rounded border-rail text-accent focus:ring-accent"
+                className="h-4 w-4 rounded border-hairline text-accent focus:ring-accent"
               />
               {rules.length
                 ? filtersActive
@@ -699,9 +699,9 @@ export function SettingsView({ email }: SettingsViewProps) {
             </label>
 
             {!rulesLoaded ? (
-              <p className="text-xs text-text-dim">Loading your rules…</p>
+              <p className="text-xs text-ink-faint">Loading your rules…</p>
             ) : rules.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-rail px-4 py-6 text-center text-xs text-text-dim dark:border-rail-light">
+              <div className="rounded-lg border border-dashed border-hairline px-4 py-6 text-center text-xs text-ink-faint dark:border-hairline">
                 No rules yet — the first one takes a minute.
               </div>
             ) : (
@@ -709,7 +709,7 @@ export function SettingsView({ email }: SettingsViewProps) {
                 {rules.map((rule) => (
                   <li
                     key={rule.key}
-                    className="flex flex-wrap items-center gap-2 rounded-lg border border-rail bg-surface-2 p-2.5 dark:border-rail-light dark:bg-canvas"
+                    className="flex flex-wrap items-center gap-2 rounded-lg border border-hairline bg-surface-subtle p-2.5 dark:border-hairline dark:bg-surface-app"
                   >
                     <select
                       value={rule.matchKey}
@@ -719,7 +719,7 @@ export function SettingsView({ email }: SettingsViewProps) {
                         })
                       }
                       aria-label="What the rule looks at"
-                      className="rounded-md border border-rail bg-surface px-2 py-1.5 text-xs font-medium text-text dark:border-rail-light dark:bg-surface dark:text-text"
+                      className="rounded-md border border-hairline bg-surface-primary px-2 py-1.5 text-xs font-medium text-ink dark:border-hairline dark:bg-surface-primary dark:text-ink"
                     >
                       {Object.entries(ruleMatchLabels).map(([value, label]) => (
                         <option key={value} value={value}>
@@ -738,9 +738,9 @@ export function SettingsView({ email }: SettingsViewProps) {
                           ? 'e.g. newsletter@example.com'
                           : 'e.g. invoice'
                       }
-                      className="min-w-32 flex-1 rounded-md border border-rail bg-surface px-2 py-1.5 text-xs text-text placeholder:text-text-dim dark:border-rail-light dark:bg-surface dark:text-text"
+                      className="min-w-32 flex-1 rounded-md border border-hairline bg-surface-primary px-2 py-1.5 text-xs text-ink placeholder:text-ink-faint dark:border-hairline dark:bg-surface-primary dark:text-ink"
                     />
-                    <span className="text-xs font-semibold text-text-dim">→</span>
+                    <span className="text-xs font-semibold text-ink-faint">→</span>
                     <select
                       value={rule.action}
                       onChange={(e) => {
@@ -753,7 +753,7 @@ export function SettingsView({ email }: SettingsViewProps) {
                         patchRule(rule.key, patch);
                       }}
                       aria-label="What the rule does"
-                      className="rounded-md border border-rail bg-surface px-2 py-1.5 text-xs font-medium text-text dark:border-rail-light dark:bg-surface dark:text-text"
+                      className="rounded-md border border-hairline bg-surface-primary px-2 py-1.5 text-xs font-medium text-ink dark:border-hairline dark:bg-surface-primary dark:text-ink"
                     >
                       {Object.entries(ruleActionLabels).map(([value, label]) => (
                         <option key={value} value={value}>
@@ -766,7 +766,7 @@ export function SettingsView({ email }: SettingsViewProps) {
                         value={rule.target}
                         onChange={(e) => patchRule(rule.key, { target: e.target.value })}
                         aria-label="Target folder"
-                        className="rounded-md border border-rail bg-surface px-2 py-1.5 text-xs font-medium text-text dark:border-rail-light dark:bg-surface dark:text-text"
+                        className="rounded-md border border-hairline bg-surface-primary px-2 py-1.5 text-xs font-medium text-ink dark:border-hairline dark:bg-surface-primary dark:text-ink"
                       >
                         {folders.map((f) => (
                           <option key={f.id} value={f.id}>
@@ -782,14 +782,14 @@ export function SettingsView({ email }: SettingsViewProps) {
                         onChange={(e) => patchRule(rule.key, { target: e.target.value })}
                         placeholder="you@elsewhere.example"
                         aria-label="Forwarding address"
-                        className="min-w-36 flex-1 rounded-md border border-rail bg-surface px-2 py-1.5 text-xs text-text placeholder:text-text-dim dark:border-rail-light dark:bg-surface dark:text-text"
+                        className="min-w-36 flex-1 rounded-md border border-hairline bg-surface-primary px-2 py-1.5 text-xs text-ink placeholder:text-ink-faint dark:border-hairline dark:bg-surface-primary dark:text-ink"
                       />
                     )}
                     <button
                       type="button"
                       onClick={() => removeRule(rule.key)}
                       aria-label="Remove the rule"
-                      className="rounded-md p-1.5 text-text-dim hover:bg-danger-soft hover:text-danger dark:hover:bg-danger-soft"
+                      className="rounded-md p-1.5 text-ink-faint hover:bg-bad-subtle hover:text-bad dark:hover:bg-bad-subtle"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -819,7 +819,7 @@ export function SettingsView({ email }: SettingsViewProps) {
             {filterError && (
               <div
                 role="alert"
-                className="rounded-lg border border-danger/30 bg-danger-soft px-3.5 py-2.5 text-xs font-medium text-danger dark:border-danger/30 dark:bg-danger-soft dark:text-danger"
+                className="rounded-lg border border-danger/30 bg-bad-subtle px-3.5 py-2.5 text-xs font-medium text-bad dark:border-danger/30 dark:bg-bad-subtle dark:text-bad"
               >
                 {filterError}
               </div>
@@ -835,7 +835,7 @@ export function SettingsView({ email }: SettingsViewProps) {
                 <button
                   type="button"
                   onClick={() => setShowSieve((v) => !v)}
-                  className="flex items-center gap-1.5 text-xs font-medium text-text-muted hover:text-text dark:text-text-dim dark:hover:text-text"
+                  className="flex items-center gap-1.5 text-xs font-medium text-ink-muted hover:text-ink dark:text-ink-faint dark:hover:text-ink"
                 >
                   <ChevronDown
                     className={`h-3.5 w-3.5 transition-transform ${showSieve ? 'rotate-180' : ''}`}
@@ -843,11 +843,11 @@ export function SettingsView({ email }: SettingsViewProps) {
                   {showSieve ? 'Hide the generated script' : 'View the generated script'}
                 </button>
                 {showSieve && (
-                  <pre className="mt-2 overflow-x-auto rounded-lg bg-surface-3 p-3 font-mono text-[11px] leading-relaxed text-text-muted">
+                  <pre className="mt-2 overflow-x-auto rounded-lg bg-surface-inset p-3 font-mono text-[11px] leading-relaxed text-ink-muted">
                     {generated}
                   </pre>
                 )}
-                <p className="mt-1 text-[11px] text-text-dim">
+                <p className="mt-1 text-[11px] text-ink-faint">
                   Advanced: you can also hand-write the sieve here — the rules
                   above regenerate it on every save.
                 </p>
@@ -860,10 +860,10 @@ export function SettingsView({ email }: SettingsViewProps) {
         {tab === 'clients' && (
           <section className="space-y-4">
             <div>
-              <h2 className="font-display text-sm font-semibold text-text">
+              <h2 className="font-display text-sm font-semibold text-ink">
                 Use this account in other apps
               </h2>
-              <p className="mt-1 text-xs leading-relaxed text-text-muted">
+              <p className="mt-1 text-xs leading-relaxed text-ink-muted">
                 Add these to Outlook, Thunderbird, Apple Mail — anything that
                 speaks IMAP in and SMTP out. The webmail itself talks JMAP and
                 needs none of this.
@@ -871,7 +871,7 @@ export function SettingsView({ email }: SettingsViewProps) {
             </div>
             {clients ? (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div className="divide-y divide-rail rounded-xl border border-rail bg-white p-4 dark:divide-rail dark:border-rail dark:bg-surface">
+                <div className="divide-y divide-subtle-line rounded-xl border border-hairline bg-surface-primary p-4 dark:divide-subtle-line dark:border-hairline dark:bg-surface-primary">
                   <p className="pb-1 font-display text-xs font-bold tracking-wider text-accent">
                     INCOMING — IMAP
                   </p>
@@ -881,7 +881,7 @@ export function SettingsView({ email }: SettingsViewProps) {
                   {clientRow('Username', clients.imap.username, true)}
                   {clients.imap.starttls && (
                     <>
-                      <p className="pt-2 font-display text-[10px] font-bold tracking-wider text-text-dim">
+                      <p className="pt-2 font-display text-[10px] font-bold tracking-wider text-ink-faint">
                         OR — STARTTLS, FOR APPS THAT CANNOT USE SSL/TLS
                       </p>
                       {clientRow('Port', String(clients.imap.starttls.port), true)}
@@ -889,7 +889,7 @@ export function SettingsView({ email }: SettingsViewProps) {
                     </>
                   )}
                 </div>
-                <div className="divide-y divide-rail rounded-xl border border-rail bg-white p-4 dark:divide-rail dark:border-rail dark:bg-surface">
+                <div className="divide-y divide-subtle-line rounded-xl border border-hairline bg-surface-primary p-4 dark:divide-subtle-line dark:border-hairline dark:bg-surface-primary">
                   <p className="pb-1 font-display text-xs font-bold tracking-wider text-accent">
                     OUTGOING — SMTP
                   </p>
@@ -900,7 +900,7 @@ export function SettingsView({ email }: SettingsViewProps) {
                   {clientRow('Username', clients.smtp.username, true)}
                   {clients.smtp.starttls && (
                     <>
-                      <p className="pt-2 font-display text-[10px] font-bold tracking-wider text-text-dim">
+                      <p className="pt-2 font-display text-[10px] font-bold tracking-wider text-ink-faint">
                         OR — STARTTLS, FOR APPS THAT CANNOT USE SSL/TLS
                       </p>
                       {clientRow('Port', String(clients.smtp.starttls.port), true)}
@@ -910,12 +910,12 @@ export function SettingsView({ email }: SettingsViewProps) {
                 </div>
               </div>
             ) : (
-              <p className="text-xs text-text-dim">Loading the server settings…</p>
+              <p className="text-xs text-ink-faint">Loading the server settings…</p>
             )}
             {clients && (
-              <div className="rounded-lg border border-rail bg-white px-4 py-3 text-xs text-text-muted dark:border-rail dark:bg-surface dark:text-text-dim">
+              <div className="rounded-lg border border-hairline bg-surface-primary px-4 py-3 text-xs text-ink-muted dark:border-hairline dark:bg-surface-primary dark:text-ink-faint">
                 <p>
-                  <span className="font-semibold text-text">
+                  <span className="font-semibold text-ink">
                     Password:
                   </span>{' '}
                   {clients.passwordNote}
@@ -931,18 +931,18 @@ export function SettingsView({ email }: SettingsViewProps) {
         )}
 
         {/* A quiet theme reminder: the switch itself lives in the top bar. */}
-        <div className="flex items-center gap-3 rounded-xl border border-rail bg-white p-4 text-xs text-text-muted dark:border-rail dark:bg-surface dark:text-text-dim">
+        <div className="flex items-center gap-3 rounded-xl border border-hairline bg-surface-primary p-4 text-xs text-ink-muted dark:border-hairline dark:bg-surface-primary dark:text-ink-faint">
           {typeof document !== 'undefined' && document.documentElement.classList.contains('dark') ? (
             <Moon className="h-4 w-4 text-accent" />
           ) : (
             <Sun className="h-4 w-4 text-accent" />
           )}
           <span>Appearance is set from the top bar — it is shared with the console.</span>
-          <KeyRound className="ml-auto h-4 w-4 text-text-dim" />
+          <KeyRound className="ml-auto h-4 w-4 text-ink-faint" />
         </div>
 
         {busy && (
-          <p className="flex items-center gap-2 text-xs text-text-dim">
+          <p className="flex items-center gap-2 text-xs text-ink-faint">
             <Save className="h-3.5 w-3.5" /> Saving…
           </p>
         )}
