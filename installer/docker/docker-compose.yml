@@ -283,8 +283,14 @@ services:
     # Without port 25 published, the MX record points at a closed port and
     # no external mail arrives. The firewall (configure-firewall.sh) must
     # also allow these — publishing alone is not enough.
+    # 143/587 are the STARTTLS faces (plain port + STARTTLS upgrade);
+    # 993/465 are the implicit-TLS faces. The listeners exist in Stalwart's
+    # registry (x:NetworkListener) for both; publishing is what reaches
+    # third-party clients.
     ports:
       - "25:25"     # SMTP  — inbound MX (server-to-server delivery)
+      - "143:143"   # IMAP  — STARTTLS
+      - "587:587"   # SMTP  — submission, STARTTLS
       - "465:465"   # SMTPS — implicit-TLS submission
       - "993:993"   # IMAPS — implicit-TLS
       - "127.0.0.1:8090:8080"  # Admin UI / JMAP (local only; routed via Traefik)
@@ -350,6 +356,53 @@ services:
         max-size: '10m'
         max-file: '3'
 
+  # The platform's wildcard certificate issuer. A wildcard
+  # (*.${PLATFORM_DOMAIN}) can ONLY be signed via a Let's Encrypt DNS-01
+  # challenge (HTTP-01 refuses `*.`), and DNS-01 needs a client to write a
+  # temporary TXT record into the zone — lego's cloudflare provider does
+  # that with the same token the edge's letsencrypt-dns resolver uses.
+  #
+  # The loop renews 6-hourly (60-day margin) and publishes a fullchain +
+  # key to ./traefik/certs/wildcard/, which Traefik mounts and serves as
+  # the websecure entrypoint's defaultCertificate. Every first-level
+  # project host therefore answers with a trusted cert on first contact —
+  # no per-host ACME issuance, no Cloudflare-token race, no self-signed
+  # default. Fresh installs: the first run is `renew` (no-op, no cert yet)
+  # falling through to `run` (first issuance).
+  acme-wildcard:
+    build:
+      context: ./acme-wildcard
+      dockerfile: Dockerfile
+    image: fidscript-acme-wildcard:latest
+    container_name: fidscript_acme_wildcard
+    restart: unless-stopped
+    command: ["/bin/sh", "/loop.sh"]
+    environment:
+      PLATFORM_DOMAIN: ${PLATFORM_DOMAIN:-deploy.fidscript.com}
+      ACME_EMAIL: ${ADMIN_EMAIL:-admin@deploy.fidscript.com}
+      CF_DNS_API_TOKEN_FILE: /run/secrets/cf_api_token
+    volumes:
+      # The loop itself.
+      - ./acme-wildcard/loop.sh:/loop.sh:ro
+      # lego's ACME account + cert state (bind mount so a rebuild does
+      # not re-register a fresh account and trip Let's Encrypt's limits).
+      - ./acme-wildcard/state:/certs:rw
+      # Published cert material — the SAME directory Traefik mounts at
+      # /certs/wildcard (ro). One writer, one reader, atomic renames.
+      - ./traefik/certs/wildcard:/published:rw
+      # The CF token the DNS-01 challenge is published with.
+      - ./secrets:/run/secrets:ro
+    deploy:
+      resources:
+        limits:
+          cpus: '0.1'
+          memory: 64M
+    logging:
+      driver: json-file
+      options:
+        max-size: '5m'
+        max-file: '2'
+
   api:
     # Built from the monorepo checkout so a fresh VPS can install without
     # a pre-built image. The Dockerfile requires the repo ROOT as build
@@ -398,6 +451,12 @@ services:
       EVOLUTION_API_URL: http://fidscript_whatsapp_api:3099
       MINIO_ENDPOINT: minio:9000
       MINIO_PORT: "9000"
+      # The machine's log store, on the shared network: the API's per-project
+      # request and app-log reads take the short way round instead of the
+      # public edge. The observability addon is optional — a missing Loki or
+      # Prometheus degrades those reads to empty, never to a failure.
+      LOKI_INTERNAL_URL: ${LOKI_INTERNAL_URL:-http://fidscript_loki:3100}
+      PROMETHEUS_INTERNAL_URL: ${PROMETHEUS_INTERNAL_URL:-http://fidscript_prometheus:9090}
       # Public MinIO endpoint used for signed URLs returned to clients.
       # default to the storage.* subdomain the installer creates; the heredoc
       # in setup-wizard.sh sets this to https://storage.${DOMAIN}.
@@ -422,6 +481,13 @@ services:
       # The npm registry on the shared network: the registry-account link
       # takes the short way round instead of a public-edge round trip.
       REGISTRY_INTERNAL_URL: http://nextmavens-verdaccio:4873
+      # The registry's PUBLIC host — the one a `fidscript login` writes into
+      # ~/.npmrc. It is its own address, NOT derived from the deployment
+      # domain (a deployment on `deploy.<root>` does not serve the registry at
+      # `registry.deploy.<root>`; that host has no certificate and no router,
+      # and every npm install TLS-failed). Default it to the platform's host;
+      # a self-hosted install sets its own.
+      REGISTRY_PUBLIC_HOST: ${REGISTRY_PUBLIC_HOST:-https://registry.fidscript.com}
       # Optional, and host-specific: the registry's user database file,
       # bind-mounted into the api container. Only when the platform is
       # allowed to edit it can unlinking a platform user revoke the
@@ -440,7 +506,7 @@ services:
       # StalwartJmapService appends '/jmap' to baseURL on every call,
       # so the base must be the HTTP listener root (port 8080),
       # NOT the /jmap path. The trailing slash is required.
-      STALWART_JMAP_URL: http://fidscript_stalwart:8080/
+      STALWART_JMAP_URL: http://10.0.8.2:8080/
       # JMAP auth: the mail administrator's name and password — the platform's
       # own identity (the same credential the operator signs into the mail
       # console with). STALWART_JMAP_PASSWORD is the plain password; it is
@@ -450,12 +516,15 @@ services:
       STALWART_JMAP_USER: ${STALWART_JMAP_USER:-}
       STALWART_JMAP_PASSWORD: ${STALWART_JMAP_PASSWORD:-}
       STALWART_ADMIN_TOKEN_FILE: /run/secrets/stalwart_admin_token
-      STALWART_SMTP_HOST: fidscript_stalwart
+      STALWART_SMTP_HOST: 10.0.8.2
       STALWART_SMTP_PORT: "465"
       PLATFORM_MAIL_HOST: ${PLATFORM_MAIL_HOST:-mail.deploy.fidscript.com}
-      # Use parent domain (deploy.fidscript.com) as sender — it has the
-      # SPF/DKIM/DMARC records. The mail. subdomain has no DNS auth records.
-      SMTP_FROM: admin@${PLATFORM_DOMAIN}
+      # Sender for system mail (login codes, password resets, security
+      # notices). A dedicated override the deployment can set; defaults to
+      # the platform noreply mailbox on the primary hosted domain — it
+      # exists in Stalwart and the parent domain carries the SPF/DKIM/DMARC
+      # records (the mail. subdomain has no DNS auth records).
+      SMTP_FROM: ${SMTP_FROM:-noreply@fidscript.com}
       SMTP_SUBMISSION_USER: ${SMTP_SUBMISSION_USER}
       SMTP_SUBMISSION_PASS: ${SMTP_SUBMISSION_PASS}
       STALWART_WEBHOOK_SECRET_FILE: /run/secrets/stalwart_webhook_secret
@@ -502,6 +571,11 @@ services:
       INSTANT_API_HOST: ${INSTANT_API_HOST:-http://fidscript_instant_server:8888}
       INSTANT_PUBLIC_API_HOST: ${INSTANT_PUBLIC_API_HOST:-https://apiinstant.${PLATFORM_DOMAIN:-deploy.fidscript.com}}
       INSTANT_DASH_HOST: ${INSTANT_DASH_HOST:-https://instant.${PLATFORM_DOMAIN:-deploy.fidscript.com}}
+      # How long a rotated Instant admin token keeps being accepted on this
+      # platform's own routes (CLI, bulk import, count). Instant itself kills
+      # the old token atomically; this is the operator's window to update the
+      # credentials that still hold it. 0 disables the grace.
+      INSTANT_ROTATION_GRACE_MINUTES: ${INSTANT_ROTATION_GRACE_MINUTES:-720}
       # The superuser's personal access token. It is OPTIONAL — without it
       # the api reports Instant as unavailable rather than failing to start.
       INSTANT_SUPERUSER_TOKEN_FILE: /run/secrets/instant_superuser_token
@@ -547,17 +621,16 @@ services:
       # that file plus a registry restart. The relative path resolves on
       # the host, the same way the installer's does.
       - ../../applications:/opt/fidscript-deploy/applications:rw
-      # The ONE-LINE installer — the guided flow that asks for the domain,
-      # the admin account and the Cloudflare token — lives at the
-      # repository root, not in installer/scripts/. The api serves THAT
-      # one at /install.sh, so `curl …/install.sh | sudo bash` does what
-      # the README says it does. installer/scripts/install.sh (the
-      # no-questions bootstrap) stays available as its own script.
+      # The guided one-line installer, served at /install.sh. It lives in
+      # installer/scripts/, not at the repository root (the root install.sh
+      # was retired in the console rebuild). The api serves that one at
+      # /install.sh, so `curl …/install.sh | sudo bash` does what the
+      # README says it does.
       #
       # It is mounted under /opt, not under /usr/local/share/fidscript —
       # that directory is itself a read-only mount, so Docker cannot create
       # a mount point inside it.
-      - ../../install.sh:/opt/fidscript-install/install.sh:ro
+      - ../scripts/install.sh:/opt/fidscript-install/install.sh:ro
       - ./traefik:/etc/traefik:rw
     # The deployment worker runs `docker build`/`docker run` against the host
     # daemon via the mounted socket. The socket is root:docker on the host
@@ -566,20 +639,36 @@ services:
     group_add:
       - "${DOCKER_GID}"
     networks:
-      - fidscript-deployment
-      - fidscript-whatsapp
-      - fidscript-app
-      - fidscript-instant
+      fidscript-deployment:
+      fidscript-whatsapp:
+      fidscript-app:
+      fidscript-instant:
+      # The dedicated mail network. Stalwart's primary address (10.0.8.2)
+      # lives there and is NOT on fidscript-app: multi-homed connections
+      # from other networks get RST at the kernel level, which killed the
+      # JMAP/SMTP clients ("read ECONNRESET" on every Stalwart call — the
+      # reason mailbox creation kept dying). The api joins it and reaches
+      # Stalwart at 10.0.8.2 (see STALWART_JMAP_URL / STALWART_SMTP_HOST).
+      #
+      # Pinned to a clean address on the mail network (.10). Stalwart.s firewall
+      # RSTs connections from source IPs it has seen misbehave, and the
+      # ban is per-IP and sticky (it rotated from .4 to .5 across
+      # restarts). .6 is clean right now; if Stalwart starts RSTing .6
+      # too, move the pin to the next free address on this network —
+      # the ban list is per-source-IP, and the host NAT source
+      # (Traefik's 10.0.8.3 / gateway) is never banned.
+      fidscript-mail:
+        ipv4_address: 10.0.8.10
       # The WhatsApp platform's own network, so the Evolution API is one
       # hop away instead of a round trip through the internet.
-      - evolution
+      evolution:
       # The Instant BaaS as it is actually deployed here: the self-hosting
       # stack's own network (declared external below), where its server
       # answers as `server` on port 8888. The api provisions apps and reads
       # configs from it directly — the server publishes nothing the api
       # could reach otherwise, so without this the platform reports Instant
       # as unreachable.
-      - self-hosting
+      self-hosting:
     depends_on:
       postgres:
         condition: service_healthy
