@@ -48,6 +48,29 @@ import { Sidebar } from './sidebar';
 import { TopBar } from './topbar';
 
 /**
+ * The live poll's mailbox update is a no-op when nothing moved: same
+ * folders, same names, same counts. Keeping the array's identity stable
+ * is what stops the list from re-asking its window on every tick.
+ */
+function mailboxesUnchanged(prev: Mailbox[], next: Mailbox[]): boolean {
+  if (prev.length !== next.length) return false;
+  const byId = new Map(prev.map((box) => [box.id, box]));
+  for (const box of next) {
+    const old = byId.get(box.id);
+    if (!old) return false;
+    if (
+      old.name !== box.name ||
+      old.role !== box.role ||
+      old.totalEmails !== box.totalEmails ||
+      old.unreadEmails !== box.unreadEmails
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
  * The mailbox app: the reference design's three panes, talking to the
  * webmail's REST routes instead of its own store.
  *
@@ -229,6 +252,12 @@ export function MailboxApp({
   // The list window: one request per folder. The Stalwart build behind
   // this answers only the mailbox slice, so the quick filter, the search
   // and the starred view all narrow the window below, in the app.
+  //
+  // Keyed on the wire's value (the target mailbox as a string), not on the
+  // `query` object: the live poll refreshes the mailbox counts every few
+  // seconds, and a new array identity must not re-ask the whole window.
+  // The list reloads only when the folder or the scope actually changes,
+  // or on a manual refresh.
   const [refreshTick, setRefreshTick] = useState(0);
   useEffect(() => {
     let cancelled = false;
@@ -237,7 +266,7 @@ export function MailboxApp({
     setListError(null);
     setListLoading(true);
 
-    if (!query) {
+    if (!mailboxKey) {
       setListError('This account has no folder by that name.');
       setListLoading(false);
       return;
@@ -246,7 +275,7 @@ export function MailboxApp({
     void (async () => {
       try {
         const result = await queryMessages({
-          mailbox: query.mailbox,
+          mailbox: mailboxKey,
           // The Starred view narrows the whole account client-side, so
           // it earns the wider window.
           limit: folderSlug === 'starred' ? 200 : 50,
@@ -268,7 +297,7 @@ export function MailboxApp({
     return () => {
       cancelled = true;
     };
-  }, [query, refreshTick]);
+  }, [mailboxKey, folderSlug, refreshTick]);
 
   // ── The live room ───────────────────────────────────────────────────
   // Mail arrives without a refresh. This Stalwart build's event stream
@@ -315,7 +344,11 @@ export function MailboxApp({
             push('info', 'New mail', fresh[0].subject || '(no subject)');
           }
         }
-        setMailboxes(boxes.mailboxes);
+        // Only replace the array when the counts actually moved; a
+        // new identity every tick would re-key the whole app.
+        setMailboxes((prev) =>
+          mailboxesUnchanged(prev, boxes.mailboxes) ? prev : boxes.mailboxes,
+        );
         setLiveState('live');
       } catch {
         // The server is unreachable for a moment; the next tick retries.

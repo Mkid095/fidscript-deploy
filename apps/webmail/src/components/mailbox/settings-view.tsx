@@ -19,6 +19,7 @@ import {
 } from '@/lib/mailbox/api';
 import { getInitials } from '@/lib/mailbox/format';
 import type { Mailbox } from '@/lib/mailbox/types';
+import { MailClientGuide } from './mail-client-guide';
 import {
   Plane,
   Filter,
@@ -27,7 +28,6 @@ import {
   Save,
   Plus,
   Trash2,
-  Copy,
   Sun,
   Moon,
   KeyRound,
@@ -328,7 +328,6 @@ export function SettingsView({ email }: SettingsViewProps) {
 
   // ── Mail clients ────────────────────────────────────────────────────
   const [clients, setClients] = useState<MailClientConfig | null>(null);
-  const [copied, setCopied] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -344,53 +343,7 @@ export function SettingsView({ email }: SettingsViewProps) {
     };
   }, []);
 
-  async function copyField(label: string, value: string) {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(label);
-      setTimeout(() => setCopied((prev) => (prev === label ? null : prev)), 1500);
-    } catch {
-      /* clipboard refused — the value stays selectable */
-    }
-  }
-
   const vacationEndDate = vacation?.endDate ?? null;
-
-  function clientRow(
-    label: string,
-    value: string,
-    copyable: boolean,
-    note?: string,
-  ) {
-    const id = `${label}:${value}`;
-    return (
-      <div key={id} className="flex items-center justify-between gap-3 py-2">
-        <div className="min-w-0">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">
-            {label}
-          </p>
-          <p className="truncate font-mono text-xs text-ink">
-            {value}
-            {note && <span className="ml-2 font-sans text-[11px] text-ink-faint">{note}</span>}
-          </p>
-        </div>
-        {copyable && (
-          <button
-            type="button"
-            onClick={() => void copyField(label, value)}
-            className="flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-ink-muted hover:bg-surface-subtle hover:text-ink dark:text-ink-faint dark:hover:bg-surface-subtle dark:hover:text-ink"
-          >
-            {copied === label ? (
-              <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-            ) : (
-              <Copy className="h-3.5 w-3.5" />
-            )}
-            {copied === label ? 'Copied' : 'Copy'}
-          </button>
-        )}
-      </div>
-    );
-  }
 
   return (
     <div className="scroll-area h-full overflow-y-auto bg-surface-app">
@@ -870,62 +823,9 @@ export function SettingsView({ email }: SettingsViewProps) {
               </p>
             </div>
             {clients ? (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div className="divide-y divide-subtle-line rounded-xl border border-hairline bg-surface-primary p-4 dark:divide-subtle-line dark:border-hairline dark:bg-surface-primary">
-                  <p className="pb-1 font-display text-xs font-bold tracking-wider text-accent">
-                    INCOMING — IMAP
-                  </p>
-                  {clientRow('Host', clients.imap.host, true)}
-                  {clientRow('Port', String(clients.imap.port), true)}
-                  {clientRow('Encryption', clients.imap.security, false)}
-                  {clientRow('Username', clients.imap.username, true)}
-                  {clients.imap.starttls && (
-                    <>
-                      <p className="pt-2 font-display text-[10px] font-bold tracking-wider text-ink-faint">
-                        OR — STARTTLS, FOR APPS THAT CANNOT USE SSL/TLS
-                      </p>
-                      {clientRow('Port', String(clients.imap.starttls.port), true)}
-                      {clientRow('Encryption', clients.imap.starttls.security, false)}
-                    </>
-                  )}
-                </div>
-                <div className="divide-y divide-subtle-line rounded-xl border border-hairline bg-surface-primary p-4 dark:divide-subtle-line dark:border-hairline dark:bg-surface-primary">
-                  <p className="pb-1 font-display text-xs font-bold tracking-wider text-accent">
-                    OUTGOING — SMTP
-                  </p>
-                  {clientRow('Host', clients.smtp.host, true)}
-                  {clientRow('Port', String(clients.smtp.port), true)}
-                  {clientRow('Encryption', clients.smtp.security, false)}
-                  {clientRow('Log in', clients.smtp.auth ? 'Yes' : 'No', false)}
-                  {clientRow('Username', clients.smtp.username, true)}
-                  {clients.smtp.starttls && (
-                    <>
-                      <p className="pt-2 font-display text-[10px] font-bold tracking-wider text-ink-faint">
-                        OR — STARTTLS, FOR APPS THAT CANNOT USE SSL/TLS
-                      </p>
-                      {clientRow('Port', String(clients.smtp.starttls.port), true)}
-                      {clientRow('Encryption', clients.smtp.starttls.security, false)}
-                    </>
-                  )}
-                </div>
-              </div>
+              <MailClientGuide email={email} clients={clients} />
             ) : (
               <p className="text-xs text-ink-faint">Loading the server settings…</p>
-            )}
-            {clients && (
-              <div className="rounded-lg border border-hairline bg-surface-primary px-4 py-3 text-xs text-ink-muted dark:border-hairline dark:bg-surface-primary dark:text-ink-faint">
-                <p>
-                  <span className="font-semibold text-ink">
-                    Password:
-                  </span>{' '}
-                  {clients.passwordNote}
-                </p>
-                <p className="mt-1">
-                  If the app says it cannot reach the server, check that ports
-                  993, 465 (or 143 / 587 on the STARTTLS option) are open
-                  for your connection.
-                </p>
-              </div>
             )}
           </section>
         )}

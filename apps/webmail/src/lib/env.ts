@@ -46,12 +46,12 @@ export function webmailSsoSecret(): string {
 }
 
 /**
- * The hostname external mail clients (Outlook & co.) use for IMAP/SMTP.
- * The Stalwart box publishes 993 (IMAPS) and 465 (SMTPS); this names the
- * host that reaches it. Falls back to the app's own host.
+ * The base domain for external mail clients' service hostnames:
+ * `imap.<base>` in, `smtp.<base>` out. The Stalwart box publishes all
+ * four faces (993 / 465 SSL-TLS, 143 / 587 STARTTLS) on those names,
+ * with Let's Encrypt certificates issued and renewed automatically.
+ * Empty means "fall back to the account's own domain".
  */
-export function mailClientHost(): string {
-  const explicit = process.env.WEBMAIL_MAIL_CLIENT_HOST;
-  if (explicit) return explicit;
-  return new URL(baseUrl()).host;
+export function mailClientBaseDomain(): string {
+  return (process.env.WEBMAIL_MAIL_CLIENT_HOST ?? '').trim();
 }

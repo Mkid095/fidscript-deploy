@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/auth/require';
 import { admin } from '@/lib/stalwart/admin';
-import { mailClientHost } from '@/lib/env';
+import { mailClientBaseDomain } from '@/lib/env';
 
 /**
  * The DNS reference for a mail domain, admin-only.
@@ -42,12 +42,12 @@ export async function GET(request: Request) {
     await admin.listDomains();
   if (only) domains = domains.filter((d) => d.name === only);
 
-  // Where mail arrives: the host the mail clients use is the mail host,
-  // and the public IP is the relay's identity for the SPF include.
-  const mailHost = mailClientHost();
+  // Where mail arrives: each domain's own `mail.<domain>` host is the MX
+  // target and the relay's reverse-lookup identity for the SPF include.
   const publicIp = process.env.WEBMAIL_PUBLIC_IP?.trim() || '';
 
   const out: DomainRecords[] = domains.map((domain) => {
+    const mailHost = `mail.${domain.name}`;
     const records: DnsRecord[] = [
       {
         type: 'MX',
@@ -109,5 +109,12 @@ export async function GET(request: Request) {
     };
   });
 
-  return NextResponse.json({ domains: out, mailHost, publicIp: publicIp || null });
+  const baseDomain = mailClientBaseDomain();
+  return NextResponse.json({
+    domains: out,
+    // The platform-level mail host, for display: `mail.<base>` when the
+    // deployment names one. Per-domain values live in each record above.
+    mailHost: baseDomain ? `mail.${baseDomain}` : '',
+    publicIp: publicIp || null,
+  });
 }
