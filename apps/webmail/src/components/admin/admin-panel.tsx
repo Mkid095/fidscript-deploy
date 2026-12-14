@@ -7,6 +7,7 @@ import {
   Badge,
   Button,
   Card,
+  ConfirmDialog,
   EmptyState,
   ErrorState,
   Field,
@@ -19,6 +20,8 @@ import {
 import { Brand } from '@/components/brand';
 import { SignOut } from '@/components/sign-out';
 import { ThemeToggle } from '@/components/theme-toggle';
+import { DnsRecordsCard } from './dns-records';
+import { UsagePanel } from './usage-panel';
 
 const selectClass = `${FIELD_CLASS} cursor-pointer`;
 
@@ -55,7 +58,7 @@ interface AuditEntry {
   ip: string;
 }
 
-type Tab = 'accounts' | 'domains' | 'aliases' | 'audit';
+type Tab = 'accounts' | 'domains' | 'aliases' | 'audit' | 'usage';
 
 /**
  * The admin area: accounts, domains, aliases, and the audit trail.
@@ -74,6 +77,16 @@ export function AdminPanel({ email }: { email: string }) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [deleteTarget, setDeleteTarget] = useState<Account | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  async function confirmDelete() {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    await op('/api/admin/accounts', { op: 'delete', id: deleteTarget.id }, 'Deleted.');
+    setDeleting(false);
+    setDeleteTarget(null);
+  }
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -121,6 +134,7 @@ export function AdminPanel({ email }: { email: string }) {
     { value: 'accounts' as Tab, label: `Accounts (${accounts.length})` },
     { value: 'domains' as Tab, label: `Domains (${domains.length})` },
     { value: 'aliases' as Tab, label: `Aliases (${aliases.length})` },
+    { value: 'usage' as Tab, label: 'Usage' },
     { value: 'audit' as Tab, label: 'Audit' },
   ];
 
@@ -207,11 +221,7 @@ export function AdminPanel({ email }: { email: string }) {
                           </button>
                           <button
                             type="button"
-                            onClick={() => {
-                              if (confirm(`Delete ${account.email}? This removes the mailbox from Stalwart.`)) {
-                                void op('/api/admin/accounts', { op: 'delete', id: account.id }, 'Deleted.');
-                              }
-                            }}
+                            onClick={() => setDeleteTarget(account)}
                             className="rounded px-1.5 py-0.5 text-xs font-medium text-danger transition-colors hover:bg-danger/10"
                           >
                             Delete
@@ -236,8 +246,9 @@ export function AdminPanel({ email }: { email: string }) {
           ) : null}
 
           {tab === 'domains' ? (
-            <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
-              <Card title="Domains">
+            <div className="space-y-4">
+              <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
+                <Card title="Domains">
                 {domains.length === 0 ? (
                   <EmptyState title="No domains" body="Add the platform's mail domain to start." />
                 ) : (
@@ -266,6 +277,10 @@ export function AdminPanel({ email }: { email: string }) {
                     setNotice(note);
                   }} />
               </Card>
+            </div>
+            <div className="mt-4">
+              <DnsRecordsCard domains={domains.map((d) => d.name)} />
+            </div>
             </div>
           ) : null}
 
@@ -302,6 +317,10 @@ export function AdminPanel({ email }: { email: string }) {
             </div>
           ) : null}
 
+          {tab === 'usage' ? (
+            <UsagePanel />
+          ) : null}
+
           {tab === 'audit' ? (
             <Card title="Audit trail" description="What the admin has done, newest first.">
               {audit.length === 0 ? (
@@ -327,6 +346,17 @@ export function AdminPanel({ email }: { email: string }) {
           ) : null}
         </div>
       </Page>
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title={`Delete ${deleteTarget?.email ?? 'mailbox'}?`}
+        body="This removes the mailbox from Stalwart. Its messages are gone and the address stops answering mail. This cannot be undone."
+        confirmLabel="Delete mailbox"
+        danger
+        busy={deleting}
+        onConfirm={() => void confirmDelete()}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 }

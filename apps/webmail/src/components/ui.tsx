@@ -6,7 +6,7 @@ import type {
   InputHTMLAttributes,
   ReactNode,
 } from 'react';
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 /**
  * The reusable component set — the platform console's kit, kept in sync with
@@ -513,6 +513,263 @@ export function Segmented<T extends string>({
           </button>
         );
       })}
+    </div>
+  );
+}
+
+/**
+ * A status the way the health report carries it: the colour says what
+ * happened, the word says it too, and the source says how we know.
+ * `verified` — a live probe returned this; `observed` — the app recorded it.
+ */
+export function StatusPill({
+  status,
+  source,
+  className = '',
+}: {
+  status: 'pass' | 'fail' | 'warn' | 'unknown';
+  source?: 'verified' | 'observed';
+  className?: string;
+}) {
+  const tone: Record<string, string> = {
+    pass: 'bg-success-soft text-success',
+    fail: 'bg-danger-soft text-danger',
+    warn: 'bg-warning-soft text-warning',
+    unknown: 'bg-surface-3 text-text-dim',
+  };
+  const word: Record<string, string> = {
+    pass: 'pass',
+    fail: 'fail',
+    warn: 'warning',
+    unknown: 'unknown',
+  };
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium ${tone[status]} ${className}`}
+    >
+      <span className="size-1.5 rounded-full bg-current" aria-hidden />
+      {word[status]}
+      {source ? (
+        <span className="font-normal opacity-70">· {source}</span>
+      ) : null}
+    </span>
+  );
+}
+
+/**
+ * An icon-only button that says what it is.
+ *
+ * The tooltip is pure CSS on the element (the `tip-btn` rule in globals):
+ * no portal, no state, and it shows on keyboard focus as well as hover.
+ */
+export function TipButton({
+  tip,
+  tipBelow = false,
+  active = false,
+  className = '',
+  children,
+  ...rest
+}: ButtonHTMLAttributes<HTMLButtonElement> & {
+  /** The name of the action — also the accessible name. */
+  tip: string;
+  tipBelow?: boolean;
+  active?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      data-tip={tip}
+      aria-label={tip}
+      className={`tip-btn inline-flex h-8 w-8 items-center justify-center rounded-md text-text-muted transition-colors hover:bg-surface-2 hover:text-text disabled:opacity-50 ${
+        active ? 'text-accent' : ''
+      } ${tipBelow ? 'tip-below' : ''} ${className}`}
+      {...rest}
+    >
+      {children}
+    </button>
+  );
+}
+
+/**
+ * Copy to the clipboard, and say so.
+ *
+ * The button shows a check for a moment instead of going silent — a copy
+ * you cannot see confirm is a copy you have to distrust.
+ */
+export function CopyButton({ text, label }: { text: string; label: string }) {
+  const [copied, setCopied] = useState(false);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // No clipboard (a non-secure context): say nothing happened.
+    }
+  }
+  return (
+    <button
+      type="button"
+      onClick={() => void copy()}
+      className={`inline-flex h-7 w-7 items-center justify-center rounded-md text-text-dim transition-colors hover:bg-surface-2 hover:text-text ${
+        copied ? 'text-success' : ''
+      }`}
+      aria-label={copied ? `Copied ${label}` : `Copy ${label}`}
+      title={copied ? 'Copied' : 'Copy'}
+    >
+      {copied ? (
+        <svg viewBox="0 0 16 16" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.5">
+          <path d="m3 8.5 3.5 3.5L13 4.5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      ) : (
+        <svg viewBox="0 0 16 16" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.5">
+          <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />
+          <path d="M3.5 10.5h-1a1.5 1.5 0 0 1-1.5-1.5v-6A1.5 1.5 0 0 1 2.5 1.5h6A1.5 1.5 0 0 1 10 3v1" />
+        </svg>
+      )}
+    </button>
+  );
+}
+
+/**
+ * A switch, for a yes-or-no that a checkbox does not say clearly enough.
+ */
+export function Toggle({
+  checked,
+  onChange,
+  label,
+  disabled = false,
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  label: string;
+  disabled?: boolean;
+}) {
+  const id = useId();
+  return (
+    <label htmlFor={id} className="flex items-center gap-2.5">
+      <span className="relative inline-flex">
+        <input
+          id={id}
+          type="checkbox"
+          role="switch"
+          className="peer sr-only"
+          checked={checked}
+          disabled={disabled}
+          onChange={(e) => onChange(e.target.checked)}
+        />
+        <span
+          aria-hidden
+          className="h-5 w-9 rounded-full bg-surface-3 transition-colors peer-checked:bg-accent peer-focus-visible:ring-2 peer-focus-visible:ring-accent peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-canvas"
+        />
+        <span
+          aria-hidden
+          className={`absolute top-0.5 left-0.5 size-4 rounded-full bg-surface shadow-sm transition-transform ${
+            checked ? 'translate-x-4' : ''
+          }`}
+        />
+      </span>
+      <span className="text-sm text-text-muted">{label}</span>
+    </label>
+  );
+}
+
+/**
+ * The confirmation, as a dialog instead of the browser's `confirm()`.
+ *
+ * The native dialog breaks keyboard focus and the page's styling; this one
+ * traps focus inside, answers with Escape, and says the consequence in the
+ * same voice as the rest of the app.
+ */
+export function ConfirmDialog({
+  open,
+  title,
+  body,
+  confirmLabel = 'Confirm',
+  cancelLabel = 'Cancel',
+  danger = false,
+  busy = false,
+  onConfirm,
+  onCancel,
+}: {
+  open: boolean;
+  title: string;
+  body: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  danger?: boolean;
+  busy?: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  // Trap focus in the open dialog, and answer Escape.
+  useEffect(() => {
+    if (!open) return;
+    const panel = panelRef.current;
+    if (!panel) return;
+    const focusables = () =>
+      Array.from(
+        panel.querySelectorAll<HTMLElement>('button, [href], input, select, textarea'),
+      ).filter((el) => !el.hasAttribute('disabled'));
+    focusables()[0]?.focus();
+
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onCancel();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const items = focusables();
+      if (items.length === 0) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    }
+    panel.addEventListener('keydown', onKeyDown);
+    return () => panel.removeEventListener('keydown', onKeyDown);
+  }, [open, onCancel]);
+
+  if (!open) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      onClick={onCancel}
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+    >
+      <div
+        ref={panelRef}
+        className="w-full max-w-sm rounded-xl border border-rail bg-surface p-5 shadow-lg"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 className="text-sm font-semibold text-text">{title}</h2>
+        <p className="mt-1.5 text-xs leading-relaxed text-text-muted">{body}</p>
+        <div className="mt-4 flex items-center justify-end gap-2">
+          <Button variant="secondary" size="sm" onClick={onCancel} disabled={busy}>
+            {cancelLabel}
+          </Button>
+          <Button
+            variant={danger ? 'danger' : 'primary'}
+            size="sm"
+            onClick={onConfirm}
+            loading={busy}
+          >
+            {confirmLabel}
+          </Button>
+        </div>
+      </div>
     </div>
   );
 }

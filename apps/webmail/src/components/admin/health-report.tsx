@@ -1,9 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 
-import { Button, Card, ErrorState, Page } from '@/components/ui';
+import { Button, Card, ErrorState, Page, StatusPill } from '@/components/ui';
 
 interface Check {
   id: string;
@@ -19,6 +19,26 @@ interface Report {
   domain: string;
   checks: Check[];
 }
+
+const CATEGORY_ORDER = [
+  'infrastructure',
+  'dns-authentication',
+  'reverse-dns',
+  'tls',
+  'outbound',
+  'blocklist',
+  'queue',
+];
+
+const CATEGORY_LABEL: Record<string, string> = {
+  infrastructure: 'Infrastructure',
+  'dns-authentication': 'DNS authentication',
+  'reverse-dns': 'Reverse DNS',
+  tls: 'Transport',
+  outbound: 'Outbound',
+  blocklist: 'Reputation',
+  queue: 'Queue',
+};
 
 /**
  * The Mail Health & Deliverability report.
@@ -53,12 +73,20 @@ export function HealthReport() {
     void load();
   }, [load]);
 
-  const dot: Record<Check['status'], string> = {
-    pass: 'bg-success',
-    fail: 'bg-danger',
-    warn: 'bg-warning',
-    unknown: 'bg-text-dim',
-  };
+  // The whole-suite roll-up: how many checks are in each state.
+  const summary = useMemo(() => {
+    const counts = { pass: 0, warn: 0, fail: 0, unknown: 0 };
+    for (const report of reports) {
+      for (const check of report.checks) counts[check.status] += 1;
+    }
+    return counts;
+  }, [reports]);
+
+  const attention = reports.flatMap((report) =>
+    report.checks
+      .filter((check) => check.status === 'fail' || check.status === 'warn')
+      .map((check) => ({ domain: report.domain, check })),
+  );
 
   return (
     <Page
@@ -80,47 +108,69 @@ export function HealthReport() {
         the inbox.
       </div>
 
+      {/* The suite at a glance. */}
+      {reports.length > 0 ? (
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+          <Metric label="Passing" value={summary.pass} tone="text-success" />
+          <Metric label="Warnings" value={summary.warn} tone="text-warning" />
+          <Metric label="Failing" value={summary.fail} tone="text-danger" />
+          <Metric label="Unknown" value={summary.unknown} tone="text-text-dim" />
+        </div>
+      ) : null}
+
+      {attention.length > 0 ? (
+        <div className="rounded-lg border border-warning/40 bg-warning-soft px-4 py-3 text-xs leading-relaxed text-warning">
+          <strong>{attention.length} check{attention.length > 1 ? 's' : ''} need attention.</strong>{' '}
+          {attention
+            .slice(0, 3)
+            .map(({ domain, check }) => `${check.name} on ${domain}`)
+            .join(' · ')}
+          {attention.length > 3 ? ' …' : ''} The fix for each is shown under its domain.
+        </div>
+      ) : null}
+
       {error ? <ErrorState message={error} /> : null}
 
-      {reports.map((report) => (
-        <Card key={report.domain} title={report.domain} className="mt-4">
-          <ul className="divide-y divide-rail">
-            {report.checks.map((check) => (
-              <li key={check.id} className="flex items-start gap-3 py-2.5">
-                <span
-                  className={`mt-1 size-2 shrink-0 rounded-full ${dot[check.status]}`}
-                  title={check.status}
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-medium text-text">{check.name}</span>
-                    <span className="text-xs text-text-dim">
-                      {check.source === 'verified' ? 'verified' : 'observed'}
-                    </span>
-                  </div>
-                  <p className="text-sm text-text-muted">{check.detail}</p>
-                  {check.remediation ? (
-                    <p className="mt-1 text-xs text-accent">→ {check.remediation}</p>
-                  ) : null}
-                </div>
-                <span
-                  className={`text-xs font-medium ${
-                    check.status === 'pass'
-                      ? 'text-success'
-                      : check.status === 'fail'
-                        ? 'text-danger'
-                        : check.status === 'warn'
-                          ? 'text-warning'
-                          : 'text-text-dim'
-                  }`}
-                >
-                  {check.status}
-                </span>
-              </li>
+      {reports.map((report) => {
+        const grouped = CATEGORY_ORDER.map((category) => ({
+          category,
+          checks: report.checks.filter((check) => check.category === category),
+        })).filter((group) => group.checks.length > 0);
+
+        return (
+          <Card key={report.domain} title={report.domain} className="mt-4">
+            {grouped.map((group) => (
+              <div key={group.category} className="mb-4 last:mb-0">
+                <h3 className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-text-dim">
+                  {CATEGORY_LABEL[group.category] ?? group.category}
+                </h3>
+                <ul className="divide-y divide-rail">
+                  {group.checks.map((check) => (
+                    <li key={check.id} className="flex items-start gap-3 py-2.5">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-medium text-text">{check.name}</span>
+                          <span className="rounded bg-surface-3 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-text-dim">
+                            {check.source}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-sm text-text-muted">{check.detail}</p>
+                        {check.remediation ? (
+                          <p className="mt-1.5 rounded-md bg-surface-2 px-2.5 py-1.5 text-xs text-text">
+                            <span className="font-medium text-accent">Fix: </span>
+                            {check.remediation}
+                          </p>
+                        ) : null}
+                      </div>
+                      <StatusPill status={check.status} className="mt-0.5 shrink-0" />
+                    </li>
+                  ))}
+                </ul>
+              </div>
             ))}
-          </ul>
-        </Card>
-      ))}
+          </Card>
+        );
+      })}
 
       {reports.length === 0 && !loading ? (
         <p className="text-sm text-text-dim">
@@ -134,5 +184,16 @@ export function HealthReport() {
         </Link>
       </div>
     </Page>
+  );
+}
+
+function Metric({ label, value, tone }: { label: string; value: number; tone: string }) {
+  return (
+    <div className="rounded-lg border border-rail bg-surface-2 px-4 py-3">
+      <div className={`text-2xl font-semibold tabular-nums ${tone}`}>{value}</div>
+      <div className="mt-0.5 text-[11px] font-medium uppercase tracking-wide text-text-dim">
+        {label} checks
+      </div>
+    </div>
   );
 }

@@ -246,9 +246,51 @@ body {
   );
 }
 
+/*
+ * The hover-reveal tooltip.
+ *
+ * Pure CSS on a `tip-btn` element carrying `data-tip`: the label is the
+ * action's name, it arrives after a short delay so it never flashes while
+ * the pointer crosses the screen, and it shows on keyboard focus the same
+ * way. `tip-below` flips it under the button for the top of the screen.
+ */
+.tip-btn {
+  position: relative;
+}
+.tip-btn[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%) translateY(-2px);
+  padding: 4px 8px;
+  border-radius: var(--radius-md);
+  background: var(--surface-3);
+  border: 1px solid var(--rail-light);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity var(--motion-fast) ease var(--motion-base),
+    transform var(--motion-fast) ease var(--motion-base);
+  z-index: 40;
+}
+.tip-btn[data-tip]:hover::after,
+.tip-btn[data-tip]:focus-visible::after {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+.tip-btn.tip-below[data-tip]::after {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+
 /* A toast arrives, it does not blink in. */
-@keyframes toast-enter {
-  from {
+@keyframes toast-enter {  from {
     opacity: 0;
     transform: translateY(8px) scale(0.98);
   }
