@@ -451,6 +451,15 @@ services:
       EVOLUTION_API_URL: http://fidscript_whatsapp_api:3099
       MINIO_ENDPOINT: minio:9000
       MINIO_PORT: "9000"
+      # Persist deployed edge-function handlers on the named volume instead
+      # of the container's /tmp — see the fidscript_functions mount below.
+      FUNCTIONS_PATH: /data/functions
+      # Which Docker network a sandboxed function attaches to. `none` (the
+      # default) is the isolation model: a function cannot reach anything.
+      # Set this to `fidscript-functions` (the compose egress bridge above)
+      # to let functions call out to their backends. See the
+      # fidscript-functions network comment for what is and is NOT reached.
+      FUNCTIONS_SANDBOX_NETWORK: ${FUNCTIONS_SANDBOX_NETWORK:-none}
       # The machine's log store, on the shared network: the API's per-project
       # request and app-log reads take the short way round instead of the
       # public edge. The observability addon is optional — a missing Loki or
@@ -477,6 +486,12 @@ services:
       CORS_ORIGIN: https://${PLATFORM_DOMAIN:-deploy.fidscript.com},https://app.${PLATFORM_DOMAIN:-deploy.fidscript.com}
       SERVER_IP: ${SERVER_IP}
       PLATFORM_DOMAIN: ${PLATFORM_DOMAIN:-deploy.fidscript.com}
+      # The zone project subdomains are published on: {slug}.<zone>. Kept
+      # separate from PLATFORM_DOMAIN (which anchors the platform's mail
+      # identity, CORS and the dashboard host) so moving project hosts to
+      # the first-level *.fidscript.com generation does not move any of
+      # those. Default: the platform's own zone.
+      PROJECT_SUBDOMAIN_ZONE: ${PROJECT_SUBDOMAIN_ZONE:-fidscript.com}
       PLATFORM_PUBLIC_URL: https://api.${PLATFORM_DOMAIN:-deploy.fidscript.com}
       # The npm registry on the shared network: the registry-account link
       # takes the short way round instead of a public-edge round trip.
@@ -531,6 +546,14 @@ services:
       # Signs the "open webmail" single sign-on links; the webmail app
       # verifies them with the same value (WEBMAIL_SSO_SECRET).
       WEBMAIL_SSO_SECRET_FILE: /run/secrets/webmail_sso_secret
+      # Where the "Open webmail" SSO link (and the setup-instructions
+      # email's webmail door) point. The webmail app is a first-level
+      # fidscript.com host with its own Let's Encrypt certificate; the
+      # platform's PLATFORM_DOMAIN is the deploy.* family, so deriving the
+      # webmail host from it mints a two-level host with no certificate
+      # ("Your connection is not private"). Set it to the real webmail
+      # host; empty falls back to https://webmail.<PLATFORM_DOMAIN>.
+      WEBMAIL_BASE_URL: ${WEBMAIL_BASE_URL:-}
       # Path to the directory containing Traefik dynamic.yml on the HOST.
       # The API needs this to write updated routing config during installation.
       TRAEFIK_DYNAMIC_DIR: /etc/traefik/dynamic
@@ -542,6 +565,13 @@ services:
       # machine into swap, which slows the API down with them. The rest
       # wait in QUEUED.
       MAX_CONCURRENT_BUILDS: ${MAX_CONCURRENT_BUILDS:-2}
+      # The resource guard's host tuning (its code defaults: load ceiling
+      # = cores*1.5, margin 512MB). A platform host that permanently runs
+      # its whole fleet plus the agent's own sessions sits above a quiet-box
+      # ceiling, so the guard holds every build forever; an install names
+      # its own numbers here. Empty keeps the code defaults.
+      DEPLOY_RESOURCE_LOAD_CEILING: ${DEPLOY_RESOURCE_LOAD_CEILING:-}
+      DEPLOY_RESOURCE_MARGIN_MB: ${DEPLOY_RESOURCE_MARGIN_MB:-}
       # ── The image registry (the app-runtime add-on) ───────────────────────
       # A built image lives in the host's Docker daemon and nowhere else, so
       # a pruned daemon loses it and the deployment cannot be rolled back to
@@ -604,6 +634,11 @@ services:
     volumes:
       - ./secrets:/run/secrets:ro
       - /var/run/docker.sock:/var/run/docker.sock
+      # Deployed edge-function handler code. The runtime's default
+      # FUNCTIONS_PATH is /tmp (ephemeral), so every api recreate wiped
+      # every deployed function and its public URLs 500'd until redeploy.
+      # A named volume + FUNCTIONS_PATH keeps the handlers across restarts.
+      - fidscript_functions:/data/functions
       - ../scripts:/usr/local/share/fidscript:ro
       # The installer directory, so the platform can install an application
       # from its Applications screen. It runs the installer's OWN scripts
@@ -643,6 +678,15 @@ services:
       fidscript-whatsapp:
       fidscript-app:
       fidscript-instant:
+      # Joins the functions egress bridge so the network exists whenever the
+      # api is up (the runtime sandbox containers attach to it on demand).
+      # Consequence: with egress enabled, a sandbox can ALSO reach the api
+      # at fidscript_api:3001 directly (it already reaches the same routes
+      # via the public URLs) — but no other internal service, and no new
+      # credentials. Remove this line if a host wants internet-only egress
+      # (the network must then be created by hand: docker network create
+      # fidscript-functions).
+      fidscript-functions:
       # The dedicated mail network. Stalwart's primary address (10.0.8.2)
       # lives there and is NOT on fidscript-app: multi-homed connections
       # from other networks get RST at the kernel level, which killed the
@@ -701,7 +745,7 @@ services:
     # traefik/dynamic/platform.yml (and the install scripts that write it)
     # keeps pointing at the same place.
     build:
-      context: /home/ken/projects/apps/fidscript-deploy
+      context: ../..
       dockerfile: Dockerfile
       args:
         NEXT_PUBLIC_API_URL: https://api.${DOMAIN}
@@ -779,6 +823,19 @@ networks:
     ipam:
       config:
         - subnet: 10.0.8.0/24
+  # Egress network for sandboxed edge functions. A sandbox starts with NO
+  # network (the isolation model); when the operator opts a host into
+  # function egress (FUNCTIONS_SANDBOX_NETWORK=fidscript-functions in the
+  # api's env / .env), the runner attaches the throwaway sandbox container
+  # here instead of `none`. This is a plain bridge, so the sandbox gets
+  # outbound internet via the host's NAT and Docker DNS — and nothing else
+  # (it is NOT attached to the postgres/mail/minio networks, so a function
+  # cannot reach the platform's internal services directly). Every other
+  # isolation cap (caps dropped, no-new-privileges, read-only, memory/pid)
+  # is unchanged.
+  fidscript-functions:
+    name: fidscript-functions
+    driver: bridge
   # The networks the other products on this host run on. They are EXTERNAL:
   # the platform joins them, it does not create them. The installer creates
   # them if those products are not installed, so a platform-only install
@@ -803,6 +860,8 @@ networks:
 volumes:
   fidscript_postgres:
     name: fidscript_postgres
+  fidscript_functions:
+    name: fidscript_functions
   fidscript_redis:
     name: fidscript_redis
   fidscript_nats:

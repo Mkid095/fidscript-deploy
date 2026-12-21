@@ -210,8 +210,13 @@ API, all found the same way:
 
 ### P5.2 One set of credentials — **DONE, verified live**
 
-The platform's own identity is `kennedygithinjioffice@gmail.com` with the
-password `Elishiba@95`. Every application answers to it now.
+The platform's own identity is `kennedygithinjioffice@gmail.com` with a
+password that is deliberately **not** recorded in this document (it lives on the
+server in `installer/docker/.env` as the `STALWART_RECOVERY_ADMIN` credential and
+is shared across console / Grafana / Stalwart / SMTP). An earlier revision
+committed the password here in plaintext to a public repo; it has been scrubbed
+and the credential must be treated as stolen and rotated. Every application
+answers to it now.
 
 | Application     | Where it stands                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

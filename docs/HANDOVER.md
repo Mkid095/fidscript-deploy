@@ -36,7 +36,12 @@ configuration, and the honest list of small things found and not taken
 
 ## 2. What the platform answers with now
 
-One identity: `kennedygithinjioffice@gmail.com` / `Elishiba@95`.
+One identity: `kennedygithinjioffice@gmail.com` / `***`.
+The password is not recorded in this document — it lives on the server in
+`installer/docker/.env` (the `STALWART_RECOVERY_ADMIN` credential) and is shared
+across the console / Grafana / Stalwart / SMTP. It was previously committed here
+in plaintext to a public repo and has been scrubbed; treat any older copy as
+stolen and rotate it.
 
 | Application | Account                                       | Note                                                                                                                          |
 | ----------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
@@ -105,7 +110,7 @@ The API at `https://api.fidscript.com/api/v1`.
 
 ## 5. The traps
 
-- **The API's admin is `kennedygithinjioffice@gmail.com` / `Elishiba@95`.**
+- **The API's admin is `kennedygithinjioffice@gmail.com` / `***` (password kept out of this document — see the note in §2; it is on the server in `installer/docker/.env`).**
   The `ADMIN_EMAIL`/`ADMIN_PASSWORD` in
   `/opt/fidscript-deploy/installer/docker/.env` (`admin@fidscript.com`) is
   the **seed's** value and **does not log in** — the seed skips when the

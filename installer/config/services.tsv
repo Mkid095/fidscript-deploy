@@ -1,0 +1,41 @@
+# =============================================================================
+# FIDScript — services.tsv
+#
+# The single source of truth for "which hostnames does this platform publish".
+# Consumed by installer/scripts/dns.sh (create_dns_records / print_summary)
+# and installer/scripts/setup-wizard.sh (the by-hand record sheet + CF step).
+#
+# Format: TAB-separated, 6 columns. Lines starting with '#' are ignored.
+#   label   human name (printed in the summary, ~28 chars)
+#   host    sub-domain prefix; '.' = the apex (the platform domain itself)
+#   record  DNS record type (A for everything here)
+#   target  literal value, OR the word IP = "use the detected public IP"
+#   when    'always' (core, every install) OR an add-on id (created only when
+#           that add-on was selected at install time)
+#   link    optional summary template ({host} / {domain}); empty = https://{host}
+#
+# Evidence: live Traefik dynamic config (installer/docker/traefik/dynamic/
+# platform.yml: api / . / webmail / jmap / s3 / storage / stalwart-admin),
+# the observability add-on compose (prometheus|loki|grafana), the Instant
+# self-hosting .env (apiinstant / instant), and the WhatsApp / registry
+# add-ons. Nothing here assumes fidscript.com — a fresh install on a foreign
+# domain substitutes the operator's domain everywhere.
+# =============================================================================
+Console (apex)	.	A	IP	always
+API / platform	api	A	IP	always
+Object storage	s3	A	IP	always
+Storage console	storage	A	IP	always
+Project apps (wildcard)	*	A	IP	always	https://{host}
+Webmail	webmail	A	IP	email
+JMAP mail	jmap	A	IP	email
+Mail (submission)	mail	A	IP	email	smtps://{host}:465
+IMAP mail	imap	A	IP	email	imaps://{host}:993
+SMTP mail	smtp	A	IP	email	smtp://{host}:587
+Stalwart admin	stalwart-admin	A	IP	email
+Instant API (data plane)	apiinstant	A	IP	instant
+Instant dashboard	instant	A	IP	instant
+WhatsApp console	whatsapp	A	IP	whatsapp
+Prometheus	prometheus	A	IP	observability
+Loki	loki	A	IP	observability
+Grafana	grafana	A	IP	observability
+Package registry	registry	A	IP	package-manager
