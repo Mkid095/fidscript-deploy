@@ -18,6 +18,9 @@ build/
 # Agent worktrees — each one is a full duplicate of the tree. Never commit.
 .claude/worktrees/
 
+# Agent scratch (ZCode session plans / screenshots) — transient, never commit.
+.zcode/
+
 # Installer — generated secrets (never commit). The setup-wizard creates
 # these in installer/docker/secrets/ and they're root-only. Keep them out
 # of git; developers generate their own on first run.
