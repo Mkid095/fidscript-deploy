@@ -12,6 +12,7 @@ import {
 } from './domains-helpers';
 import { validateDomainName, validateDomainType } from './domains-validate';
 import type { DomainType } from '@fidscript-deploy/sdk';
+import { addDomainsDnsCommands } from './domains-dns';
 
 export { die, loadSdk };
 export type { CliContext };
@@ -165,6 +166,11 @@ export function registerDomainsCommands(program: Command, ctx: CliContext): void
         console.log(`✓ Deleted domain ${domainId}`);
       } catch (e) { die(`Delete failed: ${(e as Error).message}`); }
     });
+
+  // `domains dns` subgroup — the "set up the DNS" verbs (plan / auto-configure /
+  // change-set flow). Registered after the record verbs, before the group is
+  // attached to the program.
+  addDomainsDnsCommands(domainsCmd, ctx, resolveOutput({}));
 
   program.addCommand(domainsCmd);
 }

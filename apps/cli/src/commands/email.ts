@@ -10,6 +10,7 @@ import { addEmailSendCommands } from './email-send';
 import { addEmailListCommands } from './email-list';
 import { addEmailWebhookCommands } from './email-webhook';
 import { addEmailKeyCommands } from './email-keys';
+import { addEmailMailboxCommands } from './email-mailbox';
 
 export type { CliContext };
 
@@ -22,6 +23,7 @@ export function registerEmailCommands(program: Command, ctx: CliContext): void {
   addEmailListCommands(emailCmd, ctx, output);
   addEmailWebhookCommands(emailCmd, ctx, output);
   addEmailKeyCommands(emailCmd, ctx, output);
+  addEmailMailboxCommands(emailCmd, ctx, output);
 
   program.addCommand(emailCmd);
 }

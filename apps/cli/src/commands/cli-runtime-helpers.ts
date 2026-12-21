@@ -21,3 +21,16 @@ export async function loadSdk(ctx: CliContext) {
   const { createFidscript } = await import('@fidscript-deploy/sdk');
   return createFidscript({ apiKey, baseURL: ctx.apiUrl });
 }
+
+/**
+ * A raw HTTP client for endpoints the SDK's typed modules don't cover yet
+ * (e.g. `system/space`, the domain `auto-configure` verbs). Same auth + URL
+ * resolution as loadSdk; returns the parsed body on `.get`/`.post`/`.delete`.
+ */
+export async function rawClient(ctx: CliContext) {
+  const apiKey = ctx.getApiKey() ?? die('Not logged in — run: fidscript login');
+  const { FidscriptClient } = await import('@fidscript-deploy/sdk');
+  const { apiUrlFor } = await import('../url');
+  const baseURL = ctx.apiUrl ?? apiUrlFor();
+  return new FidscriptClient({ apiKey, baseURL });
+}

@@ -70,6 +70,8 @@ import { addInitCommand } from '../commands/init';
 import { addLogsCommand } from '../commands/logs';
 import { addUpdateCommand } from '../commands/update';
 import { registerDoctorCommands } from '../commands/doctor';
+import { registerKeysCommands } from '../commands/keys';
+import { registerSystemCommands } from '../commands/system';
 
 function getApiKey(): string | undefined {
   return resolveApiKey(loadCredentials());
@@ -223,6 +225,8 @@ async function run(argv: string[]): Promise<void> {
   registerDoctorCommands(program);
   registerApplicationsCommands(program, ctx);
   registerEmailCommands(program, ctx);
+  registerKeysCommands(program, ctx);
+  registerSystemCommands(program, ctx);
   registerInstantCommands(program, ctx);
   registerWhatsappCommands(program, ctx);
   registerRegistryCommands(program, ctx);

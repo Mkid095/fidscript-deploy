@@ -6,16 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Badge, ErrorState } from '@/components/ui/feedback';
 import type { DeviceLinkStatus } from '@/lib/api/platform';
 import { approveDeviceLinkAction } from '@/app/(platform)/settings/actions';
-
-/** The scopes grouped the way a person thinks about them: resource first. */
-function groupScopes(scopes: string[]): Array<{ resource: string; labels: string[] }> {
-  const groups = new Map<string, string[]>();
-  for (const scope of scopes) {
-    const [resource, ...rest] = scope.split(':');
-    groups.set(resource, [...(groups.get(resource) ?? []), rest.join(':')]);
-  }
-  return Array.from(groups, ([resource, labels]) => ({ resource, labels }));
-}
+import { ScopePicker } from '@/components/platform/scope-picker';
 
 /**
  * The approval: sign in, choose the permission, done.
@@ -46,13 +37,6 @@ export function DeviceLinkPanel({
 
   const emailMatches = link.email.toLowerCase() === userEmail.toLowerCase();
   const terminalDone = link.status === 'APPROVED' || link.status === 'REDEEMED';
-
-  const toggleScope = (scope: string) => {
-    const next = new Set(selected);
-    if (next.has(scope)) next.delete(scope);
-    else next.add(scope);
-    setSelected(next);
-  };
 
   const approve = () => {
     setError(null);
@@ -149,37 +133,19 @@ export function DeviceLinkPanel({
           </div>
 
           {!all ? (
-            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              {groupScopes(scopes).map((group) => (
-                <div
-                  key={group.resource}
-                  className="rounded-md border border-zinc-200 p-2.5 dark:border-zinc-800"
-                >
-                  <p className="mb-1.5 font-mono text-[11px] font-semibold tracking-wider text-zinc-500 uppercase dark:text-zinc-400">
-                    {group.resource}
-                  </p>
-                  <div className="space-y-1">
-                    {group.labels.map((label) => {
-                      const value = `${group.resource}:${label}`;
-                      const checked = selected.has(value);
-                      return (
-                        <label
-                          key={value}
-                          className="flex cursor-pointer items-center gap-2 text-xs text-zinc-700 dark:text-zinc-300"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => toggleScope(value)}
-                            className="accent-[var(--color-accent)]"
-                          />
-                          {value}
-                        </label>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
+            <div className="mt-2">
+              <ScopePicker
+                available={scopes}
+                selected={selected}
+                onChange={(next) => setSelected(new Set(next))}
+                hint="pick only what the terminal needs"
+              />
+              {selected.size === 0 ? (
+                <p className="mt-2 text-xs font-medium text-amber-600 dark:text-amber-400">
+                  Nothing selected means the key gets full access. Choose the
+                  specific scopes to keep this one limited.
+                </p>
+              ) : null}
             </div>
           ) : (
             <p className="text-xs text-zinc-500 dark:text-zinc-400">

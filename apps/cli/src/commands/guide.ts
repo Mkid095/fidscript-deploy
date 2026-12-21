@@ -72,9 +72,19 @@ GITHUB + PUSH-TO-DEPLOY (no manual deploy needed)
   fidscript queues list | create <n> | publish <id> <msg> | purge <id>
   fidscript cron list | create <n> <schedule> | trigger <id> | delete <id>
   fidscript domains list | create <d> | get-dns-records <id> | check-health <id>
+  fidscript domains dns plan <d> | auto-configure <d> | apply <changeSet> |
+        rollback <changeSet> | propagation <d>   # the "set up the DNS" verbs
   fidscript env list | pull | push
   fidscript email send -t <to> -s <subj> [--attach file.pdf --attach logo.png:logo] | inbox | status <id> | templates
                                   # --attach repeats; the :contentId marks it inline
+  fidscript email mailbox list | create <part> --domain <d> --password <pw> | delete <id>
+  fidscript email alias list | create <part> --domain <d> --to-mailbox <id>|--to <a>|--webhook <u>
+
+THE CREDENTIALS THE PROJECT WORKS ON
+  fidscript keys scopes                  # every grantable permission, grouped, with
+                                          # what each reaches — read this before you mint
+  fidscript keys list | create <name> [--perm <scope>] | revoke <keyId>
+                                          # create shows the key value exactly once
 
 FUNCTIONS — THE RUNTIME, THE CONTRACT, THE LIMITS
   Runtimes: node (Node 20, image node:20-alpine) and python (Python 3.11).
@@ -104,6 +114,11 @@ FUNCTIONS — THE RUNTIME, THE CONTRACT, THE LIMITS
 READING THE MACHINE
   fidscript observability requests | failures | logs | containers   # per-project
   fidscript monitoring metrics <name> | alerts list | rules list | channels test <id>
+  fidscript system containers -p <id>      # the containers a project is running
+  fidscript system space                   # where the disk goes: root fs + Docker,
+                                           # what is honestly reclaimable
+  fidscript system reclaim [--deep] [-y]   # safe (default) or deep — never touches
+                                           # volumes or running containers
 
 THE BACKEND + CHANNELS
   fidscript instant status | health | provision | config | delete  # the data plane

@@ -16,6 +16,7 @@ import {
 } from '@/app/(platform)/settings/actions';
 import type { ApiKey } from '@/lib/api/types';
 import type { RegistryStatus } from '@/lib/api/platform';
+import { ScopePicker } from '@/components/platform/scope-picker';
 
 /**
  * The keys that act as you — and the registry that one login links.
@@ -51,13 +52,6 @@ function CreateKeyCard({ scopes }: { scopes: string[] }) {
   const [made, setMade] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-
-  const toggleScope = (scope: string) => {
-    const next = new Set(selected);
-    if (next.has(scope)) next.delete(scope);
-    else next.add(scope);
-    setSelected(next);
-  };
 
   const create = () => {
     setError(null);
@@ -99,28 +93,13 @@ function CreateKeyCard({ scopes }: { scopes: string[] }) {
         />
 
         {scopes.length > 0 ? (
-          <div>
-            <p className="mb-2 text-xs font-medium text-text-dim">
-              Scopes{' '}
-              <span className="text-text-dim/70">(leave all off for full access)</span>
-            </p>
-            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-              {scopes.map((scope) => (
-                <label
-                  key={scope}
-                  className="flex cursor-pointer items-center gap-2 rounded-md border border-rail bg-surface-2 px-2.5 py-1.5 text-xs text-text transition-colors hover:border-rail-light"
-                >
-                  <input
-                    type="checkbox"
-                    className="accent-[var(--color-accent)]"
-                    checked={selected.has(scope)}
-                    onChange={() => toggleScope(scope)}
-                  />
-                  <span className="truncate">{scope}</span>
-                </label>
-              ))}
-            </div>
-          </div>
+          <ScopePicker
+            available={scopes}
+            selected={selected}
+            onChange={(next) => setSelected(new Set(next))}
+            title="Scopes"
+            hint="leave all off for full access"
+          />
         ) : null}
 
         <div className="flex flex-wrap items-end gap-4">

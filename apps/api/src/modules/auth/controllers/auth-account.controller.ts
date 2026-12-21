@@ -17,7 +17,7 @@ import { CurrentUser } from '@/modules/auth/current-user.decorator';
 import { AuthService } from '@/modules/auth/services/auth.service';
 import { UpdateProfileDto } from '@/modules/auth/dto/profile.dto';
 import { CreateApiKeyDto } from '@/modules/auth/dto/api-key.dto';
-import { SCOPE_ALLOWLIST } from '@/modules/auth/constants/scope-allowlist';
+import { SCOPE_ALLOWLIST, SCOPE_CATALOG } from '@/modules/auth/constants/scope-allowlist';
 
 /**
  * The account: the profile, the sessions and the API keys.
@@ -125,9 +125,12 @@ export class AuthAccountController {
   @Get('scope-catalogue')
   @UseGuards(ApiKeyOrJwtGuard)
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Every scope the platform knows, for token pickers' })
+  @ApiOperation({
+    summary:
+      'Every scope the platform knows, with its group and one-line meaning — for token pickers and the CLI',
+  })
   scopeCatalogue() {
-    return { scopes: [...SCOPE_ALLOWLIST] };
+    return { scopes: [...SCOPE_ALLOWLIST], catalog: SCOPE_CATALOG };
   }
 
   @Get('api-keys')
