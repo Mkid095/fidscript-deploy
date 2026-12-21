@@ -11,11 +11,17 @@ Published from this repository to the FIDScript registry.
 ```bash
 npm install --registry=https://registry.fidscript.com -g @fidscript-deploy/mcp-server
 
-export FIDSCRIPT_API_URL=https://api.fidscript.com
+export FIDSCRIPT_API_URL=https://fidscript.com
 export FIDSCRIPT_API_KEY=<your API key>
 
 fidscript-mcp
 ```
+
+`FIDSCRIPT_API_URL` is this deployment's own API address — the origin the
+dashboard is served from (for this platform, `https://fidscript.com`). The
+key must have MCP enabled (`Usable with the MCP server` on the integrations
+page); a key with no scopes reaches every tool, a scoped one only the tools
+its scopes cover.
 
 ## Configure it in an MCP client
 
@@ -25,7 +31,7 @@ fidscript-mcp
     "fidscript": {
       "command": "fidscript-mcp",
       "env": {
-        "FIDSCRIPT_API_URL": "https://api.fidscript.com",
+        "FIDSCRIPT_API_URL": "https://fidscript.com",
         "FIDSCRIPT_API_KEY": "<your API key>"
       }
     }

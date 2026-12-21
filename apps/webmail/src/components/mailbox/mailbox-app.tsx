@@ -5,6 +5,7 @@ import { PenSquare } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 
 import {
+  MailboxApiError,
   createFolder,
   destroyFolder,
   getMessage,
@@ -99,6 +100,19 @@ export function MailboxApp({
   // The URL is the truth after navigation; the server's read of it
   // covers the first paint before the client answers.
   const selectedId = searchParams.get('m') ?? initialMessageId ?? null;
+
+  // A server restart drops the visit's in-memory mailbox credential while the
+  // 30-day cookie still says "signed in" — every mail call then answers 401
+  // and the open tab would sit on a silently broken mailbox. The only honest
+  // move is the sign-in screen, with the reason attached: bounce there once.
+  const authLostBounced = useRef(false);
+  const onAuthLostRef = useRef<(err: unknown) => void>(() => {});
+  onAuthLostRef.current = (err: unknown) => {
+    if (!(err instanceof MailboxApiError) || err.status !== 401) return;
+    if (authLostBounced.current) return;
+    authLostBounced.current = true;
+    router.replace('/login?reason=reauth');
+  };
 
   // The mailboxes: the server's answer, refreshed after every folder and
   // message change that moves the counts.
@@ -286,6 +300,7 @@ export function MailboxApp({
         setNextPosition(result.nextPosition);
       } catch (err) {
         if (cancelled) return;
+        onAuthLostRef.current(err);
         setListError(err instanceof Error ? err.message : 'The list could not be loaded.');
       } finally {
         if (!cancelled) {
@@ -396,6 +411,7 @@ export function MailboxApp({
       })
       .catch((err) => {
         if (cancelled) return;
+        onAuthLostRef.current(err);
         setDetailError(err instanceof Error ? err.message : 'The message could not be read.');
       })
       .finally(() => {
@@ -670,12 +686,20 @@ export function MailboxApp({
   async function loadOlder() {
     if (!query || nextPosition === null) return;
     try {
+      const limit = folderSlug === 'starred' ? 200 : 50;
       const result = await queryMessages({
         mailbox: query.mailbox,
-        limit: 50,
+        limit,
         position: nextPosition,
       });
-      setRows((prev) => [...prev, ...result.messages]);
+      // The appended slice must never repeat what the window already
+      // carries: a short window or a race would otherwise print the same
+      // messages twice.
+      setRows((prev) => {
+        const have = new Set(prev.map((row) => row.id));
+        const added = result.messages.filter((msg) => !have.has(msg.id));
+        return added.length > 0 ? [...prev, ...added] : prev;
+      });
       setNextPosition(result.nextPosition);
     } catch (err) {
       setListError(

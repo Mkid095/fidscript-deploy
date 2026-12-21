@@ -229,6 +229,7 @@ export async function resolveAccountId(
   _client: StalwartClient,
   user: string,
   _pass?: string,
+  attempts = 3,
 ): Promise<string> {
   const cached = accountCache.get(user);
   if (cached) return cached;
@@ -239,41 +240,49 @@ export async function resolveAccountId(
   }
   const admin = adminClient();
 
-  // 1. The domain's directory id (query answers with ids; confirm the name).
-  const domainQuery = await admin.one<{ ids: string[] }>(
-    'x:Domain/query',
-    { filter: { name: domain } },
-  );
-  if (!domainQuery.ids?.length) {
-    throw new StalwartError('resolve', 'no-domain', `no domain ${domain}`);
+  // Whole directories, matched in the app. This Stalwart build's FILTERED
+  // admin queries are unreliable — a `name` or `domainId` filter answers
+  // [] or the whole directory at random, and a directory read can come
+  // back short — while the unfiltered form is stable. So the resolver
+  // reads the domain and account directories whole, does the exact match
+  // itself, and re-asks a few times before a miss counts: a short-lived
+  // admin hiccough must not read as "the mailbox does not exist".
+  let lastError: StalwartError;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const [domainIds, accountIds] = await Promise.all([
+        admin.one<{ ids: string[] }>('x:Domain/query', { filter: {} }),
+        admin.one<{ ids: string[] }>('x:Account/query', { filter: {} }),
+      ]);
+      const [domainRows, accountRows] = await Promise.all([
+        admin.one<{ list: Array<{ id: string; name: string }> }>(
+          'x:Domain/get',
+          { ids: domainIds.ids ?? [], properties: ['id', 'name'] },
+        ),
+        admin.one<{ list: Array<{ id: string; name: string; domainId: string }> }>(
+          'x:Account/get',
+          { ids: accountIds.ids ?? [], properties: ['id', 'name', 'domainId'] },
+        ),
+      ]);
+      const match = (domainRows.list ?? []).find((row) => row.name === domain);
+      if (!match) {
+        throw new StalwartError('resolve', 'no-domain', `no domain ${domain}`);
+      }
+      const account = (accountRows.list ?? []).find(
+        (row) => row.name === local && row.domainId === match.id,
+      );
+      if (!account) {
+        throw new StalwartError('resolve', 'no-account', `no account ${user}`);
+      }
+      accountCache.set(user, account.id);
+      return account.id;
+    } catch (err) {
+      lastError = err as StalwartError;
+      if (attempt + 1 < attempts) {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        continue;
+      }
+      throw lastError;
+    }
   }
-  const domains = await admin.one<{ list: Array<{ id: string; name: string }> }>(
-    'x:Domain/get',
-    { ids: domainQuery.ids, properties: ['id', 'name'] },
-  );
-  const match = (domains.list ?? []).find((row) => row.name === domain);
-  if (!match) {
-    throw new StalwartError('resolve', 'no-domain', `no domain ${domain}`);
-  }
-
-  // 2. The account on that domain with this local part.
-  const accountQuery = await admin.one<{ ids: string[] }>(
-    'x:Account/query',
-    { filter: { name: local, domainId: match.id } },
-  );
-  if (!accountQuery.ids?.length) {
-    throw new StalwartError('resolve', 'no-account', `no account ${user}`);
-  }
-  const accounts = await admin.one<{ list: Array<{ id: string; name: string; domainId: string }> }>(
-    'x:Account/get',
-    { ids: accountQuery.ids, properties: ['id', 'name', 'domainId'] },
-  );
-  const account = (accounts.list ?? []).find(
-    (row) => row.name === local && row.domainId === match.id,
-  );
-  if (!account) {
-    throw new StalwartError('resolve', 'no-account', `no account ${user}`);
-  }
-  accountCache.set(user, account.id);
-  return account.id;
 }

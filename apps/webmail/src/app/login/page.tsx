@@ -38,6 +38,7 @@ export default function LoginPage() {
   const [busy, setBusy] = useState(false);
   const [forgotMode, setForgotMode] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   // The last identifier, when it was kept: a convenience, not a
   // credential — the password is never remembered.
@@ -54,10 +55,22 @@ export default function LoginPage() {
   }, []);
 
   // A sign-on link that did not check out (expired, reused, or not ours)
-  // lands here with its reason — said, not swallowed.
+  // lands here with its reason — said, not swallowed. A re-sign-in after a
+  // server restart lands here with reason=reauth: the session is still
+  // valid, only the visit's in-memory mailbox password was dropped, and the
+  // reader is told that plainly instead of meeting a bare door.
   useEffect(() => {
-    const sso = new URLSearchParams(window.location.search).get('sso');
+    const params = new URLSearchParams(window.location.search);
+    const sso = params.get('sso');
     if (sso) setError(sso);
+    if (params.get('reason') === 'reauth') {
+      setNotice(
+        'This server restarted while you were signed in. Your sign-in still ' +
+          'holds — only the mailbox password your visit was reading with did ' +
+          'not survive the restart. Enter it once more and you are straight ' +
+          'back where you were.',
+      );
+    }
   }, []);
 
   async function submit(event: React.FormEvent) {
@@ -150,6 +163,20 @@ export default function LoginPage() {
                   : 'The platform admin, or your own mailbox.'}
               </p>
             </div>
+
+            {notice ? (
+              <div
+                role="note"
+                className="mb-4 rounded-lg border border-accent/40 bg-accent/5 px-4 py-3"
+              >
+                <p className="text-sm font-medium text-accent">
+                  A quick re-sign-in
+                </p>
+                <div className="mt-1 text-xs leading-relaxed text-text-muted">
+                  {notice}
+                </div>
+              </div>
+            ) : null}
 
             {error ? <ErrorState message={error} /> : null}
 

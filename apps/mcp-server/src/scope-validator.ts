@@ -22,7 +22,7 @@ export async function validateScope(
   apiKey: string,
   toolName: string,
 ): Promise<ScopeVerdict> {
-  const headers = { Authorization: `Bearer ${apiKey}` };
+  const headers = { 'X-API-Key': apiKey };
 
   try {
     const [toolsRes, permissionsRes] = await Promise.all([
@@ -35,12 +35,6 @@ export async function validateScope(
       return { allowed: false, reason: "The platform could not confirm this key's permissions" };
     }
 
-    const tools = (await toolsRes.json()) as { tool: string; permissions: string[] }[];
-    const required = tools.find(t => t.tool === toolName)?.permissions;
-    if (!required) {
-      return { allowed: false, reason: `Unknown tool: ${toolName}` };
-    }
-
     const { mcpEnabled, mcpScopes } = (await permissionsRes.json()) as {
       mcpEnabled: boolean;
       mcpScopes: string[];
@@ -48,9 +42,18 @@ export async function validateScope(
     if (!mcpEnabled) {
       return { allowed: false, reason: 'MCP access is not enabled for this key' };
     }
-    // No scopes means full access — the same rule the platform uses.
+    // No scopes means full access — the same rule the platform uses. Check
+    // it BEFORE the tool catalogue: a full-access key is not held up by a
+    // tool the platform has not listed yet, and the catalogue only gates
+    // scoped keys.
     if (!mcpScopes || mcpScopes.length === 0) {
       return { allowed: true };
+    }
+
+    const tools = (await toolsRes.json()) as { tool: string; permissions: string[] }[];
+    const required = tools.find(t => t.tool === toolName)?.permissions;
+    if (!required) {
+      return { allowed: false, reason: `Unknown tool: ${toolName}` };
     }
 
     const missing = required.filter(p => !mcpScopes.includes(p));

@@ -43,6 +43,21 @@ export function credClient(cred: Credential): StalwartClient {
   return userClient(cred.user, cred.pass ?? '');
 }
 
+/**
+ * The target JMAP account for this visit.
+ *
+ * An SSO credential already carries the verified accountId (the link's
+ * exchange proved it exists at Stalwart), so it is used as-is — no
+ * re-resolution through the directory. A password login has to resolve
+ * it, and the resolver re-asks through this build's transient admin
+ * instability before answering.
+ */
+async function targetAccountId(cred: Credential): Promise<string> {
+  if (cred.accountId) return cred.accountId;
+  const client = credClient(cred);
+  return resolveAccountId(client, cred.user, cred.pass);
+}
+
 /** A person as Stalwart stores one. */
 export interface Person {
   name: string | null;
@@ -144,7 +159,7 @@ export async function queryMessages(
   options: { limit?: number; position?: number } = {},
 ): Promise<{ messages: MessageSummary[]; nextPosition: number | null; queryState: string | null }> {
   const client = credClient(cred);
-  const accountId = await resolveAccountId(client, cred.user, cred.pass);
+  const accountId = await targetAccountId(cred);
   const scope = mailboxId === 'all' ? null : mailboxId;
 
   // This Stalwart build answers only `inMailbox` in the filter object —
@@ -159,7 +174,10 @@ export async function queryMessages(
   };
   queryArgs.sort = [{ property: 'receivedAt', isAscending: false }];
   queryArgs.limit = options.limit ?? 50;
-  if (options.position) queryArgs.position = options.position;
+  // JMAP's `position` is the skip count, and 0 is a real start — send it
+  // unconditionally (a truthy check would drop the first window's start).
+  const start = options.position ?? 0;
+  queryArgs.position = start;
 
   const query = await client.one<{
     ids: string[];
@@ -181,9 +199,14 @@ export async function queryMessages(
     },
   );
   const messages = (got.list ?? []).map(summarize);
+  // The server's response `position` is this window's own start offset —
+  // Stalwart echoes it back, it does not answer with the continuation.
+  // The next window is this one's start plus its size, and it stops
+  // existing the moment a window comes back short of its limit.
+  const count = (query.ids ?? []).length;
   return {
     messages,
-    nextPosition: query.position ?? null,
+    nextPosition: count >= (queryArgs.limit as number) ? start + count : null,
     queryState: query.queryState ?? null,
   };
 }
@@ -194,7 +217,7 @@ export async function getMessage(
   messageId: string,
 ): Promise<MessageDetail | null> {
   const client = credClient(cred);
-  const accountId = await resolveAccountId(client, cred.user, cred.pass);
+  const accountId = await targetAccountId(cred);
   const got = await client.one<{ list: StalwartMessage[]; notFound: string[] }>(
     'Email/get',
     {
@@ -269,7 +292,7 @@ export async function downloadPart(
   partId: string,
 ): Promise<{ contentType: string | null; name: string | null; data: ArrayBuffer } | null> {
   const client = credClient(cred);
-  const accountId = await resolveAccountId(client, cred.user, cred.pass);
+  const accountId = await targetAccountId(cred);
   const detail = await getMessage(cred, messageId);
   if (!detail) return null;
   // A part may be addressed by its own id or by its position among the
@@ -296,7 +319,7 @@ export async function setFlags(
 ): Promise<void> {
   if (!ids.length) return;
   const client = credClient(cred);
-  const accountId = await resolveAccountId(client, cred.user, cred.pass);
+  const accountId = await targetAccountId(cred);
   const keywords: Record<string, boolean> = {};
   if (flags.seen !== undefined) {
     keywords.$seen = flags.seen;
@@ -327,7 +350,7 @@ export async function moveMessages(
 ): Promise<void> {
   if (!ids.length) return;
   const client = credClient(cred);
-  const accountId = await resolveAccountId(client, cred.user, cred.pass);
+  const accountId = await targetAccountId(cred);
   const got = await client.one<{
     list: Array<{ id: string; mailboxIds: Record<string, boolean> }>;
   }>('Email/get', {
@@ -356,7 +379,7 @@ export async function destroyMessages(
 ): Promise<void> {
   if (!ids.length) return;
   const client = credClient(cred);
-  const accountId = await resolveAccountId(client, cred.user, cred.pass);
+  const accountId = await targetAccountId(cred);
   await client.one('Email/set', { accountId, destroy: ids });
 }
 
@@ -384,7 +407,7 @@ export async function sendMessage(
   },
 ): Promise<string> {
   const client = credClient(cred);
-  const accountId = await resolveAccountId(client, cred.user, cred.pass);
+  const accountId = await targetAccountId(cred);
   const identities = await listIdentities(cred).catch(() => []);
   const identityId =
     message.identityId ??
@@ -486,7 +509,7 @@ async function standardMailbox(
   const boxes = await listMailboxes(cred).catch(() => []);
   const box = boxes.find((candidate) => candidate.role === role);
   if (box) return box.id;
-  const accountId = await resolveAccountId(client, cred.user, cred.pass);
+  const accountId = await targetAccountId(cred);
   const created = await client.one<{ created: Record<string, unknown> }>(
     'Mailbox/set',
     {
@@ -519,7 +542,7 @@ export async function uploadAttachment(
   filename: string,
 ): Promise<{ blobId: string; filename: string; contentType: string; size: number }> {
   const client = credClient(cred);
-  const accountId = await resolveAccountId(client, cred.user, cred.pass);
+  const accountId = await targetAccountId(cred);
   const { blobId, size } = await client.upload(
     data,
     contentType,
@@ -541,7 +564,7 @@ export async function saveDraft(
   },
 ): Promise<string> {
   const client = credClient(cred);
-  const accountId = await resolveAccountId(client, cred.user, cred.pass);
+  const accountId = await targetAccountId(cred);
   const body = draft.html ?? draft.text ?? '';
   const isHtml = Boolean(draft.html);
 
@@ -609,7 +632,7 @@ export async function listMailboxes(
   cred: Credential,
 ): Promise<Mailbox[]> {
   const client = credClient(cred);
-  const accountId = await resolveAccountId(client, cred.user, cred.pass);
+  const accountId = await targetAccountId(cred);
   const result = await client.one<{ list: Array<{ id: string; name: string; role: string | null; totalEmails: number; unreadEmails: number }> }>(
     'Mailbox/get',
     {
@@ -627,7 +650,7 @@ export async function createMailbox(
   parentId: string | null = null,
 ): Promise<string> {
   const client = credClient(cred);
-  const accountId = await resolveAccountId(client, cred.user, cred.pass);
+  const accountId = await targetAccountId(cred);
   const result = await client.one<{ created: Record<string, unknown> }>(
     'Mailbox/set',
     {
@@ -647,7 +670,7 @@ export async function renameMailbox(
   name: string,
 ): Promise<void> {
   const client = credClient(cred);
-  const accountId = await resolveAccountId(client, cred.user, cred.pass);
+  const accountId = await targetAccountId(cred);
   await client.one('Mailbox/set', {
     accountId,
     update: { [mailboxId]: { name } },
@@ -660,7 +683,7 @@ export async function destroyMailbox(
   mailboxId: string,
 ): Promise<void> {
   const client = credClient(cred);
-  const accountId = await resolveAccountId(client, cred.user, cred.pass);
+  const accountId = await targetAccountId(cred);
   await client.one('Mailbox/set', {
     accountId,
     destroy: [mailboxId],
@@ -682,7 +705,7 @@ export async function listIdentities(
   cred: Credential,
 ): Promise<Identity[]> {
   const client = credClient(cred);
-  const accountId = await resolveAccountId(client, cred.user, cred.pass);
+  const accountId = await targetAccountId(cred);
   const result = await client.one<{
     list: Array<{
       id: string;
@@ -717,7 +740,7 @@ export async function updateIdentity(
   },
 ): Promise<void> {
   const client = credClient(cred);
-  const accountId = await resolveAccountId(client, cred.user, cred.pass);
+  const accountId = await targetAccountId(cred);
   // Stalwart's writable identity fields are the two signatures.
   const update: Record<string, unknown> = {};
   if (identity.signatureHtml !== undefined) {
@@ -751,7 +774,7 @@ export interface VacationState {
 
 export async function getVacation(cred: Credential): Promise<VacationState | null> {
   const client = credClient(cred);
-  const accountId = await resolveAccountId(client, cred.user, cred.pass);
+  const accountId = await targetAccountId(cred);
   const result = await client.one<{ list: Array<Record<string, unknown>> }>(
     'VacationResponse/get',
     { accountId: accountId, ids: null },
@@ -777,7 +800,7 @@ export async function setVacation(
   state: VacationState,
 ): Promise<void> {
   const client = credClient(cred);
-  const accountId = await resolveAccountId(client, cred.user, cred.pass);
+  const accountId = await targetAccountId(cred);
   // This resource replaces the whole singleton on an update, so every
   // field is written each time — and its date fields take a full ISO-8601
   // or null, never a bare "YYYY-MM-DD" or an empty string.
@@ -832,7 +855,7 @@ const SIEVE_SCRIPT_NAME = 'webmail';
  */
 export async function getSieveScript(cred: Credential): Promise<SieveScript | null> {
   const client = credClient(cred);
-  const accountId = await resolveAccountId(client, cred.user, cred.pass);
+  const accountId = await targetAccountId(cred);
   const result = await client.one<{
     list: Array<{ id: string; name: string; blobId: string | null; isActive: boolean }>;
   }>('SieveScript/get', { accountId: accountId, ids: null });
@@ -849,7 +872,7 @@ export async function setSieveScript(
   active: boolean,
 ): Promise<void> {
   const client = credClient(cred);
-  const accountId = await resolveAccountId(client, cred.user, cred.pass);
+  const accountId = await targetAccountId(cred);
   // The script content is a blob; Stalwart validates its syntax on write.
   const blob = await client.upload(
     new TextEncoder().encode(script).buffer as ArrayBuffer,

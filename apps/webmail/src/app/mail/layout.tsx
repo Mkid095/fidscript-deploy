@@ -19,7 +19,11 @@ export default async function MailLayout({ children }: { children: ReactNode }) 
 
   const token = await currentSessionToken();
   const cred = token ? sessionCredential(token) : null;
-  if (!cred) redirect('/login');
+  // The session outlived the credential: a server restart dropped the
+  // visit's in-memory mailbox credential (the honest outcome, by design).
+  // The reader is still signed in on the cookie — take them back to
+  // sign-in with the reason attached, so the screen explains itself.
+  if (!cred) redirect('/login?reason=reauth');
 
   return <>{children}</>;
 }

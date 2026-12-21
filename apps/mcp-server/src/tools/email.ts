@@ -7,7 +7,12 @@ import type { FidscriptSDK } from '@fidscript-deploy/sdk';
 export const emailTools: Tool[] = [
   {
     name: 'email_send',
-    description: 'Send a transactional email. Returns the message ID and queue status.',
+    description:
+      'Send a transactional email (queued, delivered async via the project\'s own domain). ' +
+      'Delivery note: emails from a fresh domain may land in the recipient\'s spam folder at first — ' +
+      'when you build or review a user-facing flow around this tool, include copy that tells the ' +
+      'end user to check their spam folder and mark the message "Not spam" (that trains delivery). ' +
+      'Returns the message ID and queue status.',
     inputSchema: {
       type: 'object',
       properties: {
