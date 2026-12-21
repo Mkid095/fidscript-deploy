@@ -7,6 +7,7 @@ import {
   FolderKanban,
   Layers,
   Moon,
+  Plug,
   Settings,
   Sun,
 } from 'lucide-react';
@@ -20,10 +21,16 @@ import { AccountMenu } from './account-menu';
  * bottom. The active item gets the orange left edge and the orange icon;
  * everything else is quiet.
  */
+/**
+ * The menu. "Integrations" sits above Settings on purpose: the CLI and the
+ * API tokens live there, and the screen that configures them is the one a
+ * person comes for — Settings is where the accounts below it are kept.
+ */
 const SECTIONS = [
   { href: '/overview', label: 'Overview', icon: Layers },
   { href: '/projects', label: 'Projects', icon: FolderKanban },
   { href: '/system', label: 'System', icon: Box },
+  { href: '/settings/integrations', label: 'Integrations', icon: Plug },
   { href: '/settings', label: 'Settings', icon: Settings },
 ] as const;
 
@@ -80,9 +87,18 @@ export function PlatformSidebar({
           <nav aria-label="Platform" className="space-y-1">
             {SECTIONS.map((section) => {
               const Icon = section.icon;
+              // The specific entry wins over its parent: on
+              // /settings/integrations the "Integrations" row is the active
+              // one, not "Settings" too.
               const active =
-                pathname === section.href ||
-                pathname.startsWith(`${section.href}/`);
+                (pathname === section.href ||
+                  pathname.startsWith(`${section.href}/`)) &&
+                !SECTIONS.some(
+                  (other) =>
+                    other.href !== section.href &&
+                    (pathname === other.href ||
+                      pathname.startsWith(`${other.href}/`)),
+                );
               return (
                 <Link
                   key={section.href}

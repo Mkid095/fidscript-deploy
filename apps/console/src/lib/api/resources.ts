@@ -15,10 +15,66 @@ export interface Deployment {
   releaseId: string | null;
   status: string;
   deploymentUrl: string | null;
+  /** Why the row is where it is, in the platform's own words: the queue
+   * writes it on every transition (waiting, superseded, failed,
+   * cancelled). Null when nothing needs explaining. */
+  failureReason?: string | null;
+
+  /** Where the deployment came from: git-push | manual | retry | rollback. */
+  triggerSource?: string | null;
+  /** The deployment this one was superseded by / retried from, when either. */
+  supersededBy?: string | null;
+  retriedFrom?: string | null;
+  /** The last stage reached. */
+  stage?: string | null;
+  /** Every stage transition, in order — the timeline a screen reads. */
+  stageLog?: Array<{ stage: string; at: string }> | null;
+  /** When the build itself started (first real work), off the timeline. */
+  startedAt?: string | null;
+  /** The build's own duration, separate from the queue wait. */
+  buildDurationMs?: number | null;
+  /** Where a QUEUED row stands in the lane, 1 being the head. */
+  queuePosition?: number | null;
+  /** What a QUEUED row is actually waiting on, read live from the lane at
+   * request time: the occupant's id, its status/stage and when it started.
+   * Null when the lane is free or the occupant has already settled — a
+   * settled deployment is not a blocker, so the UI never invents one. */
+  waitingFor?: {
+    deploymentId: string;
+    status: string;
+    stage: string | null;
+    startedAt: string;
+  } | null;
+  /** The kind of failure, when the failure recorded one: build, docker,
+   * health, routing, promotion, resource, env_validation, … A retry
+   * policy and a person both read the class, not the prose. */
+  failureClass?: string | null;
+  /** How many times this commit has been tried on this row: 1 is the
+   * original run, and the queue caps a retry at `maxAttempts`. */
+  attempt?: number;
+  maxAttempts?: number;
+  /** Set when a cancel lands on a build still running: it takes effect at
+   * the next stage boundary, and this is the row's own record of that. */
+  cancelRequestedAt?: string | null;
+  /** The live cutover, on a DEPLOYING row: what the flip has done so far,
+   * and the verdict — progressing inside the startup budget, stuck past it. */
+  cutover?: {
+    newContainer: { name: string; running: boolean; healthy: boolean };
+    oldStillServing: boolean;
+    waitingMs: number;
+    verdict: 'progressing' | 'stuck';
+  } | null;
   createdAt: string;
   completedAt: string | null;
   /** The commit the release was built from, when the source is git. */
   commitSha?: string | null;
+  /** The commit's first message, when the release recorded one. */
+  commitMessage?: string | null;
+  /** The source the release was built from — a git URL, or the archive
+   * object key — cleaned of its internal query encoding. */
+  sourceUrl?: string | null;
+  /** What kind of source: git, or the storage archive. */
+  sourceType?: 'git' | 'archive' | null;
   /** The version the release was tagged, when set. */
   version?: string | null;
   /**
@@ -28,6 +84,15 @@ export interface Deployment {
    * deployments from before the gate, and on ones that passed.
    */
   envValidation?: import('./types').EnvValidationResult | null;
+  /** Where the built image went: pushed (durable in the registry),
+   * skipped (no registry on this platform — local-only, by design), or
+   * failed (a registry is reachable but the image did not reach it).
+   * Null on rows that never reached the push. */
+  registryPushStatus?: 'pushed' | 'skipped' | 'failed' | null;
+  /** The registry-qualified tag, when pushed. */
+  registryPushTag?: string | null;
+  /** Why, when it is not a plain success. */
+  registryPushReason?: string | null;
   release?: {
     version: string | null;
     branch: string | null;
@@ -35,6 +100,35 @@ export interface Deployment {
     commitMessage: string | null;
     sourceUrl: string | null;
   } | null;
+}
+
+/**
+ * The queue's own read-only view, as the platform reports it: what holds
+ * the lane, what the scheduler is doing, and how much is waiting. The
+ * dashboard's strip reads it live — a poll that moves nothing.
+ */
+export interface DeploymentQueueSnapshot {
+  lane: {
+    occupant: { id: string; status: string; stage: string | null } | null;
+    occupantStage: string | null;
+    leaseUntil: string | null;
+    driver: string | null;
+    leaseState: 'live' | 'stale' | 'free';
+  };
+  scheduler: {
+    lastWatchAt: string | null;
+    nextWatchAt: string | null;
+    healthy: boolean;
+  };
+  counts: {
+    queued: number;
+    building: number;
+    deploying: number;
+    awaitingPromotion: number;
+    succeeded24h: number;
+    failed24h: number;
+    oldestWaitingMs: number;
+  };
 }
 
 export interface Domain {
@@ -263,6 +357,28 @@ export interface BuildConfig {
   memoryLimitMb: number | null;
   /** The container's CPU ceiling in millicpus; null means the platform default (1000). */
   cpuLimitMillicpu: number | null;
+  /** How versions replace each other: 'recreate' (hard cut) or 'blue_green'. */
+  strategy?: 'recreate' | 'blue_green' | string;
+  /** Blue-green expand phase: run in the candidate before readiness. Empty = no migration step. */
+  migrateCommand?: string | null;
+  /** Blue-green smoke test: run in the candidate after it is healthy. Empty = readiness alone. */
+  verifyCommand?: string | null;
+  /** Blue-green: promote as soon as verified. False = hold for a person's button. */
+  autoPromote?: boolean;
+  /** Blue-green: in-flight connections get this many seconds on the drained predecessor. */
+  drainSeconds?: number;
+  /** Blue-green: how long the drained predecessor is kept for a fast rollback. */
+  rollbackWindowMinutes?: number;
+  /** Blue-green: roll back automatically when the version breaks in the window. */
+  autoRollback?: boolean;
+  /** Blue-green: the post-promotion watch window, in seconds. */
+  verificationWindowSeconds?: number;
+  /** Blue-green: the 5xx share of the live host's requests that counts as broken. */
+  verificationErrorRatePct?: number;
+  /** Blue-green: the minimum request count a 5xx verdict needs before it may fire. */
+  verificationMinSamples?: number;
+  /** What host resource pressure does to a queued candidate: 'wait' or 'fail'. */
+  resourceGuard?: 'wait' | 'fail' | string;
   /**
    * The environment gate: what a missing required variable may do to a
    * deployment. 'fail' (the default when unset) stops the build, naming it;
@@ -291,5 +407,31 @@ export async function getBuildConfig(
     return await api.get<BuildConfig>(`/projects/${projectId}/build-config`);
   } catch {
     return null;
+  }
+}
+
+/**
+ * The project's environment variables — the values a deployment builds with.
+ *
+ * The values come back masked unless the caller may reveal them; the UI
+ * treats whatever it gets as display text and never writes it back.
+ */
+export interface ProjectEnvVar {
+  key: string;
+  value: string;
+  /** Present when the value is masked and the caller cannot reveal it. */
+  encrypted?: boolean;
+}
+
+export async function getProjectEnvVars(
+  projectId: string,
+): Promise<ProjectEnvVar[]> {
+  try {
+    const result = await api.get<{ envVars: ProjectEnvVar[] }>(
+      `/projects/${projectId}/env-vars`,
+    );
+    return result.envVars ?? [];
+  } catch {
+    return [];
   }
 }

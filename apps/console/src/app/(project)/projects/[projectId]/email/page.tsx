@@ -1,38 +1,50 @@
+import { Suspense } from 'react';
 import { redirect } from 'next/navigation';
 import { Inbox } from 'lucide-react';
 
 import { getProject } from '@/lib/api/project';
-import { getDnsConnection } from '@/lib/api/domains';
+import { getDnsConnection, getProjectDomains } from '@/lib/api/domains';
 import {
   getEmailAliases,
   getEmailAnalytics,
   getEmailApiKeys,
   getEmailCatchAll,
+  getEmailDefaultKey,
   getEmailDomains,
   getEmailMailboxes,
   getEmailMessages,
   getEmailStatus,
   getEmailWebhooks,
+  getEmailActivationStatus,
 } from '@/lib/api/email';
 import { EmailWorkbench } from '@/components/project/email-workbench';
+import { EmailTabs, type EmailTab } from '@/components/project/email-tabs';
+import { EmailActivationWizard } from '@/components/project/email-activation-wizard';
 
 export const metadata = { title: 'Email' };
 
 /**
  * The project's email.
  *
- * The screen is a workbench: the setup progress says what is left, and the
- * sections hold the work — the aliases and mailboxes, the deliverability and
- * the volume, the sending, the domains and their records, the inbound
- * routing, and what has happened. Every figure is the platform's own, read
- * at the moment the screen is painted.
+ * The screen is a workbench in four parts — the mailbox, the sending, the
+ * messages, and the domain and its records — each a tab the address carries,
+ * so a tab is deep-linkable and the back button behaves. The setup progress
+ * says what is left. Every figure is the platform's own, read at the moment
+ * the screen is painted.
  */
 export default async function ProjectEmailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ projectId: string }>;
+  searchParams: Promise<{ tab?: string }>;
 }) {
   const { projectId } = await params;
+  const { tab } = await searchParams;
+  const active: EmailTab =
+    tab === 'sending' || tab === 'messages' || tab === 'domains' || tab === 'deliverability' || tab === 'ops'
+      ? tab
+      : 'mailboxes';
 
   const project = await getProject(projectId).catch(() => null);
   if (!project) redirect('/projects');
@@ -43,21 +55,37 @@ export default async function ProjectEmailPage({
     mailboxes,
     aliases,
     apiKeys,
+    defaultKey,
     messages,
     analytics,
     connection,
     webhooks,
+    projectDomains,
   ] = await Promise.all([
     getEmailStatus(project.id),
     getEmailDomains(project.id),
     getEmailMailboxes(project.id),
     getEmailAliases(project.id),
     getEmailApiKeys(project.id),
+    getEmailDefaultKey(project.id),
     getEmailMessages(project.id),
     getEmailAnalytics(project.id),
     getDnsConnection(project.id),
     getEmailWebhooks(project.id),
+    getProjectDomains(project.id),
   ]);
+
+  // The project's own domain — the name the mail rides on. From the
+  // domains page: the primary one, else the first. Subdomains of it may
+  // carry mail too; nothing outside it can.
+  const projectDomainName =
+    projectDomains.find((d) => d.isPrimary)?.domain ?? projectDomains[0]?.domain ?? null;
+
+  // The mail the wizard rides on is the project's first mail domain.
+  const primaryDomain = domains[0] ?? null;
+  const activation = primaryDomain
+    ? await getEmailActivationStatus(project.id, primaryDomain.id)
+    : null;
 
   // The catch-all of the first domain — where unmatched mail lands, if
   // anywhere. The setup's "route inbound" step is real when it is set.
@@ -174,6 +202,61 @@ export default async function ProjectEmailPage({
         </div>
       </div>
 
+      {/* The auto-integration, stated plainly: what this project's codes
+          ride on right now, and what happens the moment its domain is live. */}
+      {status?.autoIntegration ? (
+        <div
+          className={`rounded-lg border p-4 text-sm ${
+            status.autoIntegration.fallbackInEffect
+              ? 'border-amber-300/70 bg-amber-50/60 text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200'
+              : 'border-emerald-300/70 bg-emerald-50/60 text-emerald-900 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200'
+          }`}
+        >
+          {status.autoIntegration.domain ? (
+            status.autoIntegration.fallbackInEffect ? (
+              <>
+                <span className="font-medium">Connecting on {status.autoIntegration.domain}.</span>{' '}
+                Until its records are public, this project&apos;s mail sends as{' '}
+                <span className="font-mono text-xs">{status.autoIntegration.fallbackSender}</span>{' '}
+                (the platform sender). The platform configures the domain on its own the moment it
+                is linked — no setup step here.
+              </>
+            ) : (
+              <>
+                <span className="font-medium">Mail rides on {status.autoIntegration.domain}.</span>{' '}
+                This project&apos;s codes and transactional mail send from its own domain through
+                the platform&apos;s mail server, and its default sending key is ready below.
+              </>
+            )
+          ) : (
+            <>
+              <span className="font-medium">No mail domain linked yet.</span> Register the
+              project&apos;s domain on the Domains page — the mail system connects it on its own
+              (DNS, certificates, sending key). Until then this project&apos;s mail sends as{' '}
+              <span className="font-mono text-xs">{status.autoIntegration.fallbackSender}</span>{' '}
+              (the platform sender).
+            </>
+          )}
+        </div>
+      ) : null}
+
+      {/* The self-hosted mail onboarding: the one path from "not connected"
+          to a working mailbox, shown while the domain is not yet live. */}
+      {!domainLive ? (
+        <EmailActivationWizard
+          projectId={project.id}
+          emailDomainId={primaryDomain?.id ?? null}
+          canWriteDns={connection !== null}
+          initialStatus={activation}
+          projectDomainNames={projectDomains.map((d) => d.domain)}
+        />
+      ) : null}
+
+      {/* The tab bar only moves the address; the address names the panel. */}
+      <Suspense>
+        <EmailTabs />
+      </Suspense>
+
       <EmailWorkbench
         projectId={project.id}
         status={status}
@@ -186,6 +269,7 @@ export default async function ProjectEmailPage({
         }))}
         aliases={aliases}
         apiKeys={apiKeys}
+        defaultKey={defaultKey?.key ?? null}
         messages={messages}
         analytics={analytics}
         webhooks={webhooks}
@@ -193,6 +277,8 @@ export default async function ProjectEmailPage({
         canWriteDns={connection !== null}
         domainNames={domainNames}
         senders={senders}
+        primaryDomainName={projectDomainName}
+        active={active}
       />
     </div>
   );

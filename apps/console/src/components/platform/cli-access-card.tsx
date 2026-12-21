@@ -5,8 +5,12 @@ import { useState } from 'react';
 import type { RegistryStatus } from '@/lib/api/platform';
 import type { User } from '@/lib/api/types';
 import { Badge } from '@/components/ui/feedback';
+import { PackageVersionBadge } from '@/components/platform/package-version-badge';
 
 const CLI_PACKAGE = '@fidscript-deploy/cli';
+/** Where the current build is published — public npm lags behind it. */
+const REGISTRY_URL = 'https://registry.fidscript.com';
+
 
 /**
  * The settings the fidscript CLI needs, in one place.
@@ -21,10 +25,13 @@ export function CliAccessCard({
   user,
   apiUrl,
   registry,
+  cliVersion,
 }: {
   user: User | null;
   apiUrl: string;
   registry: RegistryStatus;
+  /** The registry's current `latest` for the CLI, or null when it is unknown. */
+  cliVersion?: string | null;
 }) {
   return (
     <div className="space-y-4">
@@ -44,7 +51,7 @@ export function CliAccessCard({
           label="Registry"
           hint={
             registry.linked
-              ? `Linked as ${registry.registryUser ?? 'your account'}.`
+              ? `Linked as ${registry.registryUser ?? 'your account'} — the registry's name for this login (the email, with @ read as a dot).`
               : 'Not linked yet — link it in the registry card below.'
           }
         >
@@ -80,18 +87,26 @@ export function CliAccessCard({
         <ol className="mt-2 space-y-2 text-xs text-zinc-600 dark:text-zinc-400">
           <li className="flex flex-wrap items-center gap-2">
             <span className="text-zinc-400 dark:text-zinc-500">1</span>
-            <span>Install it</span>
-            <CopyCode value={`npm i -g ${CLI_PACKAGE}`} />
+            <span>Install it, from the platform registry — the current build lives there; the copy on public npm is older and will not point at this platform</span>
+            <CopyCode value={`npm i -g ${CLI_PACKAGE} --registry ${REGISTRY_URL}`} />
+            <PackageVersionBadge name={CLI_PACKAGE} version={cliVersion ?? null} />
           </li>
           <li className="flex flex-wrap items-center gap-2">
             <span className="text-zinc-400 dark:text-zinc-500">2</span>
-            <span>Sign in — it stores a revocable token, links the registry and points npm at it</span>
-            <CopyCode value="fidscript login" />
+            <span>Point it at this platform, and make a project the current one</span>
+            <CopyCode value={`fidscript configure`} />
           </li>
           <li className="flex flex-wrap items-center gap-2">
             <span className="text-zinc-400 dark:text-zinc-500">3</span>
-            <span>Or use a key minted below instead:</span>
+            <span>Sign in — pick the way in: add a key (paste one minted below), or the website login (sign in in the browser, choose the permission, and the key lands in the terminal). Or store a key straight away:</span>
+            <CopyCode value="fidscript login" />
             <CopyCode value={'fidscript login <fsk_…>'} />
+          </li>
+          <li className="flex flex-wrap items-center gap-2">
+            <span className="text-zinc-400 dark:text-zinc-500">4</span>
+            <span>Keep it current — checks the platform registry for a newer build and upgrades in place</span>
+            <CopyCode value="fidscript update" />
+            <CopyCode value="fidscript update --check" />
           </li>
         </ol>
       </div>
@@ -128,11 +143,12 @@ function CopyValue({ value }: { value: string }) {
 }
 
 function CopyCode({ value }: { value: string }) {
-  const shown = value.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  // JSX already escapes what it renders: show the value as-is, and only
+  // the copy affordance carries the raw string.
   return (
     <span className="inline-flex items-center gap-1.5">
       <code className="rounded bg-zinc-200/70 px-1.5 py-0.5 font-mono text-[11px] text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200">
-        {shown}
+        {value}
       </code>
       <CopyButton text={value} />
     </span>

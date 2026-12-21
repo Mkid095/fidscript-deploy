@@ -1,19 +1,27 @@
 'use client';
 
+import Link from 'next/link';
+
 import { CARD, P, SUB, TITLE } from './email-design';
 
 export type EmailTabId =
   | 'domains'
   | 'mailboxes'
   | 'sending'
-  | 'inbound'
-  | 'activity';
+  | 'messages';
 
 export interface SetupStep {
   id: string;
   label: string;
   done: boolean;
   go: EmailTabId;
+  /**
+   * Where the step lives, when it is not this page. A step with `href`
+   * leaves the email screen for another place in the project (the domains
+   * page, where the one domain is chosen); without it, pressing the step
+   * scrolls to its section here.
+   */
+  href?: string;
 }
 
 /**
@@ -25,9 +33,11 @@ export interface SetupStep {
  * section that does it.
  */
 export function EmailSetupCard({
+  projectId,
   steps,
   onGo,
 }: {
+  projectId: string;
   steps: SetupStep[];
   onGo: (tab: EmailTabId) => void;
 }) {
@@ -64,35 +74,48 @@ export function EmailSetupCard({
       </div>
 
       <ol className="mt-3 grid gap-1 sm:grid-cols-2 lg:grid-cols-3">
-        {steps.map((step) => (
-          <li key={step.id}>
-            <button
-              type="button"
-              onClick={() => onGo(step.go)}
-              className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-800 ${
+        {steps.map((step) => {
+          const stepClasses = `flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-800 ${
+            step.done
+              ? 'text-emerald-600 dark:text-emerald-400'
+              : step.id === next?.id
+                ? 'font-medium text-zinc-900 dark:text-zinc-100'
+                : 'text-zinc-500 dark:text-zinc-400'
+          }`;
+          const marker = (
+            <span
+              aria-hidden="true"
+              className={
                 step.done
-                  ? 'text-emerald-600 dark:text-emerald-400'
+                  ? 'text-emerald-500 dark:text-emerald-400'
                   : step.id === next?.id
-                    ? 'font-medium text-zinc-900 dark:text-zinc-100'
-                    : 'text-zinc-500 dark:text-zinc-400'
-              }`}
+                    ? 'text-orange-500'
+                    : 'text-zinc-300 dark:text-zinc-600'
+              }
             >
-              <span
-                aria-hidden="true"
-                className={
-                  step.done
-                    ? 'text-emerald-500'
-                    : step.id === next?.id
-                      ? 'text-orange-500'
-                      : 'text-zinc-300 dark:text-zinc-600'
-                }
-              >
-                {step.done ? '✓' : '·'}
-              </span>
-              {step.label}
-            </button>
-          </li>
-        ))}
+              {step.done ? '✓' : '·'}
+            </span>
+          );
+          return (
+            <li key={step.id}>
+              {step.href ? (
+                <Link href={step.href} className={stepClasses}>
+                  {marker}
+                  {step.label}
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onGo(step.go)}
+                  className={stepClasses}
+                >
+                  {marker}
+                  {step.label}
+                </button>
+              )}
+            </li>
+          );
+        })}
       </ol>
     </section>
   );

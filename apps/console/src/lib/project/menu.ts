@@ -186,6 +186,17 @@ export function buildProjectMenu(input: MenuInput): MenuItem[] {
     );
   }
 
+  // The CLI — the terminal's way to this project: its commands, its
+  // configuration, and the way its keys are minted on the platform side.
+  // Its own group: the terminal works on a backend project just as on a
+  // deployed one, so it does not ride under "Deploy".
+  items.push({
+    id: 'cli',
+    label: 'CLI',
+    href: `${base}/cli`,
+    group: 'Tools',
+  });
+
   items.push({
     id: 'settings',
     label: 'Settings',

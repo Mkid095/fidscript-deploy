@@ -383,7 +383,7 @@ function MailboxRow({
               <span>{mailbox.domain}</span>
               <span>
                 made{' '}
-                {new Date(mailbox.createdAt).toLocaleDateString(undefined, {
+                {new Date(mailbox.createdAt).toLocaleDateString('en-US', {
                   year: 'numeric',
                   month: 'short',
                   day: 'numeric',
@@ -606,7 +606,7 @@ function MailboxDetails({
           />
           <DetailRow
             label="Created"
-            value={new Date(mailbox.createdAt).toLocaleDateString(undefined, {
+            value={new Date(mailbox.createdAt).toLocaleDateString('en-US', {
               year: 'numeric',
               month: 'short',
               day: 'numeric',
@@ -624,7 +624,7 @@ function MailboxDetails({
               mailbox.authVerifiedAt
                 ? `last verified ${new Date(
                     mailbox.authVerifiedAt,
-                  ).toLocaleDateString()}`
+                    ).toLocaleDateString('en-US')}`
                 : 'not verified yet'
             }
           />
@@ -639,7 +639,7 @@ function MailboxDetails({
               mailbox.onboardingSentAt
                 ? `sent ${new Date(
                     mailbox.onboardingSentAt,
-                  ).toLocaleDateString()}`
+                    ).toLocaleDateString('en-US')}`
                 : 'not sent'
             }
           />

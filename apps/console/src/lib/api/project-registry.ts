@@ -33,7 +33,8 @@ export interface ProjectRegistryAccountView {
   id: string;
   /** The registry username. */
   name: string;
-  email: string;
+  /** Where update notices go. Empty when the owner connected by username alone. */
+  email: string | null;
   /** The platform made it, or the owner connected it. */
   source: 'GENERATED' | 'CONNECTED';
   verifiedAt: string | null;

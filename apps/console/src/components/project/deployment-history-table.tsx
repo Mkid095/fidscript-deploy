@@ -6,47 +6,61 @@ import { Search } from 'lucide-react';
 
 import {
   DeploymentSlideOver,
-  STATUS_LABEL,
   toDeployStatus,
+  statusLabelFor,
 } from '@/components/deployment/deployment-slide-over';
 import { StatusLabel, ScrollArea } from '@/components/design/ui';
 import type { DeployStatus } from '@/lib/design/types';
 import type { Deployment } from '@/lib/api/resources';
 import { sayWhen } from '@/lib/events';
+import {
+  REASON_IS_TRUE_FOR,
+  queueLine,
+  rowReason,
+} from '@/lib/deployments/row-reason';
 
 /** The platform's status word, said the way the history table says it. */
 function rowStatus(status: string): { status: DeployStatus; label?: string } {
   const mapped = toDeployStatus(status);
-  if (status.toUpperCase() === 'STOPPED') {
-    return { status: mapped, label: 'Stopped' };
-  }
-  return { status: mapped, label: STATUS_LABEL[mapped] };
+  return { status: mapped, label: statusLabelFor(status) };
 }
 
-/** How long it took, when it has finished at all. */
+/** How long the BUILD took, when a build ran at all: the platform's own
+ * record of it, not a guess from the row's created-to-completed span
+ * (which includes the queue wait). */
 function durationOf(deployment: Deployment): string {
-  if (!deployment.completedAt) return '—';
-  const seconds = Math.round(
-    (new Date(deployment.completedAt).getTime() -
-      new Date(deployment.createdAt).getTime()) /
-      1000,
-  );
-  if (seconds <= 0) return '—';
+  if (deployment.buildDurationMs == null) return '—';
+  const seconds = Math.round(deployment.buildDurationMs / 1000);
   return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 }
 
-/**
- * The short reason a failed row that never passed its environment check
- * carries: "environment not ready (N)". The full list is in the slide-over
- * and the detail page — the row only names that it was the gate, so a
- * person scanning the table knows which failures are a config miss and
- * which are a build miss.
- */
-function envReason(deployment: Deployment): string | null {
-  const report = deployment.envValidation;
-  if (!report || report.ok) return null;
-  const count = report.errors.length;
-  return `Environment not ready${count ? ` (${count})` : ''}`;
+/** The reason-gate lives in a server-safe module (next to the status
+ * words) so a test can read it without the client's action graph.
+ * Re-exported here for the screens that imported them from the table. */
+export { REASON_IS_TRUE_FOR, queueLine, rowReason };
+
+/** The trigger badge: where the deployment came from, said the way the
+ * queue records it. */
+function triggerBadge(deployment: Deployment): string | null {
+  switch (deployment.triggerSource) {
+    case 'git-push':
+      return 'Git push';
+    case 'retry':
+      return 'Retry';
+    case 'rollback':
+      return 'Rollback';
+    default:
+      return null;
+  }
+}
+
+/** The first line of the commit message — the row label a person reads;
+ * the commit's short form or the version when it has none. */
+function rowLabel(deployment: Deployment): string {
+  const message = deployment.commitMessage?.split('\n')[0]?.trim();
+  if (message) return message;
+  if (deployment.commitSha) return deployment.commitSha.slice(0, 8);
+  return deployment.version ?? 'A deployment';
 }
 
 /**
@@ -194,15 +208,20 @@ export function DeploymentHistoryTable({
                   >
                     <td className="px-6">
                       <div className="flex items-center gap-2 font-medium text-zinc-900 dark:text-zinc-100">
-                        <span>
-                          {deployment.release?.version ?? 'A deployment'} ·{' '}
+                        <span className="truncate">
+                          {rowLabel(deployment)} ·{' '}
                           {new Date(deployment.createdAt).toLocaleDateString(
                             'en-US',
                             { month: 'short', day: 'numeric' },
                           )}
                         </span>
+                        {triggerBadge(deployment) ? (
+                          <span className="shrink-0 rounded border border-zinc-200 px-1.5 py-px text-[10px] font-normal text-zinc-500 dark:border-zinc-700 dark:text-zinc-400">
+                            {triggerBadge(deployment)}
+                          </span>
+                        ) : null}
                         {isCurrent ? (
-                          <span className="text-[11px] font-normal text-orange-600 dark:text-orange-400">
+                          <span className="shrink-0 text-[11px] font-normal text-orange-600 dark:text-orange-400">
                             · Current
                           </span>
                         ) : null}
@@ -213,9 +232,9 @@ export function DeploymentHistoryTable({
                     </td>
                     <td className="px-4">
                       <StatusLabel status={status} labelOverride={label} />
-                      {envReason(deployment) ? (
-                        <div className="mt-0.5 text-[11px] text-rose-600 dark:text-rose-400">
-                          {envReason(deployment)}
+                      {rowReason(deployment) ? (
+                        <div className="mt-0.5 max-w-[220px] truncate text-[11px] text-rose-600 dark:text-rose-400">
+                          {rowReason(deployment)}
                         </div>
                       ) : null}
                     </td>

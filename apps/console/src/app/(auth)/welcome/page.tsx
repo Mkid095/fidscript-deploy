@@ -31,7 +31,13 @@ export default async function WelcomePage() {
   const projects = await listProjects().catch(() => []);
   if (projects.length > 0) {
     await completeOnboarding().catch(() => null);
-    redirect(`/projects/${projects[0].slug}/overview`);
+    // Where the person was, not the alphabetically first project: the
+    // middleware stamps `fidscript_last_project` on every project page,
+    // and a slug that is still one of this account's projects wins over
+    // the default.
+    const last = (await cookies()).get('fidscript_last_project')?.value;
+    const slug = last && projects.some((p) => p.slug === last) ? last : projects[0].slug;
+    redirect(`/projects/${slug}/overview`);
   }
 
   return <WelcomeWizard name={user.name} />;

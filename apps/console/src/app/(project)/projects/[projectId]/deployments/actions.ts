@@ -33,6 +33,97 @@ export async function restartDeploymentAction(
   );
 }
 
+/**
+ * Cancel a deployment that has not reached production: a queued one
+ * becomes CANCELLED and the queue behind it moves; a stuck cutover is
+ * finished when the new container is healthy, torn down when it is not.
+ */
+export async function cancelDeploymentAction(
+  projectId: string,
+  deploymentId: string,
+): Promise<{ ok?: boolean; error?: string }> {
+  return act(
+    projectId,
+    deploymentId,
+    `/projects/${projectId}/deployments/${deploymentId}/cancel`,
+  );
+}
+
+/**
+ * Finish a cutover the row is stuck in: the new container is probed, and
+ * when it answers, the flip completes and the lane releases.
+ */
+export async function finalizeDeploymentAction(
+  projectId: string,
+  deploymentId: string,
+): Promise<{ ok?: boolean; error?: string }> {
+  return act(
+    projectId,
+    deploymentId,
+    `/projects/${projectId}/deployments/${deploymentId}/finalize`,
+  );
+}
+
+/**
+ * Retry a deployment that failed: the same source, a new build. The new
+ * row records the failed one it is the attempt of, so the history reads
+ * "a retry of" instead of a second, unexplained build.
+ */
+export async function retryDeploymentAction(
+  projectId: string,
+  deploymentId: string,
+  input: { gitUrl: string; branch: string; retriedFrom?: string },
+): Promise<{ ok?: boolean; deploymentId?: string; error?: string }> {
+  if (!input.gitUrl.trim()) {
+    return { error: 'The deployment has no source to build again.' };
+  }
+  try {
+    const result = await api.post<{ deployment?: { id: string }; id?: string }>(
+      `/projects/${projectId}/deployments`,
+      {
+        source: {
+          type: 'git',
+          git: { url: input.gitUrl, branch: input.branch || 'main' },
+        },
+        branch: input.branch || 'main',
+        triggerSource: 'retry',
+        ...(input.retriedFrom ? { retriedFrom: input.retriedFrom } : {}),
+      },
+    );
+    revalidatePath(`/projects/${projectId}/deployments`);
+    const id = result.deployment?.id ?? result.id;
+    return id
+      ? { ok: true, deploymentId: id }
+      : { error: 'The retry did not start.' };
+  } catch (err) {
+    return {
+      error:
+        err instanceof Error
+          ? err.message
+          : 'The deployment could not be retried.',
+    };
+  }
+}
+
+/**
+ * Retry a FAILED deployment on its OWN row: the same commit, the same
+ * record, its next attempt — the queue caps it at five. This is different
+ * from `retryDeploymentAction`, which starts a NEW row (a redeploy of the
+ * source): that is for "build it again from scratch", this is "give the
+ * platform one more try at this exact one". A person at 3am gets the
+ * capped one; the row's own timeline keeps the history.
+ */
+export async function retryInPlaceAction(
+  projectId: string,
+  deploymentId: string,
+): Promise<{ ok?: boolean; error?: string }> {
+  return act(
+    projectId,
+    deploymentId,
+    `/projects/${projectId}/deployments/${deploymentId}/retry`,
+  );
+}
+
 /** Go back to the deployment that was live before this one. */
 export async function rollbackDeploymentAction(
   projectId: string,
@@ -194,6 +285,105 @@ export async function saveBuildResourcesAction(
 }
 
 /**
+ * The replacement doctrine and its blue-green gates: how versions replace
+ * each other, whether a verified candidate promotes itself or waits, and
+ * how the platform watches a promoted version and rolls back on its own.
+ */
+export async function saveBuildStrategyAction(
+  projectId: string,
+  input: {
+    strategy?: string;
+    autoPromote?: boolean;
+    autoRollback?: boolean;
+    drainSeconds?: number;
+    rollbackWindowMinutes?: number;
+    verificationWindowSeconds?: number;
+    verificationErrorRatePct?: number;
+    verificationMinSamples?: number;
+    resourceGuard?: string;
+    migrateCommand?: string | null;
+    verifyCommand?: string | null;
+  },
+): Promise<{ ok?: boolean; error?: string }> {
+  const num = (v: unknown) =>
+    typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : undefined;
+  try {
+    await api.patch(`/projects/${projectId}/build-config`, {
+      ...(input.strategy ? { strategy: input.strategy } : {}),
+      ...(typeof input.autoPromote === 'boolean'
+        ? { autoPromote: input.autoPromote }
+        : {}),
+      ...(typeof input.autoRollback === 'boolean'
+        ? { autoRollback: input.autoRollback }
+        : {}),
+      ...(() => {
+        const v = num(input.drainSeconds);
+        return v !== undefined ? { drainSeconds: v } : {};
+      })(),
+      ...(() => {
+        const v = num(input.rollbackWindowMinutes);
+        return v !== undefined ? { rollbackWindowMinutes: v } : {};
+      })(),
+      ...(() => {
+        const v = num(input.verificationWindowSeconds);
+        return v !== undefined ? { verificationWindowSeconds: v } : {};
+      })(),
+      ...(() => {
+        const v =
+          typeof input.verificationErrorRatePct === 'number' &&
+          Number.isFinite(input.verificationErrorRatePct)
+            ? input.verificationErrorRatePct
+            : undefined;
+        return v !== undefined ? { verificationErrorRatePct: v } : {};
+      })(),
+      ...(() => {
+        const v = num(input.verificationMinSamples);
+        return v !== undefined ? { verificationMinSamples: v } : {};
+      })(),
+      ...(input.resourceGuard ? { resourceGuard: input.resourceGuard } : {}),
+      ...(input.migrateCommand !== undefined
+        ? { migrateCommand: input.migrateCommand || null }
+        : {}),
+      ...(input.verifyCommand !== undefined
+        ? { verifyCommand: input.verifyCommand || null }
+        : {}),
+    });
+    revalidatePath(`/projects/${projectId}/deployments`);
+    return { ok: true };
+  } catch (err) {
+    return {
+      error:
+        err instanceof Error
+          ? err.message
+          : 'The deployment strategy could not be saved.',
+    };
+  }
+}
+
+/**
+ * Promote a verified blue-green candidate by hand: the owner's button.
+ * The platform probes the candidate, and when it answers, runs the flip —
+ * traffic to the new version, the previous one drained and kept.
+ */
+export async function promoteDeploymentAction(
+  projectId: string,
+  deploymentId: string,
+): Promise<{ ok?: boolean; error?: string }> {
+  try {
+    await api.post(`/projects/${projectId}/deployments/${deploymentId}/promote`, {});
+    revalidatePath(`/projects/${projectId}/deployments`);
+    return { ok: true };
+  } catch (err) {
+    return {
+      error:
+        err instanceof Error
+          ? err.message
+          : 'The candidate could not be promoted.',
+    };
+  }
+}
+
+/**
  * The environment gate and the operator's own requirements: what a missing
  * required variable may do to a deployment, and which variables a
  * deployment may not proceed without. Names and metadata only — the values
@@ -291,6 +481,71 @@ async function act(
         err instanceof Error
           ? err.message
           : 'The deployment could not be changed.',
+    };
+  }
+}
+
+/**
+ * The project's environment variables — the values a deployment builds with.
+ *
+ * The names are the half a screen shows; the values are encrypted on the
+ * platform and returned masked. Writing replaces a key's value; a delete
+ * removes the key. None of it touches a deployment's build, only what the
+ * next build reads.
+ */
+
+export interface ProjectEnvVar {
+  key: string;
+  value: string;
+}
+
+/** Read the project's stored variables. Values come back masked. */
+export async function getProjectEnvVarsAction(
+  projectId: string,
+): Promise<{ ok?: boolean; error?: string; envVars: ProjectEnvVar[] }> {
+  try {
+    const result = await api.get<{ envVars: ProjectEnvVar[] }>(
+      `/projects/${projectId}/env-vars`,
+    );
+    return { ok: true, envVars: result.envVars ?? [] };
+  } catch (err) {
+    return {
+      error: err instanceof Error ? err.message : 'The variables could not be read.',
+      envVars: [],
+    };
+  }
+}
+
+/** Write one or more variables, replacing whatever is stored under each key. */
+export async function saveProjectEnvVarsAction(
+  projectId: string,
+  envVars: ProjectEnvVar[],
+): Promise<{ ok?: boolean; error?: string }> {
+  try {
+    await api.put(`/projects/${projectId}/env-vars`, {
+      envVars: envVars.filter((entry) => entry.key.trim().length > 0),
+    });
+    revalidatePath(`/projects/${projectId}/deployments`);
+    return { ok: true };
+  } catch (err) {
+    return {
+      error: err instanceof Error ? err.message : 'The variable could not be saved.',
+    };
+  }
+}
+
+/** Remove one variable by key. */
+export async function deleteProjectEnvVarAction(
+  projectId: string,
+  key: string,
+): Promise<{ ok?: boolean; error?: string }> {
+  try {
+    await api.delete(`/projects/${projectId}/env-vars/${encodeURIComponent(key)}`);
+    revalidatePath(`/projects/${projectId}/deployments`);
+    return { ok: true };
+  } catch (err) {
+    return {
+      error: err instanceof Error ? err.message : 'The variable could not be removed.',
     };
   }
 }

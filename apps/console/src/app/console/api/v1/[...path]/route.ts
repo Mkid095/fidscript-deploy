@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 
+import { cookieDomain } from '@/lib/api/cookie-domain';
+
 /**
  * The proxy to the platform API.
  *
@@ -39,12 +41,15 @@ const ACCESS_MAX_AGE = 15 * 60;
 const REFRESH_MAX_AGE = 7 * 24 * 60 * 60;
 const MFA_MAX_AGE = 5 * 60;
 
-const cookieOptions = {
-  httpOnly: true,
-  sameSite: 'lax',
-  path: '/',
-  secure: process.env.NODE_ENV === 'production',
-} as const;
+function cookieOptions(domain: string | undefined) {
+  return {
+    httpOnly: true,
+    sameSite: 'lax' as const,
+    path: '/',
+    secure: process.env.NODE_ENV === 'production',
+    ...(domain ? { domain } : {}),
+  } as const;
+}
 
 interface TokenPair {
   accessToken: string;
@@ -98,13 +103,17 @@ async function refresh(refreshToken: string): Promise<TokenPair | null> {
  * The upstream answer, on its way to the browser.
  *
  * The tokens are taken **out** of the body on the way through: what the
- * browser receives is the user, not the credentials.
+ * browser receives is the user, not the credentials. The `Domain`
+ * attribute, when the platform has one (`.fidscript.com`), makes one
+ * login span the whole subdomain family — without it the cookie is
+ * host-only and every other subdomain asks the person to sign in again.
  */
 function toResponse(
   upstream: Response,
   body: string,
   tokens: TokenPair | null,
   mfaToken: string | null = null,
+  host?: string,
 ): NextResponse {
   const contentType =
     upstream.headers.get('content-type') ?? 'application/json';
@@ -112,19 +121,20 @@ function toResponse(
     status: upstream.status,
     headers: { 'Content-Type': contentType },
   });
+  const domain = cookieDomain(host);
   if (tokens) {
     result.cookies.set(ACCESS_COOKIE, tokens.accessToken, {
-      ...cookieOptions,
+      ...cookieOptions(domain),
       maxAge: ACCESS_MAX_AGE,
     });
     result.cookies.set(REFRESH_COOKIE, tokens.refreshToken, {
-      ...cookieOptions,
+      ...cookieOptions(domain),
       maxAge: REFRESH_MAX_AGE,
     });
   }
   if (mfaToken) {
     result.cookies.set(MFA_COOKIE, mfaToken, {
-      ...cookieOptions,
+      ...cookieOptions(domain),
       maxAge: MFA_MAX_AGE,
     });
   }
@@ -197,6 +207,7 @@ async function handler(
   }
 
   let upstream = await callApi(path, request, access, outgoing);
+  const host = request.headers.get('host') ?? undefined;
 
   // The access token expired: spend the refresh token once, and try again.
   if (upstream.status === 401 && refreshToken) {
@@ -212,14 +223,14 @@ async function handler(
     }
     upstream = await callApi(path, request, renewed.accessToken, outgoing);
     const text = await upstream.text();
-    return toResponse(upstream, text, { ...renewed });
+    return toResponse(upstream, text, { ...renewed }, null, host);
   }
 
   const text = await upstream.text();
   const contentType =
     upstream.headers.get('content-type') ?? 'application/json';
   const split = splitTokens(text, contentType);
-  return toResponse(upstream, split.body, split.tokens, split.mfaToken);
+  return toResponse(upstream, split.body, split.tokens, split.mfaToken, host);
 }
 
 type Context = { params: Promise<{ path: string[] }> };

@@ -488,3 +488,303 @@ export async function sendTestEmailAction(
     };
   }
 }
+
+// ── Self-hosted mail activation ─────────────────────────────────────────────
+// The wizard's mutating steps. The read (status) is a plain GET the wizard
+// polls; these are the ones that change the run.
+
+/** Discover the zone and land in the confirmation step. */
+export async function startEmailActivationAction(
+  projectId: string,
+  domainId: string,
+  targetUserEmail?: string,
+): Promise<{ ok?: boolean; error?: string }> {
+  try {
+    await api.post(
+      `/projects/${projectId}/email/domains/${domainId}/activation/start`,
+      { ...(targetUserEmail ? { targetUserEmail } : {}) },
+    );
+    revalidatePath(`/projects/${projectId}/email`);
+    return { ok: true };
+  } catch (err) {
+    return {
+      error:
+        err instanceof Error ? err.message : 'The setup could not be started.',
+    };
+  }
+}
+
+/** Confirm the switch: write the records, normalise the MX, start waiting. */
+export async function confirmEmailActivationAction(
+  projectId: string,
+  domainId: string,
+): Promise<{ ok?: boolean; error?: string }> {
+  try {
+    await api.post(
+      `/projects/${projectId}/email/domains/${domainId}/activation/confirm`,
+    );
+    revalidatePath(`/projects/${projectId}/email`);
+    return { ok: true };
+  } catch (err) {
+    return {
+      error:
+        err instanceof Error ? err.message : 'The records could not be written.',
+    };
+  }
+}
+
+/** The person got the verification mail — activate the domain. */
+export async function confirmEmailActivationReceivedAction(
+  projectId: string,
+  domainId: string,
+): Promise<{ ok?: boolean; error?: string }> {
+  try {
+    await api.post(
+      `/projects/${projectId}/email/domains/${domainId}/activation/confirm-received`,
+    );
+    revalidatePath(`/projects/${projectId}/email`);
+    return { ok: true };
+  } catch (err) {
+    return {
+      error:
+        err instanceof Error ? err.message : 'The confirmation was not recorded.',
+    };
+  }
+}
+
+/** Resend the verification mail (rate-limited to one per minute). */
+export async function resendEmailVerificationAction(
+  projectId: string,
+  domainId: string,
+): Promise<{ ok?: boolean; error?: string }> {
+  try {
+    await api.post(
+      `/projects/${projectId}/email/domains/${domainId}/activation/resend`,
+    );
+    return { ok: true };
+  } catch (err) {
+    return {
+      error:
+        err instanceof Error ? err.message : 'The mail could not be resent.',
+    };
+  }
+}
+
+// ── Brand identity: the domain's face, separate from any mailbox's ───────
+// The DMARC enforcement level and the BIMI logo are organisation-level
+// settings. They change the zone, not the mailboxes: a mailbox's photo
+// (webmail, then Gravatar, then initials) is the other, individual layer.
+
+/**
+ * Set the DMARC enforcement level. The record re-publishes with the new
+ * policy in place, and the zone's truth comes back in the next status read.
+ */
+export async function setDmarcPolicyAction(
+  projectId: string,
+  domainId: string,
+  policy: 'none' | 'quarantine' | 'reject',
+): Promise<{ ok?: boolean; error?: string; dmarcRecord?: string }> {
+  try {
+    const res = await api.post<{
+      ok?: boolean;
+      error?: string;
+      dmarcRecord?: string;
+    }>(
+      `/projects/${projectId}/email/domains/${domainId}/dmarc-policy`,
+      { policy },
+    );
+    revalidatePath(`/projects/${projectId}/email`);
+    return {
+      ok: true,
+      dmarcRecord: res?.dmarcRecord,
+      ...(res?.error ? { error: res.error } : {}),
+    };
+  } catch (err) {
+    return {
+      error:
+        err instanceof Error ? err.message : 'The policy could not be set.',
+    };
+  }
+}
+
+/**
+ * Publish the domain's logo. The file goes out as multipart — the form's
+ * own boundary, not the JSON body the usual calls carry.
+ */
+export async function uploadBimiLogoAction(
+  projectId: string,
+  domainId: string,
+  file: Blob,
+): Promise<{
+  ok?: boolean;
+  error?: string;
+  logoUrl?: string | null;
+  bimiRecord?: string | null;
+}> {
+  try {
+    const form = new FormData();
+    // A `File` carries its name; a bare blob does not.
+    const fileName =
+      'name' in file && typeof (file as File).name === 'string'
+        ? ((file as File).name || 'logo.svg')
+        : 'logo.svg';
+    form.append('file', file, fileName);
+    const res = await api.postFormData<{
+      logoUrl?: string | null;
+      bimiRecord?: string | null;
+      bimiWritten?: boolean;
+      error?: string;
+    }>(`/projects/${projectId}/email/domains/${domainId}/bimi/logo`, form);
+    revalidatePath(`/projects/${projectId}/email`);
+    return {
+      ok: true,
+      logoUrl: res?.logoUrl ?? null,
+      bimiRecord: res?.bimiRecord ?? null,
+      ...(res?.error ? { error: res.error } : {}),
+    };
+  } catch (err) {
+    return {
+      error:
+        err instanceof Error ? err.message : 'The logo could not be published.',
+    };
+  }
+}
+
+/** Remove the logo and the record that points at it. */
+export async function removeBimiLogoAction(
+  projectId: string,
+  domainId: string,
+): Promise<{ ok?: boolean; error?: string }> {
+  try {
+    await api.delete(
+      `/projects/${projectId}/email/domains/${domainId}/bimi/logo`,
+    );
+    revalidatePath(`/projects/${projectId}/email`);
+    return { ok: true };
+  } catch (err) {
+    return {
+      error:
+        err instanceof Error ? err.message : 'The logo could not be removed.',
+    };
+  }
+}
+
+/**
+ * Import a message transfer document (the export / template shape) into the
+ * project's record. Record-only: the rows become message records; no mail
+ * is sent. Returns the platform's counts so the caller can say what landed
+ * and what was skipped.
+ */
+export async function importEmailMessagesAction(
+  projectId: string,
+  doc: {
+    version?: number;
+    messages: Array<{
+      from: string;
+      to: string;
+      subject?: string;
+      text?: string;
+      html?: string;
+      direction: 'in' | 'out';
+      receivedAt?: string;
+      sentAt?: string;
+    }>;
+  },
+): Promise<{
+  ok?: boolean;
+  imported?: number;
+  skipped?: number;
+  errors?: string[];
+  error?: string;
+}> {
+  try {
+    const res = await api.post<{
+      imported: number;
+      skipped: number;
+      errors: string[];
+    }>(`/projects/${projectId}/email/messages/import`, doc);
+    revalidatePath(`/projects/${projectId}/email`);
+    return {
+      ok: true,
+      imported: res.imported,
+      skipped: res.skipped,
+      errors: res.errors ?? [],
+    };
+  } catch (err) {
+    return {
+      error:
+        err instanceof Error ? err.message : 'The messages could not be imported.',
+    };
+  }
+}
+
+/**
+ * The reputation kill switches and the warmup start. Every one is reversible
+ * server-side; the page just says what happened.
+ */
+export async function toggleEmergencyStopAction(
+  projectId: string,
+  domainId: string,
+  enabled: boolean,
+): Promise<{ ok?: boolean; error?: string }> {
+  try {
+    await api.post(
+      `/projects/${projectId}/email/reputation/domains/${domainId}/emergency-stop`,
+      { enabled },
+    );
+    revalidatePath(`/projects/${projectId}/email`);
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : 'The kill switch could not be changed.',
+    };
+  }
+}
+
+export async function toggleSendingPausedAction(
+  projectId: string,
+  domainId: string,
+  paused: boolean,
+): Promise<{ ok?: boolean; error?: string }> {
+  try {
+    await api.post(
+      `/projects/${projectId}/email/reputation/domains/${domainId}/pause`,
+      { paused },
+    );
+    revalidatePath(`/projects/${projectId}/email`);
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : 'Sending could not be paused.',
+    };
+  }
+}
+
+export async function startWarmupAction(
+  projectId: string,
+  domainId: string,
+  targetDailyLimit?: number,
+): Promise<{ ok?: boolean; error?: string }> {
+  try {
+    await api.post(
+      `/projects/${projectId}/email/reputation/domains/${domainId}/warmup`,
+      { ...(targetDailyLimit ? { targetDailyLimit } : {}) },
+    );
+    revalidatePath(`/projects/${projectId}/email`);
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error ? err.message : 'Warmup could not be started.',
+    };
+  }
+}

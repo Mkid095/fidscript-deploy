@@ -157,7 +157,7 @@ export function EmailMessagesTable({
                     {message.status}
                   </span>
                   <span className={`font-mono tabular-nums ${SUB}`}>
-                    {new Date(message.createdAt).toLocaleString()}
+                    {new Date(message.createdAt).toLocaleString('en-US')}
                   </span>
                 </div>
               </div>

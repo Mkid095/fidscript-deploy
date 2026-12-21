@@ -13,7 +13,7 @@ interface Deployment {
   status: string;
   deploymentUrl: string | null;
   error?: string | null;
-  release?: { version: string | null; branch: string | null } | null;
+  release?: { version: string | null; branch: string | null; sourceUrl?: string | null } | null;
 }
 
 /** The phases a deployment walks, in the order the build log shows them. */
@@ -330,6 +330,14 @@ export function DeploymentProgressStep({
                 {frameworkLabel ? ` · ${frameworkLabel}` : ''}
                 {deployment.release?.branch ? ` · ${deployment.release.branch}` : ''}
               </p>
+              {deployment.release?.sourceUrl?.includes('github.com') ? (
+                <p className="mt-2 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+                  The source is a GitHub repository, so the push webhook is
+                  registered and auto-deploy is on by default: committing and
+                  pushing to the branch deploys by itself, no manual deploy.
+                  The switch lives under Deployments → Settings.
+                </p>
+              ) : null}
             </div>
             <StatusLabel status="success" />
           </div>

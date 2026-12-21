@@ -7,6 +7,7 @@ import { applications } from '@/lib/api/platform';
 import { AlertRulesPanel } from '@/components/project/alert-rules-panel';
 import { NotificationChannelsPanel } from '@/components/project/notification-channels-panel';
 import { ContainerMetricChart } from '@/components/project/container-metrics-chart';
+import { AppRequestsPanel } from '@/components/project/app-requests-panel';
 import { Badge } from '@/components/ui/feedback';
 
 export const metadata = { title: 'Monitoring' };
@@ -123,8 +124,8 @@ export default async function ProjectMonitoringPage({
             Monitoring
           </h1>
           <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-            Container metrics, thresholds, and notification routing for{' '}
-            {project.name}.
+            The app’s traffic, its containers’ numbers, thresholds, and
+            notification routing for {project.name}.
           </p>
         </div>
 
@@ -191,6 +192,9 @@ export default async function ProjectMonitoringPage({
           </div>
         </div>
       </div>
+
+      {/* The app's own traffic — what it answered, live */}
+      <AppRequestsPanel projectId={project.id} />
 
       {/* The deployment, measured */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

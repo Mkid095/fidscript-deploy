@@ -3,6 +3,39 @@ import Link from 'next/link';
 import { Card } from '@/components/ui/card';
 import { CodeBlock } from '@/components/ui/code-block';
 import { DOC_GROUPS, DOC_PAGES, type DocPage } from '@/content/docs';
+import { PackageVersionBadge } from '@/components/platform/package-version-badge';
+
+export interface DocViewVersions {
+  /**
+   * The registry's live `latest` tag for each platform package, keyed by the
+   * package name the code block names. Read at render time, so a block and
+   * its version stay true together.
+   */
+  [packageName: string]: string | null | undefined;
+}
+
+/**
+ * The version badges a snippet of code names: when a code block installs or
+ * runs one of the platform's packages, the block shows the registry's
+ * current `latest` for it, so the number is the one an install will get.
+ */
+function codeVersionBadges(
+  code: string,
+  versions: DocViewVersions | undefined,
+) {
+  if (!versions) return null;
+  const named = Object.keys(versions).filter((name) =>
+    code.includes(name),
+  );
+  if (named.length === 0) return null;
+  return (
+    <div className="mt-1.5 flex flex-wrap gap-2">
+      {named.map((name) => (
+        <PackageVersionBadge key={name} name={name} version={versions[name] ?? null} />
+      ))}
+    </div>
+  );
+}
 
 /**
  * A page of the guide.
@@ -10,8 +43,19 @@ import { DOC_GROUPS, DOC_PAGES, type DocPage } from '@/content/docs';
  * The words are in one column, because a sentence that is 900 pixels wide
  * is a sentence nobody reads. The navigation is beside it, so the next
  * thing is always in sight.
+ *
+ * `versions` carries the registry's live `latest` tags: an install block
+ * names the platform's CLI or MCP package, and the block shows the version
+ * the registry actually answers with right now — read at render time, not
+ * baked into the build.
  */
-export function DocView({ page }: { page: DocPage }) {
+export function DocView({
+  page,
+  versions,
+}: {
+  page: DocPage;
+  versions?: DocViewVersions;
+}) {
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6">
       <div className="grid grid-cols-1 gap-10 lg:grid-cols-[220px_minmax(0,1fr)]">
@@ -138,6 +182,7 @@ export function DocView({ page }: { page: DocPage }) {
                 {block.code?.map((snippet) => (
                   <div key={snippet.label} className="mb-3 last:mb-0">
                     <CodeBlock label={snippet.label} code={snippet.code} />
+                    {codeVersionBadges(snippet.code, versions)}
                   </div>
                 ))}
 

@@ -17,6 +17,9 @@ import { DeploymentLiveLog } from '@/components/project/deployment-live-log';
 import { DeploymentBuildSection } from '@/components/project/deployment-build-section';
 import { DeploymentDomains } from '@/components/project/deployment-domains';
 import { DeploymentEnvironmentPanel } from '@/components/project/deployment-env-panel';
+import {
+  DeploymentDiagnostics,
+} from '@/components/project/deployment-diagnostics';
 
 export const metadata = { title: 'Deployment' };
 
@@ -74,6 +77,22 @@ export default async function DeploymentPage({
               labelOverride={stopped ? 'Stopped' : STATUS_LABEL[status]}
             />
           </Row>
+          {deployment.waitingFor ? (
+            <Row term="Why">
+              <span className="max-w-[20rem] text-right text-zinc-600 dark:text-zinc-300">
+                Waiting on {deployment.waitingFor.deploymentId.slice(0, 8)} ({deployment.waitingFor.status}) — the lane is held.
+              </span>
+            </Row>
+          ) : deployment.failureReason &&
+          ['failed', 'cancelled', 'superseded', 'rolled_back', 'stopped'].includes(
+            deployment.status.toLowerCase(),
+          ) ? (
+            <Row term="Why">
+              <span className="max-w-[20rem] text-right text-zinc-600 dark:text-zinc-300">
+                {deployment.failureReason}
+              </span>
+            </Row>
+          ) : null}
           <Row term="Commit">
             <span className="font-mono text-xs">
               {deployment.release?.commitSha?.slice(0, 8) ?? '—'}
@@ -104,6 +123,21 @@ export default async function DeploymentPage({
               '—'
             )}
           </Row>
+          {/* Where the image went: a SUCCESS row must say whether its
+              image is durable, or local-only, or lost. */}
+          {deployment.registryPushStatus ? (
+            <Row term="Image">
+              <span
+                className="max-w-[20rem] truncate font-mono text-xs"
+                title={deployment.registryPushReason ?? deployment.registryPushTag ?? undefined}
+              >
+                {deployment.registryPushStatus}
+                {deployment.registryPushStatus === 'pushed' && deployment.registryPushTag
+                  ? ` · ${deployment.registryPushTag}`
+                  : ''}
+              </span>
+            </Row>
+          ) : null}
         </div>
       </section>
 
@@ -159,6 +193,16 @@ export default async function DeploymentPage({
           />
         </div>
       </section>
+
+      {/* The record of itself: the timeline, the numbers, what happened
+          and why — and, while the cutover is in flight, its live state
+          and the two moves a person can take. */}
+      <DeploymentDiagnostics
+        projectId={project.id}
+        deploymentId={deployment.id}
+        initial={deployment}
+        logLines={logs?.split('\n').filter(Boolean).length ?? 0}
+      />
 
       {/* The application's log */}
       <section>

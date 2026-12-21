@@ -14,6 +14,10 @@ import {
   reclaimSpaceAction,
 } from '@/app/(platform)/system/actions';
 import { useToast } from '@/components/ui/toast';
+import {
+  containerLogTail,
+  restartContainer,
+} from '@/lib/api/containers-client';
 import type {
   ContainerStat,
   SpaceReport,
@@ -54,6 +58,12 @@ interface DesignContainer {
   cpuPct: number;
   diskKb: number;
   networkMb: number;
+  health: ContainerStat['health'];
+  restarts: number;
+  oomKilled: boolean;
+  running: boolean;
+  startedAt: string;
+  faulty: boolean;
 }
 
 function toDesignContainers(stats: ContainerStat[]): DesignContainer[] {
@@ -65,6 +75,12 @@ function toDesignContainers(stats: ContainerStat[]): DesignContainer[] {
     cpuPct: c.cpuPercent,
     diskKb: (c.diskBytes ?? 0) / 1024,
     networkMb: c.networkBytes / MB,
+    health: c.health ?? 'none',
+    restarts: c.restarts ?? 0,
+    oomKilled: c.oomKilled ?? false,
+    running: c.running ?? false,
+    startedAt: c.startedAt ?? '',
+    faulty: c.faulty ?? false,
   }));
 }
 
@@ -82,6 +98,11 @@ export function SystemLive({ data }: { data: SystemLiveData }) {
   const [containerSearch, setContainerSearch] = React.useState('');
   const [deepCleanConfirm, setDeepCleanConfirm] = React.useState(false);
   const [working, setWorking] = React.useState(false);
+  // The container whose log tail is open, and what it says.
+  const [logView, setLogView] = React.useState<string | null>(null);
+  const [logLines, setLogLines] = React.useState<string[]>([]);
+  const [logLoading, setLogLoading] = React.useState(false);
+  const [restartName, setRestartName] = React.useState<string | null>(null);
 
   // The machine, re-read every five seconds.
   React.useEffect(() => {
@@ -121,9 +142,7 @@ export function SystemLive({ data }: { data: SystemLiveData }) {
       : null;
 
   const totalNetworkMb = containers.reduce((sum, c) => sum + c.networkMb, 0);
-  const restarting = containers.filter((c) =>
-    c.status.toLowerCase().includes('restart'),
-  ).length;
+  const faultyCount = containers.filter((c) => c.faulty).length;
 
   const usedDiskGb = space ? space.disk.used / GB : null;
   const totalDiskGb = space ? space.disk.total / GB : null;
@@ -171,6 +190,27 @@ export function SystemLive({ data }: { data: SystemLiveData }) {
     }, 5_000);
   };
 
+  const faults = containers.filter((c) => c.faulty);
+
+  const openLogs = async (name: string) => {
+    setLogView(name);
+    setLogLoading(true);
+    const res = await containerLogTail(name, 40);
+    setLogLines(res.ok ? res.lines : res.error ? [`(no log: ${res.error})`] : []);
+    setLogLoading(false);
+  };
+
+  const doRestart = async (name: string) => {
+    setRestartName(name);
+    const res = await restartContainer(name);
+    setRestartName(null);
+    if (res.ok) {
+      toast.success(`Restarted ${name}`, 'The daemon is bringing it back up; the next poll shows its state.');
+    } else {
+      toast.error(`Could not restart ${name}`, res.error);
+    }
+  };
+
   const ranked = React.useMemo(() => {
     const q = containerSearch.trim().toLowerCase();
     return [...containers]
@@ -194,6 +234,42 @@ export function SystemLive({ data }: { data: SystemLiveData }) {
 
   return (
     <div className="space-y-8">
+      {/* A container the daemon says is not right — the operator must not
+          have to find these. They float above the machine strip. */}
+      {faults.length > 0 ? (
+        <div className="rounded-lg border border-rose-300 bg-rose-50 p-4 dark:border-rose-900/60 dark:bg-rose-950/30">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-semibold text-rose-700 dark:text-rose-300">
+                {faults.length} container{faults.length === 1 ? '' : 's'} need
+                attention
+              </h2>
+              <p className="mt-0.5 text-xs text-rose-600/80 dark:text-rose-300/70">
+                Down, failing its healthcheck, OOM-killed, or restarted more
+                than twice. The watcher retries a stop for five minutes
+                before touching it again.
+              </p>
+            </div>
+          </div>
+          <ul className="mt-3 space-y-1.5">
+            {faults.map((c) => (
+              <li
+                key={`fault-${c.name}`}
+                className="flex flex-wrap items-center justify-between gap-2 text-xs"
+              >
+                <span className="font-mono text-rose-700 dark:text-rose-300">
+                  {c.name}
+                </span>
+                <span className="text-rose-500/90 dark:text-rose-300/70">
+                  {c.health} · {c.restarts} restarts
+                  {c.oomKilled ? ' · OOM-killed' : ''}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
       {/* The host strip */}
       <div className="grid grid-cols-1 divide-y divide-zinc-200 border border-zinc-200 rounded-lg bg-white sm:grid-cols-2 sm:divide-x sm:divide-y-0 dark:border-zinc-800/80 dark:bg-zinc-900/40 dark:divide-zinc-800/80">
         <div className="p-5">
@@ -276,12 +352,12 @@ export function SystemLive({ data }: { data: SystemLiveData }) {
             <span>Running Fleet</span>
             <span
               className={`font-medium ${
-                restarting > 0
-                  ? 'text-amber-600 dark:text-amber-400'
+                faultyCount > 0
+                  ? 'text-rose-600 dark:text-rose-400'
                   : 'text-emerald-600 dark:text-emerald-400'
               }`}
             >
-              {restarting > 0 ? `${restarting} restarting` : 'Nominal'}
+              {faultyCount > 0 ? `${faultyCount} faulty` : 'Nominal'}
             </span>
           </div>
           <div className="mt-2 text-xl font-semibold font-mono tabular-nums text-zinc-900 dark:text-zinc-100">
@@ -447,14 +523,17 @@ export function SystemLive({ data }: { data: SystemLiveData }) {
                 <th className="px-4 py-2.5 text-right">CPU share</th>
                 <th className="px-4 py-2.5 text-right">Disk layer</th>
                 <th className="px-4 py-2.5 text-right">Network I/O</th>
+                <th className="px-4 py-2.5 text-right">Health</th>
+                <th className="px-4 py-2.5 text-right">Restarts</th>
                 <th className="px-6 py-2.5 text-right">State</th>
+                <th className="px-6 py-2.5 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-200 text-xs dark:divide-zinc-800/80">
               {ranked.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={7}
+                    colSpan={9}
                     className="py-10 text-center text-zinc-500 dark:text-zinc-400"
                   >
                     {containers.length === 0
@@ -467,12 +546,20 @@ export function SystemLive({ data }: { data: SystemLiveData }) {
                   const value = valueFor(c, metric);
                   const active = `text-zinc-900 font-semibold dark:text-zinc-100`;
                   const quiet = 'text-zinc-500 dark:text-zinc-400';
+                  const healthColor =
+                    c.health === 'healthy' || c.health === 'none'
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : c.health === 'starting'
+                        ? 'text-amber-600 dark:text-amber-400'
+                        : 'text-rose-600 dark:text-rose-400';
                   return (
                     <tr
                       key={c.name}
-                      className="h-10 transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-900/70"
+                      className={`h-10 transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-900/70 ${
+                        c.faulty ? 'bg-rose-50/60 dark:bg-rose-950/20' : ''
+                      }`}
                     >
-                      <td className="max-w-[260px] truncate px-6 font-mono text-zinc-900 dark:text-zinc-100">
+                      <td className="max-w-[200px] truncate px-6 font-mono text-zinc-900 dark:text-zinc-100">
                         {c.name}
                       </td>
                       <td className="px-4">
@@ -501,14 +588,44 @@ export function SystemLive({ data }: { data: SystemLiveData }) {
                         })}{' '}
                         MB
                       </td>
+                      <td className={`px-4 text-right font-medium ${healthColor}`}>
+                        {c.health === 'none' ? '—' : c.health}
+                      </td>
                       <td
-                        className={`px-6 text-right font-medium ${
+                        className={`px-4 text-right font-mono tabular-nums ${
+                          c.restarts >= 3 ? 'text-rose-600 dark:text-rose-400' : quiet
+                        }`}
+                      >
+                        {c.restarts}
+                        {c.oomKilled ? ' · OOM' : ''}
+                      </td>
+                      <td
+                        className={`px-4 text-right font-medium ${
                           c.status.toLowerCase().includes('up')
                             ? 'text-emerald-600 dark:text-emerald-400'
                             : 'text-amber-600 dark:text-amber-400'
                         }`}
                       >
                         {c.status.split(' ')[0]}
+                      </td>
+                      <td className="px-6 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => void openLogs(c.name)}
+                            className="whitespace-nowrap rounded-md border border-zinc-200 px-2 py-1 text-[11px] font-medium text-zinc-600 transition-colors hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                          >
+                            Logs
+                          </button>
+                          <button
+                            type="button"
+                            disabled={restartName === c.name}
+                            onClick={() => void doRestart(c.name)}
+                            className="whitespace-nowrap rounded-md border border-zinc-300 px-2 py-1 text-[11px] font-medium text-zinc-700 transition-colors hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-600 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                          >
+                            {restartName === c.name ? 'Restarting…' : 'Restart'}
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -517,6 +634,39 @@ export function SystemLive({ data }: { data: SystemLiveData }) {
             </tbody>
           </table>
         </ScrollArea>
+
+        {/* The log tail of the container the operator opened — the last
+            words, so the failure can be read before it is restarted. */}
+        {logView ? (
+          <div className="border-t border-zinc-200 dark:border-zinc-800/80">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-3">
+              <span className="font-mono text-xs text-zinc-700 dark:text-zinc-300">
+                {logView} — last {logLines.length} lines
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setLogView(null);
+                  setLogLines([]);
+                }}
+                className="rounded-md border border-zinc-200 px-2.5 py-1 text-xs font-medium text-zinc-600 transition-colors hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+              >
+                Close
+              </button>
+            </div>
+            <div className="max-h-72 overflow-y-auto bg-zinc-950 px-6 py-3">
+              {logLoading ? (
+                <p className="text-xs text-zinc-500">Reading…</p>
+              ) : logLines.length === 0 ? (
+                <p className="text-xs text-zinc-500">Nothing in the tail.</p>
+              ) : (
+                <pre className="whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-zinc-300">
+                  {logLines.join('\n')}
+                </pre>
+              )}
+            </div>
+          </div>
+        ) : null}
       </section>
     </div>
   );

@@ -1,7 +1,14 @@
 import Link from 'next/link';
+import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 
 import { getInstantConfig, getProject } from '@/lib/api/project';
+import {
+  getPackageLatestVersion,
+  PLATFORM_CLI_PACKAGE,
+  MCP_SERVER_PACKAGE,
+} from '@/lib/api/registry-versions';
+import { PackageVersionBadge } from '@/components/platform/package-version-badge';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/feedback';
 import { CopyButton } from '@/components/design/ui';
@@ -31,6 +38,19 @@ export default async function ProjectConnectPage({
   const config = await getInstantConfig(project.id);
   const base = `/projects/${project.slug}`;
 
+  // The MCP client's FIDSCRIPT_API_URL is this dashboard's own origin —
+  // that is where this deployment's API answers — not a guessed hostname.
+  const host = (await headers()).get('host') ?? '';
+  const apiUrl = host ? `https://${host}` : 'https://fidscript.com';
+
+  // The live `latest` for the two platform packages, read at render time: the
+  // install/config lines and their version stay true together (null when the
+  // registry cannot be reached, never a baked-in constant).
+  const [cliVersion, mcpVersion] = await Promise.all([
+    getPackageLatestVersion(PLATFORM_CLI_PACKAGE).catch(() => null),
+    getPackageLatestVersion(MCP_SERVER_PACKAGE).catch(() => null),
+  ]);
+
   const wsUri = config
     ? `${config.apiHost.replace(/^http/, 'ws')}/runtime/session`
     : null;
@@ -45,17 +65,17 @@ export default async function ProjectConnectPage({
       ].join('\n')
     : null;
 
-  const cli = `npx @fidscript-deploy/cli instant config -p ${project.id}`;
+  const cli = `npx --registry=https://registry.fidscript.com @fidscript-deploy/cli instant config -p ${project.id}`;
 
   const mcp = JSON.stringify(
     {
       mcpServers: {
         fidscript: {
           command: 'npx',
-          args: ['-y', '@fidscript-deploy/mcp-server'],
+          args: ['--registry', 'https://registry.fidscript.com', '-y', '@fidscript-deploy/mcp-server'],
           env: {
             FIDSCRIPT_API_KEY: '<your API key>',
-            FIDSCRIPT_API_URL: 'https://api.fidscript.com',
+            FIDSCRIPT_API_URL: apiUrl,
           },
         },
       },
@@ -63,6 +83,17 @@ export default async function ProjectConnectPage({
     null,
     2,
   );
+
+  // The sending API, as it is actually called: this deployment's own origin
+  // (the API answers next to the dashboard), the project's id, and a
+  // sending key from the project's email screen.
+  const curlEmail = [
+    `curl ${apiUrl}/api/v1/projects/${project.id}/email/emails \\`,
+    '  -H "Content-Type: application/json" \\',
+    '  -H "X-API-Key: ek_YOUR_SENDING_KEY" \\',
+    '  -d \'{"to": ["user@example.com"], "from": "support@yourdomain.com",',
+    '    "subject": "Your reset link", "html": "<h1>Reset link</h1>"}\'',
+  ].join('\n');
 
   const snippets = config
     ? {
@@ -159,6 +190,35 @@ export const adminDb = init({
         <pre className="overflow-x-auto bg-zinc-950 p-5 font-mono text-xs text-zinc-200">
           {cli}
         </pre>
+        <div className="px-5 py-3">
+          <PackageVersionBadge name={PLATFORM_CLI_PACKAGE} version={cliVersion} />
+        </div>
+      </section>
+
+      {/* Sending mail from the project's own domain, by API — the Resend-shaped call */}
+      <section className="overflow-hidden rounded-lg border border-zinc-200 bg-white dark:border-zinc-800/80 dark:bg-zinc-900/40">
+        <div className="flex items-center justify-between gap-4 border-b border-zinc-200 px-6 py-4 dark:border-zinc-800">
+          <div>
+            <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+              Send mail from your domain
+            </h2>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              The sending API, Resend-shaped: a sending key (from the project&apos;s email
+              screen) reaches one endpoint, and the mail goes out on the project&apos;s own
+              domain with your own HTML and inline CSS. No webmail involved.
+            </p>
+          </div>
+          <CopyButton value={curlEmail} label="Copy request" />
+        </div>
+        <pre className="overflow-x-auto bg-zinc-950 p-5 font-mono text-xs leading-relaxed text-zinc-200">
+          {curlEmail}
+        </pre>
+        <p className="border-t border-amber-500/30 bg-amber-500/5 px-6 py-3 text-xs text-amber-700 dark:border-amber-500/20 dark:text-amber-400">
+          Delivery notice: emails from a fresh domain may land in your users&apos; spam
+          folder at first. In your application&apos;s copy, tell them to check their spam
+          folder and mark the message &ldquo;Not spam&rdquo; — that is what trains delivery
+          to move into the inbox.
+        </p>
       </section>
 
       {/* From an agent */}
@@ -177,6 +237,9 @@ export const adminDb = init({
         <pre className="overflow-x-auto bg-zinc-950 p-5 font-mono text-xs leading-relaxed text-zinc-200">
           {mcp}
         </pre>
+        <div className="px-5 py-3">
+          <PackageVersionBadge name={MCP_SERVER_PACKAGE} version={mcpVersion} />
+        </div>
       </section>
     </div>
   );

@@ -1,3 +1,4 @@
+import { Suspense } from 'react';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { Plus } from 'lucide-react';
@@ -7,38 +8,51 @@ import {
   getBuildConfig,
   getDeployments,
   getGitIntegration,
+  getProjectEnvVars,
   liveDeployment,
 } from '@/lib/api/resources';
 import { GitIntegrationCard } from '@/components/project/git-integration-card';
 import { ResourcesCard } from '@/components/project/resources-card';
+import { StrategyCard } from '@/components/project/strategy-card';
 import { EnvironmentGateCard } from '@/components/project/env-gate-card';
 import { ProductionCard } from '@/components/project/deployments-production';
 import { DeploymentHistoryTable } from '@/components/project/deployment-history-table';
+import { DeploymentQueueStrip } from '@/components/project/deployment-queue-strip';
+import { DeploymentEnvVarsCard } from '@/components/project/deployment-env-vars-card';
+import { DeploymentsTabs } from '@/components/project/deployments-tabs';
+import { ProjectObservabilityPanel } from '@/components/project/project-observability-panel';
 
 export const metadata = { title: 'Deployments' };
 
 /**
- * The project's deployments.
+ * The project's deployments, in three parts.
  *
- * What is live, what the build history looks like, and every build —
- * read from the platform, newest first. A project is initialized once:
- * the first deployment sets up its deployment; after that, new versions
- * come from pushes to the connected branch, and the screen says so.
+ * Deployment is what is live and the build history. Settings is how a build
+ * is made: the resource ceilings, the Git connection, and the environment
+ * gate. Environment variables is the value a deployment builds with. The
+ * active part is the page's `tab` query parameter, read here so the panel
+ * renders server-side and the tab bar only moves the address.
  */
 export default async function ProjectDeploymentsPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ projectId: string }>;
+  searchParams: Promise<{ tab?: string }>;
 }) {
   const { projectId } = await params;
+  const { tab } = await searchParams;
+  const active: 'deployment' | 'settings' | 'env' | 'traffic' =
+    tab === 'settings' || tab === 'env' || tab === 'traffic' ? tab : 'deployment';
 
   const project = await getProject(projectId).catch(() => null);
   if (!project) redirect('/projects');
 
-  const [deployments, git, buildConfig] = await Promise.all([
+  const [deployments, git, buildConfig, envVars] = await Promise.all([
     getDeployments(project.id).catch(() => []),
     getGitIntegration(project.id).catch(() => null),
     getBuildConfig(project.id),
+    getProjectEnvVars(project.id),
   ]);
 
   const base = `/projects/${project.slug}`;
@@ -84,59 +98,89 @@ export default async function ProjectDeploymentsPage({
         </Link>
       </div>
 
-      {/* Git and the container's ceilings */}
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-        <div className="xl:col-span-7">
-          {git ? (
-            <GitIntegrationCard
-              projectId={project.id}
-              status={git}
-              liveUrl={liveUrl}
-            />
-          ) : (
-            <section className="rounded-lg border border-zinc-200 bg-white p-6 dark:border-zinc-800/80 dark:bg-zinc-900/40">
-              <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                Git
-              </h2>
-              <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-                No Git connection could be read.{' '}
-                <Link
-                  href="/settings/integrations"
-                  className="text-orange-600 hover:underline dark:text-orange-400"
-                >
-                  Connect GitHub
-                </Link>{' '}
-                to deploy by push.
-              </p>
-            </section>
-          )}
+      <Suspense>
+        <DeploymentsTabs />
+      </Suspense>
+
+      {active === 'deployment' ? (
+        <div className="space-y-6">
+          {/* The queue's own view: what waits, what is moving, who holds
+              the lane, and whether the scheduler is clean — read live. */}
+          <DeploymentQueueStrip projectId={project.id} />
+
+          {/* What is live, and how the builds have looked */}
+          <ProductionCard
+            deployments={deployments}
+            live={live}
+            liveState={liveState}
+            liveUrl={liveUrl}
+          />
+
+          {/* Every build */}
+          <DeploymentHistoryTable
+            deployments={deployments}
+            projectName={project.name}
+            projectSlug={project.slug}
+            currentId={live?.id ?? null}
+          />
         </div>
-        <div className="xl:col-span-5">
-          <div className="space-y-6">
-            <ResourcesCard projectId={project.id} buildConfig={buildConfig} />
-            <EnvironmentGateCard
-              projectId={project.id}
-              buildConfig={buildConfig}
-            />
+      ) : null}
+
+      {active === 'settings' ? (
+        <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+          <div className="xl:col-span-7">
+            {git ? (
+              <GitIntegrationCard
+                projectId={project.id}
+                status={git}
+                liveUrl={liveUrl}
+              />
+            ) : (
+              <section className="rounded-lg border border-zinc-200 bg-white p-6 dark:border-zinc-800/80 dark:bg-zinc-900/40">
+                <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                  Git
+                </h2>
+                <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                  No Git connection could be read.{' '}
+                  <Link
+                    href="/settings/integrations"
+                    className="text-orange-600 hover:underline dark:text-orange-400"
+                  >
+                    Connect GitHub
+                  </Link>{' '}
+                  to deploy by push.
+                </p>
+              </section>
+            )}
+          </div>
+          <div className="xl:col-span-5">
+            <div className="space-y-6">
+              <StrategyCard
+                projectId={project.id}
+                buildConfig={buildConfig}
+              />
+              <ResourcesCard projectId={project.id} buildConfig={buildConfig} />
+            </div>
           </div>
         </div>
-      </div>
+      ) : null}
 
-      {/* What is live, and how the builds have looked */}
-      <ProductionCard
-        deployments={deployments}
-        live={live}
-        liveState={liveState}
-        liveUrl={liveUrl}
-      />
+      {active === 'env' ? (
+        <div className="space-y-6">
+          <DeploymentEnvVarsCard
+            projectId={project.id}
+            envVars={envVars}
+          />
+          <EnvironmentGateCard
+            projectId={project.id}
+            buildConfig={buildConfig}
+          />
+        </div>
+      ) : null}
 
-      {/* Every build */}
-      <DeploymentHistoryTable
-        deployments={deployments}
-        projectName={project.name}
-        projectSlug={project.slug}
-        currentId={live?.id ?? null}
-      />
+      {active === 'traffic' ? (
+        <ProjectObservabilityPanel projectId={project.id} />
+      ) : null}
     </div>
   );
 }

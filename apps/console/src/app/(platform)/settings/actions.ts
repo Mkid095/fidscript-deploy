@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache';
 
 import { serverApi as api } from '@/lib/api/server';
+import { currentUser } from '@/lib/api/platform';
 
 /**
  * The account.
@@ -367,6 +368,94 @@ export async function setScopeAccessAction(
         err instanceof Error
           ? err.message
           : 'The scope access rule could not be saved.',
+    };
+  }
+}
+
+/**
+ * The device link — a terminal waiting for a key.
+ *
+ * The approval is the act: the person signs in (the whole of the check on
+ * the code face — there is no email to type), and chooses the permission:
+ * all of it, or the specific scopes. The minted key is delivered to the
+ * waiting terminal through the link; it is not shown here, and is not
+ * shown a second time anywhere.
+ */
+export async function approveDeviceLinkAction(
+  target: { code?: string; key?: string },
+  input: { scopes?: string[]; expiresDays?: number },
+): Promise<{ ok?: boolean; error?: string }> {
+  try {
+    await api.post('/auth/device-link/approve', {
+      ...(target.code ? { code: target.code } : {}),
+      ...(target.key ? { key: target.key } : {}),
+      ...(input.scopes?.length ? { scopes: input.scopes } : {}),
+      ...(input.expiresDays ? { expiresDays: input.expiresDays } : {}),
+    });
+    revalidatePath('/device-link');
+    revalidatePath('/settings/integrations');
+    return { ok: true };
+  } catch (err) {
+    return {
+      error: err instanceof Error ? err.message : 'The link could not be approved.',
+    };
+  }
+}
+
+/**
+ * The person's "no" on the screen: spend the code so the terminal's next
+ * poll says access_denied, and the code is spent either way.
+ */
+export async function denyDeviceLinkAction(
+  target: { code?: string; key?: string },
+): Promise<{ ok?: boolean; error?: string }> {
+  try {
+    await api.post('/auth/device-link/deny', {
+      ...(target.code ? { code: target.code } : {}),
+      ...(target.key ? { key: target.key } : {}),
+    });
+    revalidatePath('/device-link');
+    revalidatePath('/settings/integrations');
+    return { ok: true };
+  } catch (err) {
+    return {
+      error: err instanceof Error ? err.message : 'The request could not be cancelled.',
+    };
+  }
+}
+
+/**
+ * Open a device link from the dashboard — the same link a `fidscript login`
+ * in the terminal would open, so the two meet in the middle. The address
+ * the terminal should be pointed at comes back here; copying it over is the
+ * whole of the hand-off.
+ */
+export async function startDeviceLinkAction(): Promise<{
+  ok?: boolean;
+  error?: string;
+  approvalUrl?: string;
+  email?: string;
+  expiresAt?: string;
+}> {
+  try {
+    // The link is for *this* account's email — the approval is bound to it.
+    const user = await currentUser();
+    const response = await api.post<{
+      linkKey: string;
+      email: string;
+      approvalUrl: string;
+      expiresAt: string;
+    }>('/auth/device-link', { email: user.email });
+    revalidatePath('/settings/integrations');
+    return {
+      ok: true,
+      approvalUrl: response.approvalUrl,
+      email: response.email,
+      expiresAt: response.expiresAt,
+    };
+  } catch (err) {
+    return {
+      error: err instanceof Error ? err.message : 'The link could not be opened.',
     };
   }
 }

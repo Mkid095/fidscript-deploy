@@ -21,6 +21,11 @@ export interface EmailDomain {
   dmarcVerified: boolean;
   dkimSelector: string | null;
   createdAt: string;
+  /** The enforcement level the zone publishes (none | quarantine | reject). */
+  dmarcPolicy?: string | null;
+  /** Where the BIMI logo is served, when one is set. */
+  bimiLogoUrl?: string | null;
+  bimiLogoKey?: string | null;
 }
 
 export interface EmailStatus {
@@ -34,7 +39,16 @@ export interface EmailStatus {
     verified: boolean;
   };
   spf: { verified: boolean };
-  dmarc: { verified: boolean };
+  /**
+   * The DMARC record, and the enforcement level the zone publishes — the
+   * brand card's policy picker is keyed on `policy`, the check on `verified`.
+   */
+  dmarc: { verified: boolean; policy: string };
+  /**
+   * The BIMI state: whether a logo is set, where it is served, and whether
+   * the `_bimi` record the zone carries points at it.
+   */
+  bimi: { configured: boolean; logoUrl: string | null; inZone: boolean };
   mx: {
     verified: boolean;
     /** The platform mail host, e.g. mail.<domain>. */
@@ -48,10 +62,30 @@ export interface EmailStatus {
   /** True when a check could not run (no zone / mail server down). */
   checksUnverifiable: boolean;
   cloudflare: { connected: boolean; zoneId: string | null };
+  /**
+   * The auto-integration: what this project's mail is riding on right now.
+   * An ACTIVE mail domain sends the codes from the project's own name;
+   * anything less means the platform company sender is the fallback in
+   * force (never a failure — the default, stated plainly).
+   */
+  autoIntegration: {
+    domain: string | null;
+    /** PENDING | VERIFIED | ACTIVE | FAILED | NOT_CONFIGURED */
+    domainStatus: string;
+    fallbackInEffect: boolean;
+    /** The company sender, e.g. noreply@fidscript.com. */
+    fallbackSender: string;
+  };
   status: string;
   smtpHost: string | null;
   imapHost: string | null;
   jmapUrl: string | null;
+}
+
+/** The project's platform-minted default sending key, decrypted on demand. */
+export interface EmailDefaultKey {
+  key: string;
+  scopes: string[];
 }
 
 /** Where an alias routes its mail: into a project mailbox, out to an
@@ -127,6 +161,20 @@ export async function getEmailStatus(
     .catch(() => null);
 }
 
+/**
+ * The project's default sending key, the one the auto-integration minted
+ * when it linked the domain — read back in the clear so an app (or the
+ * install/setup system) can hand it over instead of re-minting. `null`
+ * until the project has linked a domain and the key exists.
+ */
+export async function getEmailDefaultKey(
+  projectId: string,
+): Promise<EmailDefaultKey | null> {
+  return api
+    .get<EmailDefaultKey | null>(`/projects/${projectId}/email/api-keys/default`)
+    .catch(() => null);
+}
+
 /** The domains the project sends and receives mail for. */
 export async function getEmailDomains(
   projectId: string,
@@ -134,6 +182,43 @@ export async function getEmailDomains(
   return api
     .get<EmailDomain[]>(`/projects/${projectId}/email/domains`)
     .catch(() => []);
+}
+
+/** The state of a self-hosted mail activation run, as the wizard shows it. */
+export interface EmailActivationStatus {
+  id: string;
+  domain: string | null;
+  state: string;
+  targetUserEmail: string | null;
+  deliveryStatus: string | null;
+  detectedWebsite: string | null;
+  detectedEmail: string | null;
+  confirmations: Array<{
+    type: string;
+    name: string;
+    existing: string[];
+    reason?: string;
+  }>;
+  testMailbox: string | null;
+  lastError: string | null;
+  nextCheckAt: string | null;
+  updatedAt: string;
+  active: boolean;
+}
+
+/**
+ * The activation run for a mail domain, or null when there is none. The
+ * wizard is driven by this: every step the console shows is a read of it.
+ */
+export async function getEmailActivationStatus(
+  projectId: string,
+  domainId: string,
+): Promise<EmailActivationStatus | null> {
+  return api
+    .get<EmailActivationStatus | null>(
+      `/projects/${projectId}/email/domains/${domainId}/activation`,
+    )
+    .catch(() => null);
 }
 
 /** The mailboxes of the project. */
@@ -227,4 +312,66 @@ export async function getEmailAnalytics(
   return api
     .get<EmailAnalytics>(`/projects/${projectId}/email/analytics/overview`)
     .catch(() => null);
+}
+
+/** Per-domain reputation: score, tier, the kill switches, warmup, abuse trail. */
+export interface EmailReputationReport {
+  domains: Array<{
+    id: string;
+    domain: string;
+    status: string;
+    reputation: {
+      reputationScore: number;
+      tier: string;
+      bounceRate: number;
+      complaintRate: number;
+      deliveryRate: number;
+      engagementRate: number;
+      sendingPaused: boolean;
+      emergencyStop: boolean;
+      updatedAt: string;
+    } | null;
+    warmup: {
+      currentDailyLimit: number;
+      targetDailyLimit: number;
+      stage: number;
+      isActive: boolean;
+    } | null;
+  }>;
+  abuseEvents: Array<{
+    id: string;
+    domainId: string | null;
+    type: string;
+    severity: string;
+    details: unknown;
+    createdAt: string;
+  }>;
+}
+
+export interface EmailIpReputationSample {
+  id: string;
+  ipAddress: string;
+  blocklist: string;
+  listed: boolean;
+  response: string | null;
+  checkedAt: string;
+}
+
+export async function getEmailReputation(
+  projectId: string,
+): Promise<EmailReputationReport | null> {
+  return api
+    .get<EmailReputationReport>(`/projects/${projectId}/email/reputation`)
+    .catch(() => null);
+}
+
+/** The shared outbound IP's blocklist samples — platform-wide. */
+export async function getEmailIpReputation(
+  projectId: string,
+): Promise<EmailIpReputationSample[]> {
+  return api
+    .get<EmailIpReputationSample[]>(
+      `/projects/${projectId}/email/ip-reputation?limit=12`,
+    )
+    .catch(() => []);
 }

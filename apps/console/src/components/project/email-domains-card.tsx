@@ -21,9 +21,7 @@ import {
   CARD,
   DIVIDE,
   EMPTY,
-  ERROR_BOX,
   INPUT,
-  LABEL,
   MONO,
   SUB,
   TITLE,
@@ -112,11 +110,14 @@ export function EmailDomainsCard({
   domains,
   status,
   canWriteDns,
+  primaryDomainName,
 }: {
   projectId: string;
   domains: EmailDomain[];
   status: EmailStatus | null;
   canWriteDns: boolean;
+  /** The name the mail rides on — the project's domain, from the domains page. */
+  primaryDomainName?: string | null;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -203,9 +204,52 @@ export function EmailDomainsCard({
 
       {domains.length === 0 ? (
         <div className={EMPTY}>
-          No mail domain yet. A mail domain is the address your mail comes
-          from and goes to. It needs four DNS records before a message can
-          leave.
+          <div>
+            No mail domain yet. The mail rides on the project&apos;s own name —
+            the one on the Domains page — and on the subdomains of it.
+          </div>
+          {primaryDomainName ? (
+            <div className="mt-2 space-y-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setNote(null);
+                  setWorking(true);
+                  startTransition(async () => {
+                    const result = await setupEmailAction(projectId, primaryDomainName);
+                    setWorking(false);
+                    if (result.error) {
+                      setNote({ ok: false, text: result.error });
+                    } else {
+                      setNote({
+                        ok: true,
+                        text:
+                          result.status === 'ACTIVE'
+                            ? `${primaryDomainName} is set up and confirmed.`
+                            : `${primaryDomainName} is set up — the records confirm as they spread.`,
+                      });
+                    }
+                  });
+                }}
+                disabled={working}
+                className={`${BTN} ${BTN_PRIMARY}`}
+              >
+                {working ? 'Setting up…' : `Set up ${primaryDomainName}`}
+              </button>
+              <SubdomainForm
+                projectId={projectId}
+                root={primaryDomainName}
+                canWriteDns={canWriteDns}
+              />
+            </div>
+          ) : (
+            <Link
+              href={`/projects/${projectId}/domains`}
+              className="text-xs font-medium text-orange-600 dark:text-orange-400 hover:underline"
+            >
+              Connect the domain on the Domains page first
+            </Link>
+          )}
         </div>
       ) : (
         <div className={DIVIDE}>
@@ -370,111 +414,154 @@ export function EmailDomainsCard({
       <div className="border-t border-zinc-200 dark:border-zinc-800/80 px-6 py-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className={SUB}>
-            The project&apos;s name is the one the mail rides on; another is
-            only for mail that belongs to something else.
+            The project&apos;s name is the one the mail rides on, and the
+            subdomains of it — anything else belongs to a different project.
           </p>
-          <button
-            type="button"
-            onClick={() => setAdding((open) => !open)}
-            className={`${BTN} ${BTN_GHOST} px-3 py-1.5`}
-          >
-            <Plus className="h-3.5 w-3.5" />
-            <span>{adding ? 'Close' : 'Add another domain'}</span>
-          </button>
+          <div className="flex items-center gap-3">
+            {primaryDomainName ? (
+              <button
+                type="button"
+                onClick={() => setAdding((open) => !open)}
+                className={`${BTN} ${BTN_GHOST} px-3 py-1.5`}
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>
+                  {adding
+                    ? 'Close'
+                    : domains.length > 0
+                      ? `Add a subdomain of ${primaryDomainName}`
+                      : `Set up ${primaryDomainName}`}
+                </span>
+              </button>
+            ) : (
+              <Link
+                href={`/projects/${projectId}/domains`}
+                className="text-xs font-medium text-orange-600 dark:text-orange-400 hover:underline"
+              >
+                Manage on the Domains page
+              </Link>
+            )}
+          </div>
         </div>
+        {adding && primaryDomainName ? (
+          <SubdomainForm
+            projectId={projectId}
+            root={primaryDomainName}
+            canWriteDns={canWriteDns}
+          />
+        ) : null}
       </div>
-
-      {adding ? <AddDomainForm projectId={projectId} onDone={() => setAdding(false)} /> : null}
     </section>
   );
 }
 
 /**
- * A second domain, when the project wants one — a panel under the card, not
- * another card at the end of the scroll.
- *
- * The platform answers with the records to set; the owner sets them where
- * they live, and the records get checked on the same card.
+ * A subdomain of the project's own name: the shop, the support desk, the
+ * team — its own mailboxes, no second project. The platform writes its four
+ * records through the same DNS connection the main domain uses; whatever is
+ * not a subdomain of the name does not show up here, and the platform
+ * refuses it on its side too.
  */
-function AddDomainForm({
+function SubdomainForm({
   projectId,
-  onDone,
+  root,
+  canWriteDns,
 }: {
   projectId: string;
-  onDone: () => void;
+  root: string;
+  canWriteDns: boolean;
 }) {
   const router = useRouter();
-  const [domain, setDomain] = useState('');
-  const [steps, setSteps] = useState<string[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [label, setLabel] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(
+    null,
+  );
   const [pending, startTransition] = useTransition();
 
+  const target = label.trim() ? `${label.trim().toLowerCase()}.${root}` : '';
+  const isValid = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/i.test(label.trim());
+
   const add = () => {
-    setError(null);
-    setSteps(null);
+    setNote(null);
+    setAdding(true);
     startTransition(async () => {
-      const result = await addEmailDomainAction(projectId, domain);
+      const result = await addEmailDomainAction(projectId, target);
       if (result.error) {
-        setError(result.error);
-      } else {
-        setSteps(result.steps ?? []);
-        setDomain('');
-        await router.refresh();
+        setAdding(false);
+        setNote({ ok: false, text: result.error });
+        return;
       }
+      // The domain is in; when the account is connected, write its four
+      // records in the same act — the card then shows which are confirmed.
+      if (canWriteDns) {
+        const setup = await setupEmailAction(projectId, target);
+        if (setup.error) {
+          setAdding(false);
+          setNote({
+            ok: false,
+            text: `${target} was added, but the records could not be written: ${setup.error}`,
+          });
+        } else {
+          setNote({
+            ok: true,
+            text:
+              setup.status === 'ACTIVE'
+                ? `${target} is set up and confirmed.`
+                : `${target} added — its records are written, and they confirm as they spread.`,
+          });
+        }
+      } else {
+        setNote({
+          ok: true,
+          text: `${target} added. Connect the DNS account and the records get written, or set them at your registrar.`,
+        });
+      }
+      setAdding(false);
+      setLabel('');
+      await router.refresh();
     });
   };
 
   return (
-    <div className="border-t border-zinc-200 dark:border-zinc-800/80 p-6">
-      <div className="max-w-xl space-y-4">
-        <div>
-          <label className={LABEL} htmlFor="new-domain">
-            The domain
-          </label>
+    <div className="mt-3 border-t border-zinc-200 dark:border-zinc-800/80 pt-3">
+      <div className="flex flex-wrap items-end gap-2">
+        <div className="flex items-end gap-1">
           <input
-            id="new-domain"
-            type="text"
-            value={domain}
-            onChange={(event) => setDomain(event.target.value)}
-            placeholder="store.example.com"
-            autoFocus
-            className={`${INPUT} ${MONO}`}
+            value={label}
+            onChange={(event) => setLabel(event.target.value)}
+            placeholder="shop"
+            aria-label="Subdomain label"
+            className={`${INPUT} ${MONO} w-40`}
           />
+          <span className={`pb-2 ${MONO} text-xs text-zinc-500 dark:text-zinc-400`}>
+            @{root}
+          </span>
         </div>
-
-        {error ? <div className={ERROR_BOX}>{error}</div> : null}
-
-        {steps && steps.length > 0 ? (
-          <div className="rounded-md border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50 p-3">
-            <p className={`text-xs font-medium text-zinc-700 dark:text-zinc-300`}>
-              Set these at your registrar, then check the records:
-            </p>
-            <ul className={`mt-2 space-y-1 ${MONO} text-xs text-zinc-900 dark:text-zinc-100`}>
-              {steps.map((step, index) => (
-                <li key={index}>{step}</li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={add}
-            disabled={!/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(domain.trim()) || pending}
-            className={`${BTN} ${BTN_PRIMARY} px-3 py-1.5`}
-          >
-            {pending ? 'Adding…' : 'Add the domain'}
-          </button>
-          <button
-            type="button"
-            onClick={onDone}
-            className="text-xs text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100"
-          >
-            Dismiss
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={add}
+          disabled={!target || !isValid || pending}
+          className={`${BTN} ${BTN_PRIMARY} px-3 py-1.5`}
+        >
+          {pending ? 'Adding…' : 'Add it'}
+        </button>
       </div>
+      <p className={`mt-1.5 ${SUB}`}>
+        Only a subdomain of {root} can be added here — the mail of this
+        project stays on its own name.
+      </p>
+      {note ? (
+        <p
+          className={`mt-1.5 text-xs font-medium ${
+            note.ok
+              ? 'text-emerald-600 dark:text-emerald-400'
+              : 'text-rose-600 dark:text-rose-400'
+          }`}
+        >
+          {note.text}
+        </p>
+      ) : null}
     </div>
   );
 }

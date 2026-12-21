@@ -79,7 +79,7 @@ export function DnsConnectionCard({
           <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
             {connection.email ?? connection.provider} ·{' '}
             {connection.lastVerifiedAt
-              ? `checked ${new Date(connection.lastVerifiedAt).toLocaleDateString()}`
+              ? `checked ${new Date(connection.lastVerifiedAt).toLocaleDateString('en-US')}`
               : 'not checked yet'}
           </p>
         </div>

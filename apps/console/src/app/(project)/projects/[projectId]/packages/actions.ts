@@ -14,7 +14,13 @@ import { serverApi as api } from '@/lib/api/server';
 
 export type ConnectRegistryMode = 'generate' | 'connect';
 
-/** Connect a registry account: generate one, or verify an existing one. */
+/**
+ * Connect a registry account: generate one, or verify an existing one.
+ *
+ * The registry is a username-and-password world — the name is what signs in,
+ * and the email (when given) is where update notices go. Either can be
+ * omitted; at least one of name/email is what the platform signs in as.
+ */
 export async function connectProjectRegistryAction(
   projectId: string,
   mode: ConnectRegistryMode,
@@ -35,7 +41,7 @@ export async function connectProjectRegistryAction(
       tokenNote?: string;
     }>(`/projects/${projectId}/registry/accounts`, {
       mode,
-      email,
+      ...(email ? { email } : {}),
       ...(password ? { password } : {}),
       ...(name ? { name } : {}),
     });

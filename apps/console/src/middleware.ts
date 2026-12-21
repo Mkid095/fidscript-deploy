@@ -31,6 +31,54 @@ const API_URL =
   env.NEXT_PUBLIC_API_URL ??
   'http://localhost:3001';
 
+/**
+ * The `Domain` attribute the renewed cookies carry. Without it the fresh
+  * pair is host-only to whatever host the page is on, and a login on the
+ * apex does not span the subdomains — or vice versa. From the explicit
+ * `COOKIE_DOMAIN` env when set; otherwise derived from the request host
+ * (`a.b.example.com` → `.example.com`; a bare apex gets no attribute,
+ * which is the host-only behaviour a single-domain install wants).
+ */
+function cookieDomain(host?: string | null): string | undefined {
+  const explicit = env.COOKIE_DOMAIN;
+  if (explicit) return explicit.startsWith('.') ? explicit : `.${explicit}`;
+  if (!host) return undefined;
+  const first = host.split(':')[0];
+  if (/^\d+$/.test(first) || first === 'localhost') return undefined;
+  const labels = first.toLowerCase().split('.').filter(Boolean);
+  // Two labels (the apex) → `Domain=fidscript.com`, the widest safe scope:
+  // the apex and every subdomain. Three or more → `.example.com`. Fewer than
+  // two (a single label is not a domain) stays host-only.
+  if (labels.length === 2) return first.toLowerCase();
+  if (labels.length > 2) return `.${labels.slice(-2).join('.')}`;
+  return undefined;
+}
+
+/**
+ * Where the person last worked, for the welcome screen's landing. A project
+ * page carries its slug in the path; the cookie is re-validated on read
+ * (the slug must still be one of the signed-in account's projects). It is
+ * stamped here, not in the layout: Next refuses `cookies().set()` outside a
+ * server action or a route handler, and the middleware is the one place on
+ * every page that may write a cookie.
+ */
+function stampLastProject(
+  response: NextResponse,
+  pathname: string,
+  host?: string | null,
+) {
+  const match = /^\/projects\/([A-Za-z0-9-]+)/.exec(pathname);
+  if (!match) return;
+  response.cookies.set('fidscript_last_project', match[1], {
+    httpOnly: false,
+    sameSite: 'lax',
+    path: '/',
+    secure: process.env.NODE_ENV === 'production',
+    maxAge: 30 * 24 * 60 * 60,
+    ...(cookieDomain(host) ? { domain: cookieDomain(host) } : {}),
+  });
+}
+
 export async function middleware(request: NextRequest) {
   if (request.nextUrl.pathname.startsWith('/console/api/')) {
     return NextResponse.next();
@@ -44,7 +92,9 @@ export async function middleware(request: NextRequest) {
 
   // Nothing to keep alive, or the access token is still good.
   if (!access || !refreshToken || !hasExpired(access)) {
-    return NextResponse.next({ request: { headers } });
+    const response = NextResponse.next({ request: { headers } });
+    stampLastProject(response, request.nextUrl.pathname, request.headers.get('host'));
+    return response;
   }
 
   const renewed = await refresh(refreshToken);
@@ -52,7 +102,9 @@ export async function middleware(request: NextRequest) {
     // The API could not be reached — that is not the session's fault, and
     // the person is not signed out over it. The page will say what it can.
     if (renewed === 'unreachable') {
-      return NextResponse.next({ request: { headers } });
+      const response = NextResponse.next({ request: { headers } });
+      stampLastProject(response, request.nextUrl.pathname, request.headers.get('host'));
+      return response;
     }
 
     // The session is over. Say so with the cookies, and let the page send
@@ -75,6 +127,7 @@ export async function middleware(request: NextRequest) {
     .concat(`${ACCESS_COOKIE}=${renewed.accessToken}`)
     .join('; ');
   headers.set('cookie', carried);
+  const domain = cookieDomain(request.headers.get('host'));
   const response = NextResponse.next({ request: { headers } });
   response.cookies.set(ACCESS_COOKIE, renewed.accessToken, {
     httpOnly: true,
@@ -82,6 +135,7 @@ export async function middleware(request: NextRequest) {
     path: '/',
     secure: process.env.NODE_ENV === 'production',
     maxAge: ACCESS_MAX_AGE,
+    ...(domain ? { domain } : {}),
   });
   response.cookies.set(REFRESH_COOKIE, renewed.refreshToken, {
     httpOnly: true,
@@ -89,6 +143,7 @@ export async function middleware(request: NextRequest) {
     path: '/',
     secure: process.env.NODE_ENV === 'production',
     maxAge: REFRESH_MAX_AGE,
+    ...(domain ? { domain } : {}),
   });
   return response;
 }

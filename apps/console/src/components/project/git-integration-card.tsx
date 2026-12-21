@@ -77,8 +77,8 @@ export function GitIntegrationCard({
             {ahead
               ? `The newest commit is not live yet — the next push builds it on its own.`
               : status.repository
-                ? 'Production is synchronized with the latest commit.'
-                : 'No repository is connected to this project yet.'}
+                ? 'Production is synchronized with the latest commit — every push to this branch deploys by itself.'
+                : 'No repository is connected to this project yet. Link GitHub, and the first deploy registers the push webhook that carries every later push to a build.'}
           </p>
         </div>
 
@@ -158,6 +158,11 @@ export function GitIntegrationCard({
           </button>
           <span className="text-xs text-zinc-700 dark:text-zinc-300">
             Deploy on push
+            <span className="mt-0.5 block text-[11px] font-normal text-zinc-500 dark:text-zinc-400">
+              {status.autoDeploy
+                ? 'On by default — commit and push, the branch builds and ships on its own. No manual deploy.'
+                : 'Off — pushes are recorded but ignored. Switch it on, or deploy by hand.'}
+            </span>
           </span>
         </div>
 

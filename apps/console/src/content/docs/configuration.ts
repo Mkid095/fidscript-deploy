@@ -46,6 +46,16 @@ DELETE /api/v1/projects/:id/env-vars/:key`,
           ],
         ],
       },
+      code: [
+        {
+          label: 'The file',
+          code: `{
+  "buildTarget": "apps/web",
+  "startupTimeoutSeconds": 60,
+  "requiredEnvVars": ["DATABASE_URL"]
+}`,
+        },
+      ],
     },
     {
       heading: 'A new project’s variables',

@@ -135,6 +135,18 @@ export interface ContainerStat {
   networkBytes: number;
   /** The container's own writable layer, in bytes (older API builds omit it). */
   diskBytes?: number;
+  /** The daemon's health verdict: healthy / unhealthy / starting / none (no healthcheck). */
+  health?: 'healthy' | 'unhealthy' | 'starting' | 'none';
+  /** How many times the daemon has restarted it since it was created. */
+  restarts?: number;
+  /** The last stop was an out-of-memory kill. */
+  oomKilled?: boolean;
+  /** Up right now. */
+  running?: boolean;
+  /** The last process start, as the daemon records it. */
+  startedAt?: string;
+  /** True when the operator should look at it. */
+  faulty?: boolean;
 }
 
 export interface SystemState {
@@ -277,9 +289,9 @@ export async function getProjectActivity(
   const base = await lokiUrl();
   if (!base) return [];
 
-  const end = Date.now();
-  const start = end - hours * 60 * 60 * 1000;
-  const step = 60 * 60 * 1000;
+  const end = Date.now() * 1_000_000;
+  const start = end - hours * 60 * 60 * 1000 * 1_000_000;
+  const step = 60 * 60 * 1000 * 1_000_000;
 
   try {
     const response = await fetch(
@@ -295,7 +307,7 @@ export async function getProjectActivity(
     const points = body.data?.result?.[0]?.values ?? [];
     const buckets = new Array(hours).fill(0);
     for (const [at, value] of points) {
-      const index = hours - 1 - Math.round((end - at * 1000) / step);
+      const index = hours - 1 - Math.round((end - at) / step);
       if (index >= 0 && index < hours) buckets[index] = Number(value);
     }
     return buckets;
@@ -318,8 +330,12 @@ export async function getProjectLogs(
   const base = await lokiUrl();
   if (!base) return [];
 
+  // Loki's range parameters are nanoseconds from the epoch. `end` is in
+  // nanoseconds, so the window must be scaled the same way: an hour is
+  // 3600 * 10^9, not 3600 * 10^6 — a factor of a thousand short means the
+  // read covers 3.6 seconds of a quiet app and the page shows nothing.
   const end = Date.now() * 1_000_000;
-  const start = end - 60 * 60 * 1_000_000;
+  const start = end - 60 * 60 * 1000 * 1_000_000;
   const selector = `{container=~"fidscript-${projectSlug}-.*"}`;
 
   try {
@@ -381,7 +397,7 @@ export async function getSystemLogs(limit = 60): Promise<LogLine[]> {
   if (!base) return [];
 
   const end = Date.now() * 1_000_000;
-  const start = end - 30 * 60 * 1_000_000;
+  const start = end - 30 * 60 * 1000 * 1_000_000;
 
   try {
     const response = await fetch(

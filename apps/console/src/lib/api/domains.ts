@@ -31,6 +31,28 @@ export interface DnsRecord {
   notes?: string;
 }
 
+export interface ProjectDomain {
+  id: string;
+  domain: string;
+  isPrimary: boolean;
+  apexDomain: boolean;
+}
+
+/**
+ * The domains the project already owns, from the Domains page.
+ *
+ * Email onboarding offers these instead of asking the person to re-type a
+ * name they already have: the first is the primary domain.
+ */
+export async function getProjectDomains(
+  projectId: string,
+): Promise<ProjectDomain[]> {
+  return api
+    .get<{ domains?: ProjectDomain[] }>(`/projects/${projectId}/domains`)
+    .then((res) => res.domains ?? [])
+    .catch(() => []);
+}
+
 /** The account the platform writes DNS through, if there is one. */
 export async function getDnsConnection(
   projectId: string,

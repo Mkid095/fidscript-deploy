@@ -16,7 +16,10 @@ import { Badge, EmptyState, ErrorState } from '@/components/ui/feedback';
 import { SettingsTabs } from '@/components/platform/settings-tabs';
 import { GithubConnection } from '@/components/platform/github-connection';
 import { CliAccessCard } from '@/components/platform/cli-access-card';
+import { CliConnectCard } from '@/components/platform/cli-connect-card';
+import { McpAccessCard } from '@/components/platform/mcp-access-card';
 import { ApiKeysPanel } from '@/components/platform/api-keys-panel';
+import { getPlatformPackageVersions } from '@/lib/api/registry-versions';
 
 export const metadata = { title: 'Integrations · Settings' };
 
@@ -31,13 +34,14 @@ export const metadata = { title: 'Integrations · Settings' };
  * that carry a person (or an agent) instead of a password.
  */
 export default async function IntegrationsSettingsPage() {
-  const [github, projects, user, keys, scopes, registry] = await Promise.all([
+  const [github, projects, user, keys, scopes, registry, versions] = await Promise.all([
     getGithubConnection(),
     listProjects().catch(() => []),
     currentUser().catch(() => null),
     apiKeys().catch(() => null),
     scopeCatalogue().catch(() => [] as string[]),
     registryStatus().catch(() => ({ linked: false }) as RegistryStatus),
+    getPlatformPackageVersions().catch(() => ({ cli: null, mcp: null })),
   ]);
 
   const dns = await Promise.all(
@@ -74,12 +78,23 @@ export default async function IntegrationsSettingsPage() {
           you — from a script, from the command line, or from an agent.
         </p>
         <div className="mt-4 space-y-5">
-          <CliAccessCard user={user} apiUrl={apiUrl} registry={registry} />
+          <CliAccessCard
+            user={user}
+            apiUrl={apiUrl}
+            registry={registry}
+            cliVersion={versions.cli ?? null}
+          />
+
+          <CliConnectCard />
+
+          <McpAccessCard
+            apiUrl={apiUrl}
+            keys={keys ?? []}
+            mcpVersion={versions.mcp ?? null}
+          />
 
           <div>
-            <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-              Access tokens
-            </h3>
+            <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Access tokens</h3>
             <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
               Mint one, copy it the moment it is shown, and hand it to the CLI — a key is
               revocable here, which a password is not.

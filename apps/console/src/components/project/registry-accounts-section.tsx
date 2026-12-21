@@ -70,6 +70,7 @@ export function RegistryAccountsSection({
   const [dialog, setDialog] = useState<'generate' | 'connect' | null>(
     defaultOpen ? 'generate' : null,
   );
+  const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -89,12 +90,14 @@ export function RegistryAccountsSection({
         mode,
         email.trim(),
         mode === 'connect' ? password : undefined,
+        username.trim() || undefined,
       );
       if (response.error) {
         setError(response.error);
       } else {
         setDialog(null);
         setPassword('');
+        setUsername('');
         setEmail('');
         setResult({
           token: response.registryToken,
@@ -139,7 +142,7 @@ export function RegistryAccountsSection({
             {(
               [
                 { id: 'generate', title: 'Generate for this project', body: 'The platform creates the registry account and holds its password. You get the token once.' },
-                { id: 'connect', title: 'Connect an existing one', body: 'Your email and password, checked against the registry. Only an accepted sign-in counts.' },
+                { id: 'connect', title: 'Connect an existing one', body: 'Your registry username and password, checked against the registry. Only an accepted sign-in counts.' },
               ] as const
             ).map((tab) => (
               <button
@@ -162,23 +165,40 @@ export function RegistryAccountsSection({
             ))}
           </div>
 
-          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+            <div>
+              <label className={LABEL} htmlFor="registry-username">
+                Registry username
+              </label>
+              <input
+                id="registry-username"
+                type="text"
+                value={username}
+                onChange={(event) => setUsername(event.target.value)}
+                placeholder="the account the registry signs in as"
+                className={`${INPUT} ${MONO}`}
+                autoComplete="off"
+              />
+              <p className={`mt-1 ${SUB}`}>
+                {dialog === 'generate'
+                  ? 'Leave it empty and the platform maps the email below to a username (@ read as a dot).'
+                  : 'The registry signs this username in with the password below.'}
+              </p>
+            </div>
             <div>
               <label className={LABEL} htmlFor="registry-email">
-                Account email
+                Notice email <span className={`font-normal ${SUB}`}>· optional</span>
               </label>
               <input
                 id="registry-email"
                 type="email"
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
-                placeholder="you@example.com"
+                placeholder="where update notices are sent"
                 className={`${INPUT} ${MONO}`}
               />
               <p className={`mt-1 ${SUB}`}>
-                {dialog === 'generate'
-                  ? 'The registry username becomes this email with @ read as a dot.'
-                  : 'The registry signs this email in with the password below.'}
+                Not a credential: update notices go here, or to the connection&rsquo;s own recipient.
               </p>
             </div>
             {dialog === 'connect' ? (
@@ -207,7 +227,9 @@ export function RegistryAccountsSection({
               type="button"
               onClick={() => connect(dialog)}
               disabled={
-                pending || !email.trim() || (dialog === 'connect' && !password)
+                pending ||
+                (!username.trim() && !email.trim()) ||
+                (dialog === 'connect' && !password)
               }
               className={`${BTN} ${BTN_PRIMARY}`}
             >
@@ -336,14 +358,18 @@ function ConnectionRow({
                 : 'owner-connected'}
             </span>
           </div>
-          <div className={`mt-1 ${MONO} ${SUB}`}>{connection.account.email}</div>
+          <div className={`mt-1 ${MONO} ${SUB}`}>
+            {connection.account.email
+              ? connection.account.email
+              : 'No notice email recorded — notices use the connection’s recipient.'}
+          </div>
         </div>
         <div className="flex items-center gap-3">
           <span className={`text-xs font-medium ${state.tone}`}>
             {state.label}
             {connection.lastVerifiedAt ? (
               <span className={`ml-2 ${SUB}`}>
-                verified {new Date(connection.lastVerifiedAt).toLocaleDateString()}
+                verified {new Date(connection.lastVerifiedAt).toLocaleDateString('en-US')}
               </span>
             ) : null}
           </span>

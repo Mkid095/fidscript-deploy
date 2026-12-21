@@ -54,21 +54,47 @@ export const email: DocPage = {
     {
       heading: 'Sending',
       paragraphs: [
-        'A key sends mail on the project’s behalf. It is made in the project’s Email screen, and it is shown once.',
+        'A key sends mail on the project\u0027s behalf. It is made in the project\u0027s Email screen, and it is shown once.',
         'The same key is used from a script, with the SMTP or the JMAP address the project shows.',
+        'A send carries files with it — a report, a receipt, a logo — up to ten, ten megabytes each. One marked inline is referenced from the body by its content id, the way a mail client shows a logo inside the message instead of under it.',
       ],
       code: [
         {
           label: 'The API',
-          code: `POST /api/v1/projects/:id/email/send
+          code: `POST /api/v1/projects/:id/email/emails
 {
   "from": "hello@store.example.com",
   "to": "someone@example.com",
   "subject": "Your order",
-  "text": "It is on its way."
+  "html": "Thanks — the receipt is inside.",
+  "attachments": [
+    {
+      "filename": "receipt.pdf",
+      "content": "<base64 of the file>",
+      "contentType": "application/pdf"
+    },
+    {
+      "filename": "logo.png",
+      "contentId": "logo",
+      "content": "<base64 of the file>",
+      "contentType": "image/png"
+    }
+  ]
+}
+
+# the answer — the message it queued, and its id to track it
+{
+  "id": "9b2f…",
+  "status": "QUEUED",
+  "to": ["someone@example.com"]
 }`,
         },
       ],
+      note: {
+        kind: 'note',
+        title: 'The inline reference',
+        body: 'A contentId on an attachment makes it inline: the body points at it with cid:logo. Without one it is a download, which is what the file under a receipt is.',
+      },
     },
     {
       heading: 'Deliverability',
@@ -82,15 +108,78 @@ export const email: DocPage = {
       code: [
         {
           label: 'The endpoints',
-          code: `GET  /api/v1/projects/:id/email/status
-GET  /api/v1/projects/:id/email/domains
-POST /api/v1/projects/:id/email/domains
-POST /api/v1/projects/:id/email/domains/:domainId/verify
-GET  /api/v1/projects/:id/email/mailboxes
-GET  /api/v1/projects/:id/email/aliases
-GET  /api/v1/projects/:id/email/messages`,
+          code: `# sending
+POST   /api/v1/projects/:id/email/send          a send, attachments included
+POST   /api/v1/projects/:id/email/emails         the same, Resend-shaped
+
+# the send key
+POST   /api/v1/projects/:id/email/api-keys
+GET    /api/v1/projects/:id/email/api-keys
+DELETE /api/v1/projects/:id/email/api-keys/:apiKeyId
+
+# the domain's own
+GET    /api/v1/projects/:id/email/status          the domain, and the state of its records
+GET    /api/v1/projects/:id/email/messages        the messages that went out
+
+# domains and their records
+GET    /api/v1/projects/:id/email/domains
+POST   /api/v1/projects/:id/email/domains
+POST   /api/v1/projects/:id/email/domains/:domainId/verify
+GET    /api/v1/projects/:id/email/domains/:domainId/brand
+POST   /api/v1/projects/:id/email/domains/:domainId/activation/start
+POST   /api/v1/projects/:id/email/domains/:domainId/activation/confirm
+
+# mailboxes and aliases
+GET    /api/v1/projects/:id/email/mailboxes
+POST   /api/v1/projects/:id/email/mailboxes/:mailboxId/activate
+GET    /api/v1/projects/:id/email/aliases`,
         },
       ],
+      note: {
+        kind: 'note',
+        title: 'Two doors into the same pipeline',
+        body: 'The Resend-shaped /emails is the one an integration written against Resend points at: it takes the Resend field names (the snake-case reply_to, the recipients in arrays), and the platform fans one call out, one message per recipient, up to a thousand. /send is the platform’s own shape, one recipient to a call. The one that goes in either door is the same: queued, delivered by the worker, and recorded.',
+      },
+    },
+    {
+      heading: 'The body of a send, and what comes back',
+      code: [
+        {
+          label: 'The request and the answer, Resend-shaped',
+          code: `POST /api/v1/projects/:id/email/emails        the door Resend points at
+{
+  "from": "Receipts <receipts@yourdomain>",
+  "to": ["j@example.com"],
+  "cc": ["ops@example.com"], "bcc": ["archive@example.com"],
+  "subject": "Your receipt",
+  "text": "…", "html": "<h1>Thanks</h1>",
+  "reply_to": "help@yourdomain",
+  "attachments": [
+    { "filename": "receipt.pdf", "content": "<base64>", "contentType": "application/pdf" },
+    { "filename": "logo.png", "content": "<base64>", "contentType": "image/png", "contentId": "logo" }
+  ]
+}
+// the attachment that is inline is the one named by its content id, and the body
+// is where it is shown:   <img src="cid:logo">
+// the bytes may also be a URL the worker reaches: { "filename": "…", "contentUrl": "https://…" }
+
+# the answer — one line for each of the recipients, and the ones that were not sent
+{
+  "data": [ { "id": "…", "to": "j@example.com", "subject": "Your receipt", "queuedAt": "…" } ],
+  "rejected": [ { "to": "…", "reason": "…" } ]     // present only when a recipient was not sent
+}`,
+        },
+        {
+          label: 'The record of one send',
+          code: `GET /api/v1/projects/:id/email/messages/:messageId     the message, by the id the answer gave
+GET /api/v1/projects/:id/email/messages/:messageId/status    its delivery: the state, and the attempts that led to it`,
+        },
+      ],
+      note: {
+        kind: 'note',
+        title: 'The call may be remembered',
+        body: 'A send that goes out with an idempotency-key header is the one that is not made twice: the same key and the same body get the recorded answer back, not a second send. The key is the caller’s own to choose.',
+      },
     },
   ],
 };

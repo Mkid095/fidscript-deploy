@@ -74,8 +74,12 @@ function CreateKeyCard({ scopes }: { scopes: string[] }) {
         setError(result.error);
         return;
       }
-      if (mcp && result.id) await mcpToggleAction(result.id, true);
       setMade(result.key ?? null);
+      // Enable MCP after the key is on screen — a key that is being made
+      // and enabled is not one that is made and never usable; showing it
+      // first also protects a slow enable from hiding the only time the
+      // value can be copied.
+      if (mcp && result.id) await mcpToggleAction(result.id, true);
       setName('');
       setSelected(new Set());
       setExpiresDays('');

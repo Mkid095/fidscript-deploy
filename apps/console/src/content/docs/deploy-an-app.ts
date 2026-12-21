@@ -57,8 +57,33 @@ export const deployAnApp: DocPage = {
       list: [
         'The URL it answers on, and the release it is running.',
         'A domain of your own — see Domains.',
-        'Deploy on every push — the platform registers the webhook for you when the source is a GitHub repository.',
+        'Push-to-deploy — link GitHub and every push to the branch ships by itself. See below.',
         'Roll back to the release before it, if this one was a mistake.',
+      ],
+    },
+    {
+      heading: 'Push-to-deploy: link GitHub and stop deploying by hand',
+      paragraphs: [
+        'Once the first deployment comes from a GitHub repository, the platform registers the push webhook for you — no hook to create in GitHub’s settings. With auto-deploy on (which is the default), committing and pushing to the deploy branch is the whole deployment: the edge receives the push, the branch matches, a build starts, and the new release ships when it is healthy. Nothing else to click.',
+      ],
+      note: {
+        kind: 'note',
+        title: 'The three pieces of the pipeline',
+        body: 'Link GitHub, keep the webhook the platform registered, and keep the auto-deploy gate on. `fidscript deployments git-status` shows all three at a glance, and `fidscript deployments deliveries` shows why a push was dropped, if one was.',
+      },
+      list: [
+        '1 · Link GitHub — Settings → Integrations, or `fidscript github connect`. Private repositories need the connection; public ones deploy without it.',
+        '2 · Webhook — auto-registered on the first deploy from a GitHub repository. If GitHub ever loses it (repo transferred, hooks cleaned up), `fidscript deployments reconnect-webhook` re-registers it.',
+        '3 · Auto-deploy gate — on by default. `fidscript deployments auto-deploy on|off` moves it; off means pushes are recorded but ignored.',
+      ],
+      code: [
+        {
+          label: 'The everyday flow',
+          code: `git commit -am "change"
+git push
+# the branch builds and ships on its own — watch it:
+npx --registry=https://registry.fidscript.com @fidscript-deploy/cli deployments git-status`,
+        },
       ],
     },
     {
@@ -66,8 +91,8 @@ export const deployAnApp: DocPage = {
       code: [
         {
           label: 'The CLI',
-          code: `npx @fidscript-deploy/cli deployments list -p <project>
-npx @fidscript-deploy/cli deployments create -p <project> --url https://github.com/you/app`,
+          code: `npx --registry=https://registry.fidscript.com @fidscript-deploy/cli deployments list -p <project>
+npx --registry=https://registry.fidscript.com @fidscript-deploy/cli deployments create -p <project> --url https://github.com/you/app`,
         },
       ],
     },

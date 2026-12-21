@@ -3,8 +3,14 @@ import Link from 'next/link';
 import { LandingNav } from '@/components/landing/landing-nav';
 import { Card } from '@/components/ui/card';
 import { CodeBlock } from '@/components/ui/code-block';
+import { PackageVersionBadge } from '@/components/platform/package-version-badge';
 import { DOC_GROUPS, DOC_PAGES } from '@/content/docs';
 import { getPlatformDomain } from '@/lib/api/platform';
+import {
+  getPlatformPackageVersions,
+  PLATFORM_CLI_PACKAGE,
+  MCP_SERVER_PACKAGE,
+} from '@/lib/api/registry-versions';
 
 export const metadata = { title: 'The guide · FIDScript' };
 
@@ -12,11 +18,17 @@ export const metadata = { title: 'The guide · FIDScript' };
  * The guide.
  *
  * What the platform is made of, and how to reach it — from a browser, from
- * a terminal, from a script, and from an agent.
+ * a terminal, from a script, and from an agent. The package numbers shown
+ * here are the registry's live `latest`, so an install line and its version
+ * are true together.
  */
 export default async function DocsPage() {
   const domain = await getPlatformDomain().catch(() => null);
   const apiUrl = domain ? `https://api.${domain}` : null;
+  const versions = await getPlatformPackageVersions().catch(() => ({
+    cli: null,
+    mcp: null,
+  }));
 
   return (
     <div className="min-h-screen bg-canvas">
@@ -72,10 +84,13 @@ export default async function DocsPage() {
               </p>
               <CodeBlock
                 label="Sign in, then look around"
-                code={`npx @fidscript-deploy/cli login <your API key>
-npx @fidscript-deploy/cli whoami
-npx @fidscript-deploy/cli projects list`}
+                code={`npx --registry=https://registry.fidscript.com @fidscript-deploy/cli login <your API key>
+npx --registry=https://registry.fidscript.com @fidscript-deploy/cli whoami
+npx --registry=https://registry.fidscript.com @fidscript-deploy/cli projects list`}
               />
+              <div className="mt-2">
+                <PackageVersionBadge name={PLATFORM_CLI_PACKAGE} version={versions.cli ?? null} />
+              </div>
             </section>
 
             <section>
@@ -123,7 +138,7 @@ const projects = await fs.projects.list();`}
                     mcpServers: {
                       fidscript: {
                         command: 'npx',
-                        args: ['-y', '@fidscript-deploy/mcp-server'],
+                        args: ['--registry', 'https://registry.fidscript.com', '-y', '@fidscript-deploy/mcp-server'],
                         env: {
                           FIDSCRIPT_API_KEY: '<your API key>',
                           FIDSCRIPT_API_URL:
@@ -136,6 +151,9 @@ const projects = await fs.projects.list();`}
                   2,
                 )}
               />
+              <div className="mt-2">
+                <PackageVersionBadge name={MCP_SERVER_PACKAGE} version={versions.mcp ?? null} />
+              </div>
             </section>
 
             <section>

@@ -113,6 +113,42 @@ export interface RegistryStatus {
   registryUrl?: string;
 }
 
+/** What a device link is waiting for — the approval screen's truth. */
+export interface DeviceLinkStatus {
+  email: string;
+  status: 'PENDING' | 'APPROVED' | 'REDEEMED' | 'EXPIRED' | 'DENIED';
+  expiresAt: string;
+}
+
+/**
+ * What a device *code* is waiting for — the terminal's face of the same
+ * row. The device is the machine that opened it, shown back so the person
+ * confirms this is their own terminal before granting it anything.
+ */
+export interface DeviceCodeStatus {
+  userCode: string;
+  email: string;
+  status: DeviceLinkStatus['status'];
+  deviceInfo: Record<string, unknown>;
+  scopes: string[];
+  expiresAt: string;
+  createdAt: string;
+}
+
+/** The waiting terminal, read by its link key. */
+export async function deviceLinkStatus(
+  key: string,
+): Promise<DeviceLinkStatus> {
+  return api.get<DeviceLinkStatus>(`/auth/device-link/status?key=${encodeURIComponent(key)}`);
+}
+
+/** The waiting terminal, read by its code — the screen's own truth. */
+export async function deviceCodeStatus(
+  code: string,
+): Promise<DeviceCodeStatus> {
+  return api.get<DeviceCodeStatus>(`/auth/device-link/status?code=${encodeURIComponent(code)}`);
+}
+
 export async function registryStatus(): Promise<RegistryStatus> {
   return api.get<RegistryStatus>('/auth/registry');
 }

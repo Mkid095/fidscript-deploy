@@ -113,6 +113,13 @@ export const ROUTE_INVENTORY: RouteEntry[] = [
     canonical: true,
     purpose: 'Accept an invitation into a project.',
   },
+  {
+    path: '/device-link',
+    level: 'auth',
+    canonical: true,
+    purpose:
+      'A terminal waiting for a key: sign in as the account it named, choose the permission, and it receives its key.',
+  },
 
   // ── The platform ──────────────────────────────────────────────────────────
   {
@@ -138,6 +145,12 @@ export const ROUTE_INVENTORY: RouteEntry[] = [
     level: 'platform',
     canonical: true,
     purpose: 'The applications the platform has.',
+  },
+  {
+    path: '/settings/registry',
+    level: 'platform',
+    canonical: true,
+    purpose: 'The package registry: its packages, scopes, and the publishing account.',
   },
   {
     path: '/settings/credentials',
@@ -201,6 +214,12 @@ export const ROUTE_INVENTORY: RouteEntry[] = [
     level: 'project',
     canonical: true,
     purpose: 'What an application needs to talk to this project.',
+  },
+  {
+    path: '/projects/[projectId]/cli',
+    level: 'project',
+    canonical: true,
+    purpose: "The terminal's way to the project — its commands, its configuration.",
   },
   {
     path: '/projects/[projectId]/deployments',

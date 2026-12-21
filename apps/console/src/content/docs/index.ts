@@ -5,14 +5,25 @@ import { installation } from './installation';
 import { deployAnApp } from './deploy-an-app';
 import { configuration } from './configuration';
 import { databases } from './databases';
+import { instant } from './instant';
 import { email } from './email';
+import { templates } from './templates';
+import { realtime } from './realtime';
 import { storage } from './storage';
 import { packages } from './packages';
 import { domains } from './domains';
 import { edgeFunctions } from './edge-functions';
 import { queues } from './queues';
 import { scheduler } from './scheduler';
+import { applications } from './applications';
+import { marketplace } from './marketplace';
+import { mcp } from './mcp';
 import { monitoring } from './monitoring';
+import { health } from './health';
+import { logging } from './logging';
+import { ai } from './ai';
+import { credentials } from './credentials';
+import { limits } from './limits';
 
 export type { DocPage, DocBlock } from './types';
 
@@ -23,14 +34,25 @@ export const DOC_PAGES: DocPage[] = [
   deployAnApp,
   configuration,
   databases,
+  instant,
   email,
+  templates,
+  realtime,
   storage,
   packages,
   domains,
   edgeFunctions,
   queues,
   scheduler,
+  applications,
+  marketplace,
+  mcp,
   monitoring,
+  health,
+  logging,
+  ai,
+  credentials,
+  limits,
 ];
 
 /** The page with this slug, if there is one. */

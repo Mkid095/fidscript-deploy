@@ -6,14 +6,16 @@ import { usePathname } from 'next/navigation';
 /**
  * The settings' own navigation, in the new design.
  *
- * One screen, five surfaces: the operator's account, the applications,
- * the credentials, the keys, and the integrations. Each tab is a real
- * address, so a screen can be linked to — the tab switch just takes the
- * address.
+ * One screen, six surfaces: the operator's account, the applications, the
+ * registry, the credentials, the keys, and the integrations. Each tab is a
+ * real address, so a screen can be linked to — the tab switch just takes
+ * the address. The last one is where the CLI lives: the details it is
+ * configured with, and the access tokens that act as the person.
  */
 const TABS = [
   { href: '/settings', label: 'Account' },
   { href: '/settings/applications', label: 'Applications' },
+  { href: '/settings/registry', label: 'Registry' },
   { href: '/settings/credentials', label: 'Credentials' },
   { href: '/settings/api-keys', label: 'API keys' },
   { href: '/settings/integrations', label: 'Integrations' },

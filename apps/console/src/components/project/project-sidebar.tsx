@@ -16,6 +16,7 @@ import {
   Rocket,
   Server,
   Sliders,
+  SquareTerminal,
   Terminal,
   Users,
   Zap,
@@ -47,6 +48,7 @@ const ITEM_ICONS: Record<string, LucideIcon> = {
   packages: Package,
   monitoring: Activity,
   logs: Terminal,
+  cli: SquareTerminal,
   settings: Sliders,
 };
 

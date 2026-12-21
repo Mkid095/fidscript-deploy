@@ -14,10 +14,7 @@ interface DeploymentSnapshot {
   id: string;
   status: string;
   deploymentUrl: string | null;
-  release?: {
-    buildDurationMs: number | null;
-    version: string | null;
-  } | null;
+  buildDurationMs?: number | null;
 }
 
 /**
@@ -54,7 +51,7 @@ export function DeploymentBuildSection({
         );
         if (cancelled) return;
         setStatus(deployment.status);
-        setDurationMs(deployment.release?.buildDurationMs ?? null);
+        setDurationMs(deployment.buildDurationMs ?? null);
         const log = await browserApi
           .get<{
             logs: string;

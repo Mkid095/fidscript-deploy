@@ -1,8 +1,9 @@
 import 'server-only';
 
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 
 import { ApiError, messageFrom } from './errors';
+import { cookieDomain } from './cookie-domain';
 
 /**
  * The server's way in.
@@ -37,14 +38,30 @@ const REFRESH_COOKIE = 'fidscript_refresh';
 const ACCESS_MAX_AGE = 15 * 60;
 const REFRESH_MAX_AGE = 7 * 24 * 60 * 60;
 
-function cookieOptions(maxAge: number) {
+function cookieOptions(maxAge: number, domain?: string) {
   return {
     httpOnly: true,
     sameSite: 'lax' as const,
     path: '/',
     secure: process.env.NODE_ENV === 'production',
     maxAge,
+    ...(domain ? { domain } : {}),
   };
+}
+
+/**
+ * The cookie `Domain` for a server-side write, from the incoming request's
+ * host. Server components do not always see the request, so this resolves
+ * to the explicit `COOKIE_DOMAIN` env when the host is unknown — which is
+ * the same value the route handler uses.
+ */
+async function writeDomain(): Promise<string | undefined> {
+  try {
+    const host = (await headers()).get('host') ?? undefined;
+    return cookieDomain(host);
+  } catch {
+    return cookieDomain();
+  }
 }
 
 /**
@@ -100,15 +117,18 @@ async function serverRequest<T>(
 
   const store = await cookies();
   const access = store.get(ACCESS_COOKIE)?.value;
+  const isForm = body instanceof FormData;
 
   const response = await fetch(`${API_URL}/api/v1${path}${suffix}`, {
     method,
     headers: {
-      'Content-Type': 'application/json',
+      // A multipart body carries its own boundary; the JSON header would
+      // fight it, and Nest's multer would not parse it.
+      ...(isForm ? {} : { 'Content-Type': 'application/json' }),
       ...(access ? { Authorization: `Bearer ${access}` } : {}),
       ...(headers ?? {}),
     },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
     cache: 'no-store',
   });
 
@@ -125,15 +145,20 @@ async function serverRequest<T>(
         const renewed = await renewSession(refreshValue);
         if (renewed) {
           try {
-            store.set(ACCESS_COOKIE, renewed.accessToken, cookieOptions(ACCESS_MAX_AGE));
+            const domain = await writeDomain();
+            store.set(
+              ACCESS_COOKIE,
+              renewed.accessToken,
+              cookieOptions(ACCESS_MAX_AGE, domain),
+            );
             store.set(
               REFRESH_COOKIE,
               renewed.refreshToken,
-              cookieOptions(REFRESH_MAX_AGE),
+              cookieOptions(REFRESH_MAX_AGE, domain),
             );
           } catch {
-            // The context does not allow the cookies to change. The spent
-            // refresh token means the session cannot be kept, and a half
+            // The context does not allow the cookies to change. The session
+            // the refresh would have renewed cannot be kept, and a half
             // session is worse than a clean sign-in: take both off.
             try {
               store.delete(ACCESS_COOKIE);
@@ -178,7 +203,20 @@ export const serverApi = {
     serverRequest<T>(path, { query }),
   post: <T>(path: string, body?: unknown, headers?: Record<string, string>) =>
     serverRequest<T>(path, { method: 'POST', body, headers }),
+  /**
+   * The multipart variant: the form's own headers carry the boundary, and
+   * the no-auth JSON header would fight them, so the file goes out through
+   * this one instead of `post`.
+   */
+  postFormData: <T>(
+    path: string,
+    form: FormData,
+    headers?: Record<string, string>,
+  ) =>
+    serverRequest<T>(path, { method: 'POST', body: form, headers }),
   patch: <T>(path: string, body?: unknown) =>
     serverRequest<T>(path, { method: 'PATCH', body }),
+  put: <T>(path: string, body?: unknown) =>
+    serverRequest<T>(path, { method: 'PUT', body }),
   delete: <T>(path: string) => serverRequest<T>(path, { method: 'DELETE' }),
 };

@@ -33,6 +33,11 @@ export default async function ProjectLayout({
   ]);
   if (!project) redirect('/projects');
 
+  // The last-viewed place is not stamped here — Next refuses a cookie write
+  // from a layout ("Cookies can only be modified in a Server Action or
+  // Route Handler"), and the middleware stamps it on the way out instead,
+  // where the slug is right there in the path.
+
   const resources = await getProjectResources(project.id).catch(() => ({
     databases: 0,
     functions: 0,

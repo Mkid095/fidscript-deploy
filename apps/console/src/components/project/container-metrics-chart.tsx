@@ -31,7 +31,7 @@ function pathFor(points: Array<{ at: number; value: number }>, scale: number): s
 }
 
 function timeLabel(at: number): string {
-  return new Date(at).toLocaleTimeString([], {
+  return new Date(at).toLocaleTimeString('en-US', {
     hour: '2-digit',
     minute: '2-digit',
   });

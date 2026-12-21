@@ -25,8 +25,8 @@ export const packages: DocPage = {
         'There are two ways a registry account reaches a project.',
       ],
       list: [
-        'Generate one for the project. The platform creates the registry account under the account’s email, keeps its password encrypted, and hands you a token once. Disconnecting a generated account that no other project uses removes it from the registry; every token minted for it stops working.',
-        'Connect an existing one. You give the email and the password; the platform checks them against the registry, and only an accepted sign-in connects. A rejected password is reported as rejected — the connection is not reported successful because a credential was submitted.',
+        'Generate one for the project. The platform creates the registry account under its username, keeps its password encrypted, and hands you a token once. Disconnecting a generated account that no other project uses removes it from the registry; every token minted for it stops working.',
+        'Connect an existing one. You give the username and the password — the name is what signs in; an email, when you add one, is only where update notices go. The platform checks the sign-in against the registry, and only an accepted one connects. A rejected password is reported as rejected — the connection is not reported successful because a credential was submitted.',
       ],
       note: {
         kind: 'note',

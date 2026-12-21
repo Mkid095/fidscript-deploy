@@ -47,7 +47,7 @@ export const gettingStarted: DocPage = {
       ],
       list: [
         'Backend as a service — the data, the users, the files and the realtime for your application.',
-        'Deployments — build and run your application from a repository.',
+        'Deployments — build and run your application from a repository. Link your GitHub account and it deploys on every push, by itself.',
         'Both — a backend, and the application that runs on it.',
       ],
       note: {
@@ -71,8 +71,8 @@ export const gettingStarted: DocPage = {
       code: [
         {
           label: 'From a terminal',
-          code: `npx @fidscript-deploy/cli login <your API key>
-npx @fidscript-deploy/cli whoami`,
+          code: `npx --registry=https://registry.fidscript.com @fidscript-deploy/cli login <your API key>
+npx --registry=https://registry.fidscript.com @fidscript-deploy/cli whoami`,
         },
       ],
     },
