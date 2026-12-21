@@ -15,3 +15,7 @@ coverage
 .env.*
 !.env.example
 tsconfig.tsbuildinfo
+
+# ACME state + issued cert material: private keys, never part of a build.
+installer/docker/acme-wildcard/state
+installer/docker/traefik/certs

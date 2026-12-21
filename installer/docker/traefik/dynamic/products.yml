@@ -18,34 +18,44 @@
 http:
   routers:
     # ── Instant BaaS ────────────────────────────────────────────────────────
+    # Every exact-host router here needs a priority: the platform's
+    # `*.fidscript.com` catch-all is a longer rule and would otherwise
+    # outrank these in the tie, swallowing the host for the API (404 on
+    # every Instant path — the "data plane is down" incident).
     instant-console:
       rule: 'Host(`instant.fidscript.com`)'
       service: instant-console
+      priority: 100
       entryPoints: [websecure]
       tls: { certResolver: letsencrypt-dns }
     instant-api:
       rule: 'Host(`apiinstant.fidscript.com`)'
       service: instant-api
+      priority: 100
       entryPoints: [websecure]
       tls: { certResolver: letsencrypt-dns }
     instant-realtime:
       rule: 'Host(`realtime.fidscript.com`)'
       service: instant-api
+      priority: 100
       entryPoints: [websecure]
       tls: { certResolver: letsencrypt-dns }
     instant-cli:
       rule: 'Host(`cliinstant.fidscript.com`)'
       service: instant-api
+      priority: 100
       entryPoints: [websecure]
       tls: { certResolver: letsencrypt-dns }
     instant-mcp:
       rule: 'Host(`instantmcp.fidscript.com`)'
       service: instant-mcp
+      priority: 100
       entryPoints: [websecure]
       tls: { certResolver: letsencrypt-dns }
     maven-repository:
       rule: 'Host(`maven.fidscript.com`)'
       service: maven-repository
+      priority: 100
       entryPoints: [websecure]
       tls: { certResolver: letsencrypt-dns }
 
@@ -61,6 +71,11 @@ http:
     # a proxied HTTPS one it is not.
     whatsapp-console:
       rule: 'Host(`whatsapp.fidscript.com`)'
+      # priority 100: without it the *.fidscript.com catch-all (priority 100)
+      # outranks this and the host 404s at the Fidscript API instead of the
+      # console — the same swallow every first-level fidscript.com router
+      # must guard against.
+      priority: 100
       service: whatsapp-console
       entryPoints: [websecure]
       tls: { certResolver: letsencrypt-dns }
@@ -71,8 +86,11 @@ http:
       # forward them or every relative call 404s in the app. Scoped to
       # /api/v1 only, so the app's own /api/{auth,docs,proxy} routes keep
       # answering on the console host.
+      # priority 101: strictly above whatsapp-console (100) so the forward
+      # wins for /api/v1 without relying on an equal-priority tie-break,
+      # which let the UI router swallow the forward and 404 in HTML.
       rule: 'Host(`whatsapp.fidscript.com`) && PathPrefix(`/api/v1`)'
-      priority: 100
+      priority: 101
       service: whatsapp-api
       entryPoints: [websecure]
       tls: {certResolver: letsencrypt-dns}
@@ -125,14 +143,19 @@ http:
       tls: { certResolver: letsencrypt-dns }
 
     # ── npm registry ────────────────────────────────────────────────────────
+    # The exact-host rule outranks the platform's `*.fidscript.com`
+    # catch-all — without the priority the catch-all swallows the host and
+    # the API answers 404 for every registry path.
     npm-registry:
       rule: 'Host(`registry.fidscript.com`)'
       service: npm-registry
+      priority: 100
       entryPoints: [websecure]
       tls: { certResolver: letsencrypt-dns }
     npm-registry-nextmavens:
       rule: 'Host(`registry.nextmavens.com`)'
       service: npm-registry
+      priority: 100
       entryPoints: [websecure]
       tls: { certResolver: letsencrypt-dns }
     # The registry's token page — how a person gets a registry token.
@@ -149,11 +172,22 @@ http:
     npm-registry-token:
       rule: 'Host(`registry.fidscript.com`) && Path(`/-/static/token`)'
       service: npm-registry-static
+      priority: 200
       entryPoints: [websecure]
       tls: { certResolver: letsencrypt-dns }
     npm-registry-reset:
       rule: 'Host(`registry.fidscript.com`) && Path(`/-/static/reset`)'
       service: npm-registry-static
+      priority: 200
+      entryPoints: [websecure]
+      tls: { certResolver: letsencrypt-dns }
+    # The reset page, under the name a person would guess from /-/static/token:
+    # without this exact rule the host's catch-all routes it to Verdaccio,
+    # which 404s it (the round-3 "reset-token 404s" report).
+    npm-registry-reset-token:
+      rule: 'Host(`registry.fidscript.com`) && Path(`/-/static/reset-token`)'
+      service: npm-registry-static
+      priority: 200
       entryPoints: [websecure]
       tls: { certResolver: letsencrypt-dns }
     # The Instant MCP bridge lives on the registry's hostname — that is the

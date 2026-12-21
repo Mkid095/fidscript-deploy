@@ -1,0 +1,102 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# The platform's features, one per line of understanding.
+#
+# A machine-readable description of what each feature is, where it is set up,
+# what it needs, and how to check it. The installer, the API's application
+# catalogue, and (later) `fidscript install <feature>` all read from this
+# one place — so "is this feature set up correctly" has one answer, from
+# one source.
+#
+# Layout: every feature has
+#   id            the slug the installer and the API use
+#   kind          core (welded into the platform) | addon (its own compose)
+#   composeFile   where its services are defined
+#   containers    the names to check in `docker ps`
+#   env           the variables it reads (from where they are set)
+#   secrets       the secret files it needs (generated at install time)
+#   healthCheck   how a person (or a machine) verifies it is up
+#   independent   can it be added/removed without touching the platform
+# ─────────────────────────────────────────────────────────────────────────────
+
+features:
+
+  - id: deployment-engine
+    kind: core
+    composeFile: docker/docker-compose.yml
+    containers: [fidscript_api, fidscript_dashboard]
+    env: [DATABASE_URL, REDIS_URL, NATS_URL, MINIO_ENDPOINT, JWT_SECRET_FILE, ENCRYPTION_KEY]
+    secrets: [jwt_secret, encryption_key, postgres_password, redis_password]
+    healthCheck: "GET https://api.{domain}/api/v1/health answers <500"
+    independent: false
+
+  - id: edge
+    kind: core
+    composeFile: docker/docker-compose.yml
+    containers: [fidscript_traefik, fidscript_acme_wildcard]
+    env: [PLATFORM_DOMAIN, DOMAIN]
+    secrets: [cf_api_token]
+    healthCheck: "the domain's TLS handshake answers with the platform's certificate"
+    independent: false
+
+  - id: data
+    kind: core
+    composeFile: docker/docker-compose.yml
+    containers: [fidscript_postgres, fidscript_pgbouncer, fidscript_redis, fidscript_nats, fidscript_minio]
+    env: [POSTGRES_PASSWORD, REDIS_PASSWORD, MINIO_ACCESS_KEY, MINIO_SECRET_KEY]
+    secrets: [postgres_password, redis_password, minio_access_key, minio_secret_key, pgbouncer_userlist]
+    healthCheck: "each container reports healthy; a SELECT 1 through pgbouncer succeeds"
+    independent: false
+
+  - id: email
+    kind: core
+    composeFile: docker/docker-compose.yml
+    containers: [fidscript_stalwart]
+    env: [STALWART_ADMIN_TOKEN, STALWART_JMAP_USER, STALWART_JMAP_PASSWORD, STALWART_WEBHOOK_SECRET]
+    secrets: [stalwart_admin_token, stalwart_credentials, stalwart_webhook_secret, webmail_sso_secret]
+    healthCheck: "Stalwart's admin JMAP answers at its internal address"
+    independent: false   # welded into core; the split is tracked in docs/INSTALLATION_SYSTEM_2026-12-09.md
+
+  - id: instant
+    kind: addon
+    composeFile: applications/instant/docker-compose.addon.yml
+    containers: [fidscript_instant_server, fidscript_instant_console, fidscript_instant_postgres]
+    env: [INSTANT_API_HOST, INSTANT_PUBLIC_API_HOST, INSTANT_DASH_HOST, INSTANT_SUPERUSER_TOKEN_FILE]
+    secrets: [instant_postgres_password, instant_minio_access_key, instant_minio_secret_key]
+    healthCheck: "POST https://apiinstant.{domain}/api/admin/query answers (400 param-missing is alive)"
+    independent: true
+
+  - id: whatsapp
+    kind: addon
+    composeFile: applications/whatsapp/docker-compose.addon.yml
+    containers: [fidscript_evolution_api, fidscript_whatsapp_frontend, fidscript_whatsapp_postgres, fidscript_whatsapp_redis]
+    env: [WHATSAPP_POSTGRES_PASSWORD, WHATSAPP_REDIS_PASSWORD, WHATSAPP_AUTHENTICATION_API_KEY, WHATSAPP_STORAGE_ENDPOINT]
+    secrets: [whatsapp_postgres_password, whatsapp_redis_password]
+    healthCheck: "the Evolution API's /api/v1/instances answers"
+    independent: true
+
+  - id: package-manager
+    kind: addon
+    composeFile: applications/package-manager/docker-compose.addon.yml
+    containers: [fidscript_npm_registry, fidscript_maven_repository]
+    env: [PACKAGE_MANAGER_REGISTRY_URL, PACKAGE_MANAGER_REGISTRY_STORAGE, PACKAGE_MANAGER_REGISTRY_PLUGINS]
+    secrets: [package_manager_registry_password]
+    healthCheck: "GET {registry}/-/ping answers 200; the token page answers at /-/static/token"
+    independent: true
+
+  - id: app-runtime
+    kind: addon
+    composeFile: applications/app-runtime/docker-compose.addon.yml
+    containers: [fidscript_registry]
+    env: [APP_RUNTIME_REGISTRY_URL, APP_RUNTIME_REGISTRY_USERNAME, APP_RUNTIME_REGISTRY_PASSWORD_FILE]
+    secrets: [app_runtime_registry_password]
+    healthCheck: "the image registry's catalog endpoint answers"
+    independent: true
+
+  - id: observability
+    kind: addon
+    composeFile: applications/observability/docker-compose.addon.yml
+    containers: [fidscript_prometheus, fidscript_grafana, fidscript_loki, fidscript_promtail, fidscript_cadvisor]
+    env: [OBSERVABILITY_CADVISOR_PORT]
+    secrets: [observability_grafana_password, observability_prometheus_token]
+    healthCheck: "Prometheus /-/healthy and Loki /ready answer"
+    independent: true

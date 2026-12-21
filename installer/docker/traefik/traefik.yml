@@ -32,6 +32,14 @@ entryPoints:
           scheme: https
   websecure:
     address: ":443"
+# The default certificate for routers that declare `tls: true` without a
+# resolver is NOT set here: in Traefik v3 `tls.stores` is a DYNAMIC config
+# element, and a block in the static file is silently ignored (Traefik
+# falls back to its built-in self-signed "TRAEFIK DEFAULT CERT"). The
+# platform's wildcard store is declared in the dynamic config —
+# dynamic/platform.yml's `tls.stores.default` — which is where it takes
+# effect.
+
 # The ping endpoint the healthcheck probes. It is enabled here rather than
 # with a --ping flag: the image's entrypoint rewrites a flag-only command
 # line into traefik traefik --ping=true, and the flag is then swallowed

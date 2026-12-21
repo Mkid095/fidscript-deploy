@@ -1,4 +1,19 @@
 # Managed by FIDScript Platform — do not edit manually
+tls:
+  # The platform's wildcard certificate, issued and renewed by the
+  # fidscript-acme-wildcard (lego) container and published to
+  # ./traefik/certs/wildcard/ (mounted into Traefik at /certs). Every
+  # router that declares `tls: true` without a resolver — the generated
+  # first-level project hosts — answers with this trusted cert instead of
+  # the self-signed default. `tls.stores` is a DYNAMIC config element in
+  # Traefik v3: a static-file copy is silently ignored, so it lives here.
+  # (The 2-cert chain is leaf + intermediate — roots are in every trust
+  # store already; publishing them would only slow the handshake.)
+  stores:
+    default:
+      defaultCertificate:
+        certFile: /certs/wildcard/fullchain.pem
+        keyFile: /certs/wildcard/privkey.pem
 http:
   middlewares:
     security-headers:
@@ -24,7 +39,12 @@ http:
       tls:
         certResolver: letsencrypt-dns
     deployments-wildcard:
-      rule: 'HostRegexp(`^[^.]+\.[^.]+\.fidscript.com$`)'
+      # First-level project hosts `{slug}.fidscript.com` that no explicit
+      # router (Docker label or file provider) claims yet: they fall to
+      # the API edge, and the wildcard default certificate answers them
+      # (a `*.apps.` nested name is retired — the legacy redirect handles
+      # it at the edge now).
+      rule: 'HostRegexp(`^[^.]+\.fidscript\.com$`)'
       service: fidscript-api
       middlewares:
         - security-headers
@@ -74,6 +94,25 @@ http:
     minio-console:
       rule: 'Host(`storage.fidscript.com`)'
       service: fidscript-minio
+      middlewares:
+        - security-headers
+        - compress
+      entryPoints:
+        - websecure
+      tls:
+        certResolver: letsencrypt-dns
+    # The S3 data endpoint — the address public objects (BIMI logos,
+    # attachments, build artifacts) are actually fetched from. It points at
+    # MinIO's API port, not the console: an inbox fetching a `_bimi` logo
+    # follows the record to exactly this URL, and a console UI would 404.
+    # `s3.fidscript.com` is one label under the platform domain, so the
+    # wildcard store's certificate covers it.
+    minio-s3:
+      rule: 'Host(`s3.fidscript.com`)'
+      # The API router claims /api on every host, and the wildcard claims
+      # every first-level name — this one has to win for its own.
+      priority: 100
+      service: fidscript-minio-s3
       middlewares:
         - security-headers
         - compress
@@ -134,6 +173,12 @@ http:
       loadBalancer:
         servers:
           - url: http://fidscript_minio:9001
+    # MinIO's S3 API: anonymous public-read buckets (bimi, assets) serve
+    # their objects here. 9000, not the console's 9001.
+    fidscript-minio-s3:
+      loadBalancer:
+        servers:
+          - url: http://fidscript_minio:9000
     fidscript-jmap:
       loadBalancer:
         servers:

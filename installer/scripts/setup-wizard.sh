@@ -611,10 +611,13 @@ http:
       tls:
         certResolver: __CERT_RESOLVER__
       priority: 10
-    # ── Per-deployment subdomains: 2+ label subdomain → API ──────────────────
-    # Matches: foo.${DOMAIN}, bar.${DOMAIN} etc. (NOT: app.${DOMAIN}, api.${DOMAIN})
+    # ── Per-deployment subdomains: first-level {slug}.${DOMAIN} → API ─────
+    # Matches: foo.${DOMAIN}, bar.${DOMAIN} etc. (NOT: app.${DOMAIN},
+    # api.${DOMAIN}, which are their own routers). The nested
+    # `{slug}.apps.${DOMAIN}` shape is retired; its legacy URLs now
+    # 308 at the edge.
     deployments-wildcard:
-      rule: 'HostRegexp(`^[^.]+\.[^.]+\.__DOMAIN__$`)'
+      rule: 'HostRegexp(`^[^.]+\.__DOMAIN__$`)'
       service: api
       middlewares:
         - security-headers
@@ -765,6 +768,19 @@ entryPoints:
           scheme: https
   websecure:
     address: ":443"
+# The TLS store every router that declares `tls: true` with no resolver
+# falls back to: the platform's wildcard cert (*.${DOMAIN}), issued and
+# renewed by the fidscript-acme-wildcard lego container and published to
+# ./traefik/certs/wildcard/ (mounted at /certs). A generated first-level
+# project host therefore answers with a trusted cert on first contact.
+# A top-level `tls.stores` block is the Traefik v3 form — the
+# entrypoint-level `tls.defaultCertificate` shape is not a valid v3 field.
+tls:
+  stores:
+    default:
+      defaultCertificate:
+        certFile: /certs/wildcard/fullchain.pem
+        keyFile: /certs/wildcard/privkey.pem
 # The ping endpoint the healthcheck probes. It is enabled here rather than
 # with a --ping flag: the image's entrypoint rewrites a flag-only command
 # line into traefik traefik --ping=true, and the flag is then swallowed

@@ -2,17 +2,31 @@
 #
 # docker-space-maintenance.sh — the daily sweep of the machine's Docker space.
 #
-# The rule that shapes this script, and the platform's GC, and the
+# The rule that shapes this script, the platform's GC, and the
 # console's reclaim button: only touch what the Docker daemon itself
-# calls reclaimable. On containerd-backed hosts the "build cache" is the
-# shared layer store behind the running images — the daemon marks it
-# 0B reclaimable, and forcing it would take the live sites down. So:
+# calls reclaimable, and never touch a container that belongs to the
+# platform's own infra. `docker system prune` swept the stopped NATS /
+# Stalwart / Loki / Prometheus containers after a daemon restart, so the
+# sweep is now explicit and targeted:
 #
-#   - docker system prune -f   dangling images, stopped/created
-#                              containers, unused networks. Never in-use.
-#   - docker builder prune -f  build cache no image or build references.
+#   - docker image prune -f              dangling (untagged) images only
+#   - docker buildx prune -f --max-used-space N
+#                                       build cache capped at N GB of the
+#                                       most-recently-used records — the
+#                                       default `--all` evicts everything
+#                                       and the default (no flag) sweeps
+#                                       nothing on a containerd host
+#   - docker container prune -f, but ONLY for stopped deployment orphans
+#                                       (>1h old, name matches the
+#                                       fidscript-<slug>-<8-hex> pattern).
+#                                       Platform infra containers use
+#                                       underscores in their names and can
+#                                       never match, so a deliberately
+#                                       stopped infra container is safe.
+#   - docker network prune -f            networks nothing references
 #
-# Never: volumes, tagged images, running containers, or --all.
+# Never: volumes, tagged images, running containers, or any unfiltered
+# container sweep.
 #
 # The sweep is measured against the machine's own disk before and after,
 # and logged. When the root filesystem sits high after a clean sweep,
@@ -33,6 +47,9 @@ INSTALL_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 LOG_DIR=${1:-"$INSTALL_ROOT/logs"}
 LOG="$LOG_DIR/docker-space.log"
 ALERT_PCT=${DOCKER_SPACE_ALERT_PCT:-90}
+# How much of the most-recently-used build cache to keep. Keep a few GB so
+# the next build is not a cold run; set 0 to evict everything.
+BUILDX_CACHE_MAX_USED_GB=${BUILDX_CACHE_MAX_USED_GB:-4}
 
 mkdir -p "$LOG_DIR"
 
@@ -47,10 +64,19 @@ df_used_pct() {
   BEFORE_PCT=$(df_used_pct)
   echo "disk before: ${BEFORE_PCT}%"
 
-  # The reclaim ladder. Each step is independent: one failing must not
-  # stop the rest.
-  docker system prune -f 2>&1 | sed 's/^/[prune] /'
-  docker builder prune -f 2>&1 | sed 's/^/[buildcache] /'
+  # The targeted reclaim ladder. Each step is independent: one failing
+  # must not stop the rest, and none may reach for a platform container.
+  docker image prune -f 2>&1 | sed 's/^/[dangling] /'
+  if [ "$BUILDX_CACHE_MAX_USED_GB" -gt 0 ] 2>/dev/null; then
+    docker buildx prune -f --max-used-space "${BUILDX_CACHE_MAX_USED_GB}G" 2>&1 | sed 's/^/[buildcache] /'
+  else
+    docker buildx prune -f 2>&1 | sed 's/^/[buildcache] /'
+  fi
+  # Deployment orphans only (see the header for why the name filter matters).
+  docker container prune -f \
+    --filter "until=1h" \
+    --filter "name=fidscript-[a-z0-9]*-[0-9a-f]{8}" 2>&1 | sed 's/^/[orphans] /'
+  docker network prune -f 2>&1 | sed 's/^/[networks] /'
 
   AFTER_PCT=$(df_used_pct)
   echo "disk after:  ${AFTER_PCT}%"
