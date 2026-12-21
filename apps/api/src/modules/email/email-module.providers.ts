@@ -32,6 +32,7 @@ import { EmailAliasService } from './services/alias.service';
 import { EmailSenderIdentityService } from './services/sender-identity.service';
 import { EmailApiKeyService } from './services/api-key.service';
 import { EmailMessageService } from './services/message.service';
+import { EgressService } from './services/email-egress.service';
 import {
   EmailTemplateService, EmailTemplateCrudService, EmailTemplateRenderService,
 } from './services/email-template-split-index';
@@ -98,6 +99,7 @@ export const emailProviders = [
   EmailWebhookSubscriptionService, EmailWebhookSubscriptionCrudService, EmailWebhookDispatchService,
   EmailInboundService,
   WebhookSignatureService, WebmailSsoService, EmailCatchallCrudService, EmailCatchallDeliveryService, SmtpSendService, SmtpSendPrecheckService,
+  EgressService,
   BounceHandlerService, StalwartEventWebhookService, RateLimitService,
   EmailRateLimitService, EmailRateLimitStoreService, EmailRateLimitCheckerService,
   MailboxCleanupService, DomainCleanupService,

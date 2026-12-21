@@ -11,6 +11,7 @@ import { addEmailListCommands } from './email-list';
 import { addEmailWebhookCommands } from './email-webhook';
 import { addEmailKeyCommands } from './email-keys';
 import { addEmailMailboxCommands } from './email-mailbox';
+import { addEmailEgressCommands } from './email-egress';
 
 export type { CliContext };
 
@@ -24,6 +25,7 @@ export function registerEmailCommands(program: Command, ctx: CliContext): void {
   addEmailWebhookCommands(emailCmd, ctx, output);
   addEmailKeyCommands(emailCmd, ctx, output);
   addEmailMailboxCommands(emailCmd, ctx, output);
+  addEmailEgressCommands(emailCmd, ctx, output);
 
   program.addCommand(emailCmd);
 }

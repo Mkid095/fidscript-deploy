@@ -79,6 +79,10 @@ GITHUB + PUSH-TO-DEPLOY (no manual deploy needed)
                                   # --attach repeats; the :contentId marks it inline
   fidscript email mailbox list | create <part> --domain <d> --password <pw> | delete <id>
   fidscript email alias list | create <part> --domain <d> --to-mailbox <id>|--to <a>|--webhook <u>
+  fidscript email egress-health -p <id>   # is the platform's outbound SMTP credential
+                                          # actually authenticating right now? (535 = the queue is dead)
+  fidscript email retry-dead -p <id> [-y] # re-enqueue the project's DEAD outbound messages
+                                          # so they deliver once the egress credential is fixed
 
 THE CREDENTIALS THE PROJECT WORKS ON
   fidscript keys scopes                  # every grantable permission, grouped, with

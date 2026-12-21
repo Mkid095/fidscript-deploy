@@ -136,6 +136,22 @@ export class EmailSendWorkerService implements OnModuleInit, OnModuleDestroy {
       if (result.accepted) {
         status = 'SENT';
         failureType = 'NONE';
+      } else if (result.authFailure) {
+        // The platform's own egress credential was rejected by Stalwart's
+        // submission listener (535 / 5.7.8). That is a configuration error,
+        // not a transient fault: retrying it through the 5× backoff schedule
+        // just burns a day and buries the real cause behind a generic
+        // PROVIDER_ERROR. Fail fast — DEAD now, with a precise, actionable
+        // error — and let the operator fix the credential and drain it with
+        // `fidscript email retry-dead` (or the API's .../messages/retry-dead).
+        status = 'DEAD';
+        failureType = 'SMTP_AUTH_FAILURE';
+        errorMsg =
+          `Outbound SMTP submission credential was rejected (535 5.7.8 — "Authentication credentials invalid"). ` +
+          `The platform's mail-egress login to Stalwart is out of sync. Fix: align SMTP_SUBMISSION_USER / SMTP_SUBMISSION_PASS ` +
+          `(or the Stalwart recovery-admin password) with the live Stalwart account, then verify with "fidscript email egress-health" ` +
+          `and re-deliver the queued mail with "fidscript email retry-dead". ` +
+          `Underlying error: ${result.error ?? 'unknown'}`;
       } else {
         // Use canonical bounce parser for classification + suppression
         const parsed = this.bounceParser.parse({
@@ -304,7 +320,7 @@ export class EmailSendWorkerService implements OnModuleInit, OnModuleDestroy {
     return attachments.length > 0 ? attachments : undefined;
   }
 
-  private async deliverEmail(job: EmailSendJob, htmlBody?: string): Promise<{ accepted: boolean; error?: string }> {
+  private async deliverEmail(job: EmailSendJob, htmlBody?: string): Promise<{ accepted: boolean; error?: string; authFailure?: boolean }> {
     const { createStalwartTransport } = await import('@/modules/email/common/stalwart-transport');
 
     const smtpHost = this.config.get<string>('STALWART_SMTP_HOST', 'fidscript_stalwart');
@@ -348,8 +364,19 @@ export class EmailSendWorkerService implements OnModuleInit, OnModuleDestroy {
       });
       return { accepted: (result.accepted ?? [job.to]).length > 0 };
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      return { accepted: false, error: msg };
+      const e = err as Error & { code?: string; command?: string };
+      const msg = e?.message ?? String(err);
+      // An SMTP AUTH rejection (535 / "Invalid login" / "Authentication
+      // credentials invalid" / nodemailer EAUTH) means the platform's egress
+      // credential is out of sync with Stalwart. That is a config error, not a
+      // transient network fault: retrying it 5× over the backoff schedule is
+      // pointless and it buries the real cause behind a generic PROVIDER_ERROR.
+      // Flag it so the caller marks the message DEAD with SMTP_AUTH_FAILURE
+      // immediately and tells the operator exactly what to check.
+      const authFailure =
+        e?.code === 'EAUTH' ||
+        /535|Invalid login|Authentication credentials invalid|Authentication failed|5\.7\.8/i.test(msg);
+      return { accepted: false, error: msg, authFailure };
     }
   }
 
