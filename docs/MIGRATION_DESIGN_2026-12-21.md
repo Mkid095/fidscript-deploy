@@ -194,7 +194,9 @@ Each check returns ok / warn / fail; `doctor` ends with a single line
   is read-only against source, `import` writes only on the destination.
 - Does **not** auto-rotate the two now-stolen credentials — that is a
   separate, confirmed, cross-service action (console/Grafana/Stalwart/SMTP
-  share `Elishiba@95`; WhatsApp `AUTHENTICATION_API_KEY`). Flagged to the
-  operator, not executed silently.
+  share the platform admin password; WhatsApp `AUTHENTICATION_API_KEY`). The
+  shared admin value was committed to the public repo, then rotated/retired
+  (see `CREDENTIAL_ROTATION_RUNBOOK_2026-12-21.md`) — its literal value is
+  deliberately not reproduced here.
 - Instant data is *referenced* from its existing offsite age→B2 job, not
   re-dumped into the package (avoids two competing copies of the same thing).
