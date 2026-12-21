@@ -8,10 +8,12 @@ import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '@/prisma/prisma.service';
 import { EventService } from '@/modules/events/event.service';
 import { DkimService } from '@/modules/email/dns/dkim.service';
+import { MailDnsService } from '@/modules/email/dns/mail-dns.service';
 import { DomainChecksService } from './domain-checks.service';
 import { DomainAccessService } from './domain-access.service';
 import { DomainDnsService } from './domain-dns.service';
 import { reservedHostReason } from './reserved-hosts';
+import { PlatformHostnamesService } from './platform-hostnames.service';
 
 @Injectable()
 export class DomainHealthService {
@@ -25,6 +27,8 @@ export class DomainHealthService {
     private access: DomainAccessService,
     private dns: DomainDnsService,
     private dkimService: DkimService,
+    private hostnames: PlatformHostnamesService,
+    private mailDns: MailDnsService,
   ) {}
 
   async checkHealth(domainId: string) {
@@ -253,14 +257,33 @@ export class DomainHealthService {
     });
     if (!domain) throw new NotFoundException('Domain not found');
 
+    // The email records the WRITER publishes — the same builder and
+    // context as the write path, so the panel's "should hold" column and
+    // the zone's "does hold" column can agree. A hardcoded copy of these
+    // values in this panel is how a healthy record came to read
+    // "missing" (soostori.co.ke, 2026-12-14: the writer had moved on to
+    // the `ip4:` SPF and the platform rua while the panel still wanted
+    // the old strings).
+    const desiredEmail = await this.mailDns
+      .desiredEmailRecords(projectId, domain.domain)
+      .catch(() => null);
+    const desiredSpf =
+      desiredEmail?.records.find(
+        (r) => r.type === 'TXT' && r.name === domain.domain && r.content.startsWith('v=spf1'),
+      )?.content;
+    const desiredDmarc =
+      desiredEmail?.records.find((r) => r.name === `_dmarc.${domain.domain}`)?.content;
+
     const records: Array<{
       type: string;
       name: string;
       value: string;
       priority?: number;
       ttl?: number;
-      status: 'ok' | 'missing' | 'pending';
+      status: 'ok' | 'missing' | 'pending' | 'proxied';
       category: 'deployment' | 'email' | 'verification';
+      /** The record is orange-clouded in Cloudflare and fronts the platform's own edge. */
+      proxied?: boolean;
       notes?: string;
     }> = [];
     const isApex = domain.apexDomain;
@@ -292,7 +315,7 @@ export class DomainHealthService {
       records.push({
         type: 'CNAME',
         name: domain.domain.split('.')[0],
-        value: `${slug}.apps.${this.platformDomain()}`,
+        value: this.hostnames.defaultHost(slug),
         ttl: 300,
         status: 'pending',
         category: 'deployment',
@@ -332,7 +355,7 @@ export class DomainHealthService {
     records.push({
       type: 'TXT',
       name: '@',
-      value: 'v=spf1 mx ~all',
+      value: desiredSpf ?? 'v=spf1 mx ~all',
       ttl: 300,
       status: 'pending',
       category: 'email',
@@ -372,7 +395,9 @@ export class DomainHealthService {
     records.push({
       type: 'TXT',
       name: '_dmarc',
-      value: `v=DMARC1; p=quarantine; rua=mailto:dmarc@${domain.domain}; pct=100`,
+      value:
+        desiredDmarc ??
+        `v=DMARC1; p=quarantine; rua=mailto:dmarc@${domain.domain}; pct=100`,
       ttl: 300,
       status: 'pending',
       category: 'email',
@@ -404,12 +429,17 @@ export class DomainHealthService {
       name: string;
       value: string;
       category: 'deployment' | 'email' | 'verification';
-      status: 'ok' | 'missing' | 'pending';
+      status: 'ok' | 'missing' | 'pending' | 'proxied';
+      proxied?: boolean;
       notes?: string;
     }>,
   ): Promise<void> {
     // The provider's zone, when the account is connected — authoritative.
     let live: Map<string, Set<string>> | null = null;
+    // Which (type:name) pairs are orange-clouded in the connected zone —
+    // the platform's edge must be reached directly, so a proxied record that
+    // fronts the platform's IP is a fault, not an "ok".
+    let proxied: Map<string, boolean> | null = null;
     const provider = await this.dns
       .getProjectProvider(projectId)
       .catch(() => null);
@@ -419,15 +449,18 @@ export class DomainHealthService {
         if (zoneId) {
           const zoneRecords = await provider.listRecords({ zoneId });
           live = new Map();
+          proxied = new Map();
           for (const record of zoneRecords) {
             const key = `${record.type}:${record.name}`;
             const values = live.get(key) ?? new Set<string>();
             values.add(record.content);
             live.set(key, values);
+            proxied.set(key, (proxied.get(key) ?? false) || Boolean(record.proxied));
           }
         }
       } catch {
         live = null;
+        proxied = null;
       }
     }
 
@@ -447,8 +480,20 @@ export class DomainHealthService {
       if (live) {
         // The provider's zone: presence is a fact, not a guess.
         const values = live.get(`${record.type}:${wanted}`);
+        const isProxied = proxied?.get(`${record.type}:${wanted}`) ?? false;
         if (values && values.has(record.value)) {
-          record.status = 'ok';
+          if (isProxied) {
+            // The value is right but the record is orange-clouded, so
+            // Cloudflare's edge (a Cloudflare IP) fronts it and the
+            // platform's certificate is never presented. Unproxy it.
+            record.status = 'proxied';
+            record.proxied = true;
+            record.notes =
+              'This record is orange-clouded (proxied) in Cloudflare, so its traffic never ' +
+              'reaches the platform. Switch it off — DNS only — and the connection works.';
+          } else {
+            record.status = 'ok';
+          }
         } else {
           record.status = 'missing';
           record.notes = 'Not in the connected account’s zone yet.';

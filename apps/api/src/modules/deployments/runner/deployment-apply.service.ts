@@ -1,6 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '@/prisma/prisma.service';
 import { CryptoService } from '@/modules/crypto/crypto.service';
+import { EventService } from '@/modules/events/event.service';
+import { recordStage } from './stage-log';
 import { BuildRunnerService } from './build-runner.service';
 import { getProfile } from '../types/deployment-profile';
 
@@ -23,6 +25,7 @@ export class DeploymentApplyService {
     private prisma: PrismaService,
     private buildRunner: BuildRunnerService,
     private cryptoService: CryptoService,
+    private eventService: EventService,
   ) {}
 
   async applyBuildConfig(
@@ -97,11 +100,24 @@ export class DeploymentApplyService {
 
     if (!result.success) {
       // The old container is already torn down and the new one will not
-      // run: the deployment is not running, and the record must say so.
+      // run: the deployment is not running, and the record must say so —
+      // with the reason, the stage, and the lane released, so the queue
+      // behind it moves instead of waiting on a row that is settled.
       await this.prisma.deployment.update({
         where: { id: active.id },
-        data: { status: 'FAILED' },
+        data: { status: 'FAILED', completedAt: new Date() },
       });
+      await recordStage(this.prisma, active.id, 'failed', result.error ?? 'apply failed');
+      await this.prisma.projectSettings.updateMany({
+        where: { projectId, activeDeploymentId: active.id },
+        data: { activeDeploymentId: null },
+      });
+      await this.eventService.emit(
+        'deployments.deployment.queue-resume',
+        projectId,
+        { deploymentId: active.id },
+        { actorType: 'system', resourceType: 'deployment', resourceId: active.id },
+      );
       this.logger.error(
         `[apply] build-config apply failed for ${project.slug}: ${result.error}`,
       );

@@ -35,7 +35,7 @@ function makeService({
     if (cmd.includes('docker system df')) {
       return Buffer.from(spaceLines ?? '');
     }
-    if (cmd.includes('docker system prune') || cmd.includes('docker builder prune')) {
+    if (cmd.includes('docker system prune') || cmd.includes('docker builder prune') || cmd.includes('docker buildx prune') || cmd.includes('docker image prune') || cmd.includes('docker container prune') || cmd.includes('docker network prune')) {
       return Buffer.from('Total reclaimed space: 0B');
     }
     return Buffer.from('');
@@ -91,14 +91,19 @@ describe('the reclaim ladder', () => {
     expect(result.reclaimedBytes).toBe(3e9);
     const commands = execMock.mock.calls.map((c) => String(c[0])).filter((c) => c.includes('docker'));
     expect(commands).toContain('docker system prune -f');
-    expect(commands).toContain('docker builder prune -f');
+    // The build cache is capped, not swept: keep a few GB of recent layers.
+    expect(commands).toContain('docker buildx prune -f --max-used-space 4G');
     // The safety rule, asserted: no step may reach for volumes, tagged
-    // images, or the aggressive --all cache sweep (that is the GC's).
+    // images, or an unfiltered container sweep that can catch platform infra.
     for (const cmd of commands) {
       expect(cmd).not.toContain('volumes');
       expect(cmd).not.toContain('image prune -a');
       expect(cmd).not.toContain('--all');
       expect(cmd).not.toContain('rm -f');
+      // A bare `container prune` with no name filter is the bug that took
+      // NATS/Stalwart/Loki down; it must never appear in a shallow sweep.
+      const bareContainerPrune = cmd.includes('docker container prune') && !cmd.includes('name=fidscript');
+      expect(bareContainerPrune).toBe(false);
     }
   });
 

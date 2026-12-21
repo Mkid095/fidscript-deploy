@@ -90,4 +90,8 @@ export class EmailReputationService {
   emergencyStop(domainId: string, _projectId: string, enabled: boolean): Promise<void> {
     return this.store.setEmergencyStop(domainId, enabled);
   }
+
+  pause(domainId: string, _projectId: string, paused: boolean): Promise<void> {
+    return this.store.setSendingPaused(domainId, paused);
+  }
 }

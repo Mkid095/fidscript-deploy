@@ -22,6 +22,7 @@ import { ProjectMemberGuard } from '@/modules/auth/guards/project-member.guard';
 import { DeploymentsService } from './deployments.service';
 import { GithubWebhookService } from './services/github-webhook.service';
 import { DeploymentEnvCheckService } from './services/deployment-env-check.service';
+import { ObservabilityService } from './services/observability.service';
 import { CreateDeploymentDto, UpdateBuildConfigDto, DetectFrameworkDto } from './dto/index';
 import { CheckEnvironmentDto } from './dto/check-environment.dto';
 import { PrismaService } from '@/prisma/prisma.service';
@@ -52,6 +53,7 @@ export class DeploymentsController {
     private crypto: CryptoService,
     private rateLimiter: AuthRateLimiter,
     private envCheck: DeploymentEnvCheckService,
+    private observability: ObservabilityService,
   ) {}
 
   /**
@@ -183,6 +185,20 @@ export class DeploymentsController {
     return this.deploymentsService.checkSubdomain(user.userId, projectId, sub ?? '');
   }
 
+  @Get('deployments/queue')
+  @RequireScope('deployments:read')
+  @ApiOperation({
+    summary:
+      'The queue read-only view: the lane occupant and its lease, the scheduler heartbeat, and the waiting counts. A poll moves nothing.',
+  })
+  async queue(
+    @Req() req: Request,
+    @Param('projectId') projectId: string,
+  ) {
+    const user = req.user as { userId: string };
+    return this.deploymentsService.queue(user.userId, projectId);
+  }
+
   @Get('deployments/:id')
   @RequireScope('deployments:read')
   @ApiOperation({ summary: 'Get deployment details' })
@@ -205,6 +221,96 @@ export class DeploymentsController {
   ) {
     const user = req.user as { userId: string };
     return this.deploymentsService.getLogs(user.userId, projectId, deploymentId);
+  }
+
+  /**
+   * The project's request record, read from the machine: what its app was
+   * asked over a window, in which shape (method, route), which of it came
+   * back a success and which failed, and the failures themselves, newest
+   * first. The raw record is a separate read — the failures a debugger
+   * starts from.
+   */
+  @Get('observability/requests')
+  @RequireScope('deployments:read')
+  @ApiOperation({
+    summary: 'What the project’s app was asked: total, by status class, by method, route stats, and the recent failures',
+  })
+  async requestsOverview(
+    @Param('projectId') projectId: string,
+    @Query('since') since?: string,
+  ) {
+    const sinceMinutes = Math.min(Math.max(parseInt(since ?? '60', 10) || 60, 5), 1440);
+    return this.observability.requestsOverview(projectId, sinceMinutes);
+  }
+
+  @Get('observability/requests/events')
+  @RequireScope('deployments:read')
+  @ApiOperation({
+    summary: 'The individual requests, newest first — a status floor pulls the failures',
+  })
+  async requestEvents(
+    @Param('projectId') projectId: string,
+    @Query('since') since?: string,
+    @Query('limit') limit?: string,
+    @Query('minStatus') minStatusRaw?: string,
+    @Query('method') method?: string,
+  ) {
+    const minStatus = Math.min(parseInt(minStatusRaw ?? '0', 10) || 0, 599);
+    const res = await this.observability.requestEvents(projectId, {
+      sinceMinutes: Math.min(Math.max(parseInt(since ?? '60', 10) || 60, 5), 1440),
+      limit: Math.min(parseInt(limit ?? '50', 10) || 50, 200),
+      minStatus,
+      method,
+    });
+    return { hosts: res.hosts, sinceMinutes: res.sinceMinutes, events: res.events };
+  }
+
+  @Get('observability/containers')
+  @RequireScope('deployments:read')
+  @ApiOperation({ summary: 'The containers the project is running — its log streams, by name' })
+  async observabilityContainers(@Param('projectId') projectId: string) {
+    return { containers: await this.observability.appContainers(projectId) };
+  }
+
+  @Get('observability/logs')
+  @RequireScope('deployments:read')
+  @ApiOperation({
+    summary:
+      'The project’s app logs, newest first, one line at a time with the container it came from. A container reads only its own stream.',
+  })
+  async appLogs(
+    @Param('projectId') projectId: string,
+    @Query('since') since?: string,
+    @Query('limit') limit?: string,
+    @Query('container') container?: string,
+  ) {
+    return this.observability.appLogs(projectId, {
+      sinceMinutes: Math.min(Math.max(parseInt(since ?? '60', 10) || 60, 5), 1440),
+      limit: Math.min(parseInt(limit ?? '60', 10) || 60, 200),
+      container,
+    });
+  }
+
+  /**
+   * The webhook delivery record: every push the edge saw, what the gate did
+   * with it, and — for the accepted ones — the deployment it started and
+   * how that build ended. "Received / accepted / build-started / built /
+   * failed, with the failure reason," in one read.
+   */
+  @Get('webhooks/deliveries')
+  @RequireScope('deployments:read')
+  @ApiOperation({
+    summary:
+      'The project’s GitHub webhook deliveries, newest first — the outcome of each push and the build it started',
+  })
+  async webhookDeliveries(
+    @Param('projectId') projectId: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.webhookService.deliveries(
+      projectId,
+      Math.min(parseInt(limit ?? '50', 10) || 50, 200),
+    );
   }
 
   @Post('deployments/:id/stop')
@@ -262,6 +368,74 @@ export class DeploymentsController {
     await this.guardTrigger(req, projectId);
     const user = req.user as { userId: string };
     return this.deploymentsService.rollback(user.userId, projectId, deploymentId, body?.targetDeploymentId);
+  }
+
+  @Post('deployments/:id/cancel')
+  @RequireScope('deployments:write')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Cancel a deployment that has not reached production: a queued one becomes CANCELLED and the queue behind it moves; a building one is cancelled at its next stage boundary; a stuck cutover is finished (healthy) or torn down (not healthy)',
+  })
+  async cancel(
+    @Req() req: Request,
+    @Param('projectId') projectId: string,
+    @Param('id') deploymentId: string,
+  ) {
+    await this.guardTrigger(req, projectId);
+    const user = req.user as { userId: string };
+    return this.deploymentsService.cancel(user.userId, projectId, deploymentId);
+  }
+
+  @Post('deployments/:id/retry')
+  @RequireScope('deployments:write')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Retry a failed deployment: the SAME row re-enters the queue as its next attempt (the cap is five). A different commit is a new deployment, not a retry.',
+  })
+  async retry(
+    @Req() req: Request,
+    @Param('projectId') projectId: string,
+    @Param('id') deploymentId: string,
+  ) {
+    await this.guardTrigger(req, projectId);
+    const user = req.user as { userId: string };
+    return this.deploymentsService.retry(user.userId, projectId, deploymentId);
+  }
+
+  @Post('deployments/:id/finalize')
+  @RequireScope('deployments:write')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Finish a cutover the row is stuck in: probes the new container, and when it answers, completes the flip and releases the lane',
+  })
+  async finalize(
+    @Req() req: Request,
+    @Param('projectId') projectId: string,
+    @Param('id') deploymentId: string,
+  ) {
+    await this.guardTrigger(req, projectId);
+    const user = req.user as { userId: string };
+    return this.deploymentsService.finalize(user.userId, projectId, deploymentId);
+  }
+
+  @Post('deployments/:id/promote')
+  @RequireScope('deployments:write')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Promote a verified blue-green candidate by hand: probes the candidate, and when it answers, runs the cutover — the traffic flip, the drain of the previous version, and the queue wake',
+  })
+  async promote(
+    @Req() req: Request,
+    @Param('projectId') projectId: string,
+    @Param('id') deploymentId: string,
+  ) {
+    await this.guardTrigger(req, projectId);
+    const user = req.user as { userId: string };
+    return this.deploymentsService.promote(user.userId, projectId, deploymentId);
   }
 
   @Post('deployments/apply-build-config')

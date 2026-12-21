@@ -25,6 +25,21 @@ export class EmailApiKeyController {
     return this.apiKeyService.listEmailApiKeys(projectId);
   }
 
+  /**
+   * The platform's own default key, read back in the clear.
+   *
+   * This is the seam the install/setup system uses: the key the project's
+   * app sends its codes with is something the platform hands over, not a
+   * show-once secret a person has to go find. `null` when the project has
+   * not linked its domain yet — its sends ride on the company sender until
+   * then.
+   */
+  @Get('default')
+  @ApiOperation({ summary: 'The project default sending key (decrypted), or null when not yet provisioned' })
+  getDefaultKey(@Param('projectId') projectId: string) {
+    return this.apiKeyService.getDefaultKey(projectId);
+  }
+
   @Delete(':apiKeyId')
   @ApiOperation({ summary: 'Delete API key' })
   deleteEmailApiKey(@Param('projectId') projectId: string, @Param('apiKeyId') apiKeyId: string) {

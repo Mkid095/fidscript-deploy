@@ -8,6 +8,7 @@ import {
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { Request } from 'express';
 import { ApiKeyOrJwtGuard } from '@/modules/auth/guards/api-key-or-jwt.guard';
+import { assertEmailKeyAccess } from '@/modules/email/guards/email-key-access';
 import { ProjectMemberGuard } from '@/modules/auth/guards/project-member.guard';
 import { EmailMetricsService } from '@/modules/email/services/email-metrics.service';
 import { BounceParserService } from '@/modules/email/services/bounce-parser.service';
@@ -88,9 +89,6 @@ export class EmailAnalyticsController {
   }
 
   private assertAccess(req: Request, projectId: string) {
-    const user = req.user as { isApiKey?: boolean; projectId?: string } | undefined;
-    if (user?.isApiKey && user.projectId !== projectId) {
-      throw new Error('API key does not have access to this project');
-    }
+    assertEmailKeyAccess(req, projectId);
   }
 }

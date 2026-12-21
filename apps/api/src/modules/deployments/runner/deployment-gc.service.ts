@@ -15,6 +15,8 @@ import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/commo
 import { ConfigService } from '@nestjs/config';
 import { execSync } from 'child_process';
 import { DockerLifecycleService } from './docker-lifecycle.service';
+import { DeploymentPromotionService } from './deployment-promotion.service';
+import { RegistryGcService } from './registry-gc.service';
 import { PrismaService } from '@/prisma/prisma.service';
 
 const GC_INTERVAL_MS = 6 * 60 * 60 * 1000; // 6 hours
@@ -29,6 +31,8 @@ export class DeploymentGcService implements OnModuleInit, OnModuleDestroy {
     private lifecycle: DockerLifecycleService,
     private prisma: PrismaService,
     private config: ConfigService,
+    private promotion: DeploymentPromotionService,
+    private registryGc: RegistryGcService,
   ) {}
 
   onModuleInit() {
@@ -72,6 +76,12 @@ export class DeploymentGcService implements OnModuleInit, OnModuleDestroy {
       if (latest?.release?.imageTag) keep.push(latest.release.imageTag);
     }
 
+    // Keep a drained predecessor's image while its rollback window runs:
+    // a fast rollback finds its container stopped, and a rollback that
+    // outlives the container still re-runs the stored tag.
+    const { protectedImages } = await this.promotion.retentionWindows();
+    keep.push(...protectedImages);
+
     return [...new Set(keep)]; // dedupe
   }
 
@@ -79,40 +89,82 @@ export class DeploymentGcService implements OnModuleInit, OnModuleDestroy {
    * Run garbage collection. Safe to call at any time.
    * Also truncates old build logs from the DB to prevent Postgres bloat.
    */
-  async runGc(): Promise<{ imagesFreed: number; cacheFreedMB: number; logsTruncated: number }> {
+  async runGc(): Promise<{
+    imagesFreed: number;
+    cacheFreedMB: number;
+    logsTruncated: number;
+    registry: { skipped: boolean; deletedTags: number; blobsGced: boolean };
+  }> {
     this.logger.log('Starting deployment GC…');
     const keepImages = await this.getActiveImageTags();
     this.logger.debug(`Keeping ${keepImages.length} active image(s): ${keepImages.join(', ') || 'none'}`);
 
-    const { imagesFreed, cacheFreedMB } = this.lifecycle.gc(keepImages, true);
+    // The blue-green retention, in one read: which images stay, which
+    // expired containers the GC may remove, and the age the blanket
+    // container prune must not cross (a drained predecessor is a rollback
+    // target, not an orphan — but it cannot be labelled after creation).
+    let untilMinutes = 60;
+    let imagesFreed = 0;
+    let cacheFreedMB = 0;
+    try {
+      const retention = await this.promotion.retentionWindows();
+      untilMinutes = retention.untilMinutes;
+      const gc = this.lifecycle.gc(keepImages, true, untilMinutes);
+      imagesFreed = gc.imagesFreed;
+      cacheFreedMB = gc.cacheFreedMB;
 
-    // Truncate build logs older than 7 days (keep the record, clear the TEXT)
+      // The explicit pass: a predecessor whose rollback window has ACTUALLY
+      // expired is the only stopped container this GC may remove.
+      await this.lifecycle.removeRetired(retention.expiredContainers);
+    } catch (err) {
+      this.logger.warn(`Retired-container sweep failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+
+    // Archive old build logs: keep the record, but only the tail — the end
+    // of a log is where the build actually stopped (the error), so amputating
+    // the beginning (the old LEFT() did exactly that) destroyed the one part
+    // a debugger needs. A marker says the head is no longer stored.
     let logsTruncated = 0;
     try {
       const cutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
       const result = await this.prisma.$executeRaw`
         UPDATE projects.releases
-        SET "buildLogs" = LEFT("buildLogs", 500)
+        SET "buildLogs" = E'…(earlier log lines were archived after 7 days)' || RIGHT("buildLogs", 5000)
         WHERE "buildLogs" IS NOT NULL
-          AND LENGTH("buildLogs") > 500
+          AND LENGTH("buildLogs") > 5000
           AND created_at < ${cutoff}
+          AND "buildLogs" NOT LIKE '%earlier log lines were archived%'
       `;
       logsTruncated = result;
       if (logsTruncated > 0) {
-        this.logger.log(`Truncated ${logsTruncated} old build log(s) to 500 chars`);
+        this.logger.log(`Archived the head of ${logsTruncated} old build log(s), keeping the last 5000 chars`);
       }
     } catch (err) {
       this.logger.warn(`Build log truncation failed: ${err instanceof Error ? err.message : String(err)}`);
     }
 
-    this.logger.log(`GC complete: ${imagesFreed} image(s) removed, ${cacheFreedMB}MB cache freed, ${logsTruncated} log(s) truncated`);
+    // The registry mirror: hand it back to the same active set the local GC
+    // just settled on, and reclaim the stale builds that pushed their way in.
+    // A registry the platform does not pull from must not outgrow the
+    // platform's own retention, or every deploy slowly fills the disk.
+    let registry = { skipped: true, deletedTags: 0, blobsGced: false };
+    try {
+      registry = await this.registryGc.reclaimStaleBuilds(new Set(keepImages));
+    } catch (err) {
+      this.logger.warn(`Registry retention failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+
+    this.logger.log(
+      `GC complete: ${imagesFreed} image(s) removed, ${cacheFreedMB}MB cache freed, ` +
+        `${logsTruncated} log(s) truncated; registry ${registry.skipped ? 'skipped' : `${registry.deletedTags} tag(s) removed, blobs gc'd=${registry.blobsGced}`}`,
+    );
 
     // A GC that frees nothing while the disk keeps climbing is the early
     // warning: the data (volumes, databases, images the GC must keep) is
     // what is growing, and no prune will save the machine. Say so.
     await this.alertIfDiskHigh();
 
-    return { imagesFreed, cacheFreedMB, logsTruncated };
+    return { imagesFreed, cacheFreedMB, logsTruncated, registry };
   }
 
   /**

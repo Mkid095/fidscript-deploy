@@ -205,9 +205,79 @@ export class DomainRepairExecutorService {
         await this.repairEmailRecords(domain);
         break;
 
+      case 'routing_reconfigured':
+        await this.repairRouting(domain);
+        break;
+
       default:
         throw new Error(`Unknown repair action: ${actionType}`);
     }
+  }
+
+  // ── Routing repairs ─────────────────────────────────────────────────────────
+
+  /**
+   * Put a customer hostname back in front of a version that is actually
+   * running.
+   *
+   * This is the repair for the orphan-router incident (soostori.co.ke,
+   * 2026-12-14): the domain row pointed at a deployment that never reached
+   * SUCCESS, so the routes renderer — which publishes a custom domain's
+   * router only for domains linked to the newest success — had nothing to
+   * render, and the edge answered the customer's name with its default 404
+   * while the internal host kept working.
+   *
+   * The repair mirrors the ownership doctrine the runner follows on a
+   * non-success settle: the name follows the newest surviving SUCCESS
+   * (or is unlinked when there is none), and the routers are republished.
+   * The republish is the deployments module's job — it owns the routes
+   * file — so this side only moves the pointer and raises the seam event.
+   */
+  private async repairRouting(
+    domain: {
+      id: string;
+      domain: string;
+      projectId: string;
+      deploymentId?: string | null;
+    },
+  ): Promise<void> {
+    let linkIsLive = false;
+    if (domain.deploymentId) {
+      const linked = await this.prisma.deployment.findUnique({
+        where: { id: domain.deploymentId },
+        select: { status: true },
+      });
+      linkIsLive = linked?.status === 'SUCCESS';
+    }
+
+    if (!linkIsLive) {
+      const survivor = await this.prisma.deployment.findFirst({
+        where: {
+          projectId: domain.projectId,
+          status: 'SUCCESS',
+          ...(domain.deploymentId ? { id: { not: domain.deploymentId } } : {}),
+        },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true },
+      });
+      await this.prisma.domain.update({
+        where: { id: domain.id },
+        data: { deploymentId: survivor?.id ?? null },
+      });
+      this.logger.log(
+        `[repair] ${domain.domain} re-linked to ${
+          survivor ? survivor.id.slice(0, 8) : 'no surviving version (unlinked)'
+        }`,
+      );
+    }
+
+    // The republish runs even when the link was already live: a correctly
+    // linked domain can still have lost its router (a sync that ran while
+    // the link was broken, a wiped file, a crash mid-write). The event is
+    // the seam — the deployments module re-syncs its routes file on it.
+    await this.emit(domain.id, domain.projectId, 'domain.routing-repaired', {
+      domain: domain.domain,
+    });
   }
 
   // ── DNS repairs ─────────────────────────────────────────────────────────────
@@ -292,7 +362,7 @@ export class DomainRepairExecutorService {
         // The domain's first label says nothing about the project.
         return (
           domain.deployment?.deploymentUrl ??
-          `${domain.project?.slug ?? domain.domain.split('.')[0]}.apps.${this.config.get<string>('PLATFORM_DOMAIN', 'apps.local')}`
+          `${domain.project?.slug ?? domain.domain.split('.')[0]}.${this.config.get<string>('PLATFORM_DOMAIN', 'apps.local')}`
         );
       case 'TXT':
         return `FIDScript verified ${domain.domain}`;

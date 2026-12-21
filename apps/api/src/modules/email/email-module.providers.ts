@@ -8,15 +8,25 @@ import { StalwartEmailProvider } from './providers/stalwart-email.provider';
 import { MailDnsService } from './dns/mail-dns.service';
 import { DkimService } from './dns/dkim.service';
 import { EmailDnsWatchService } from './services/email-dns-watch.service';
+import { EmailBlocklistSweepService } from './services/email-blocklist-sweep.service';
 import { SmtpSendService } from './smtp/smtp-send.service';
 import { SmtpSendPrecheckService } from './smtp/smtp-send-precheck.service';
 import { StalwartJmapService } from './stalwart/stalwart-core.service';
 import { StalwartAccountService } from './stalwart/stalwart-account.service';
 import { StalwartIdentityService } from './stalwart/stalwart-identity.service';
+import { StalwartMtaSetupService } from './stalwart/stalwart-mta-setup.service';
+import { StalwartMtaHostnameService } from './stalwart/stalwart-mta-hostname.service';
+import { StalwartEventWebhookSetupService } from './stalwart/stalwart-event-webhook-setup.service';
+import { StalwartDomainTlsService } from './stalwart/stalwart-domain-tls.service';
 import { PlatformMailService } from './platform-mail.service';
 import { MailConsoleService } from './services/mail-console.service';
 
 import { EmailDomainService } from './services/domain.service';
+import { EmailActivationService } from './services/email-activation.service';
+import { EmailActivationQueueService } from './services/email-activation-queue.service';
+import { EmailActivationWorkerService } from './services/email-activation-worker.service';
+import { EmailActivationSweeperService } from './services/email-activation-sweeper.service';
+import { EmailAutoIntegrationService } from './services/email-auto-integration.service';
 import { EmailMailboxService, MailboxCrudService, MailboxAccessService } from './services/mailbox-split-index';
 import { EmailAliasService } from './services/alias.service';
 import { EmailSenderIdentityService } from './services/sender-identity.service';
@@ -39,6 +49,10 @@ import { EmailInboundService } from './services/inbound.service';
 import { EmailCatchallCrudService } from './services/email-catchall-crud.service';
 import { EmailCatchallDeliveryService } from './services/email-catchall-delivery.service';
 import { BounceHandlerService } from './services/bounce-handler.service';
+import { StalwartEventWebhookService } from './services/stalwart-event-webhook.service';
+import { EmailWarmupService } from './services/email-warmup.service';
+import { DkimRotationService } from './services/dkim-rotation.service';
+import { EmailHealthService } from './services/email-health.service';
 import { RateLimitService } from './services/rate-limit.service';
 import {
   EmailRateLimitService, EmailRateLimitStoreService, EmailRateLimitCheckerService,
@@ -73,6 +87,7 @@ import { EmailAuditService } from './services/email-audit.service';
 import { ConversationService, ConversationStoreService } from './services/conversation-split-index';
 import { RetentionPolicyService } from './services/retention-policy.service';
 import { LegalHoldService } from './services/legal-hold.service';
+import { EmailBrandIdentityService } from './services/brand-identity.service';
 
 export const emailProviders = [
   EmailDomainService, EmailMailboxService, MailboxCrudService, MailboxAccessService,
@@ -83,12 +98,17 @@ export const emailProviders = [
   EmailWebhookSubscriptionService, EmailWebhookSubscriptionCrudService, EmailWebhookDispatchService,
   EmailInboundService,
   WebhookSignatureService, WebmailSsoService, EmailCatchallCrudService, EmailCatchallDeliveryService, SmtpSendService, SmtpSendPrecheckService,
-  BounceHandlerService, RateLimitService,
+  BounceHandlerService, StalwartEventWebhookService, RateLimitService,
   EmailRateLimitService, EmailRateLimitStoreService, EmailRateLimitCheckerService,
   MailboxCleanupService, DomainCleanupService,
-  MailDnsService, DkimService, EmailDnsWatchService,
+  MailDnsService, DkimService, EmailDnsWatchService, EmailBlocklistSweepService,
+  EmailActivationService, EmailActivationQueueService, EmailActivationWorkerService,
+  EmailActivationSweeperService,
+  EmailAutoIntegrationService,
   StalwartJmapService, StalwartAccountService, StalwartIdentityService,
+  StalwartMtaSetupService, StalwartMtaHostnameService, StalwartEventWebhookSetupService, StalwartDomainTlsService,
   StalwartEmailProvider, { provide: EMAIL_PROVIDER, useExisting: StalwartEmailProvider },
+  EmailWarmupService, DkimRotationService, EmailHealthService,
   WebhookService, EmailMailboxListService, EmailBootstrapService, PlatformMailService, MailConsoleService,
   PlatformMailboxMessageService, PlatformMailboxMessageQueryService, PlatformMailboxMessageQueryHelpers,
   PlatformMailboxMessageActionService, PlatformMailboxJmapClientService,
@@ -103,4 +123,5 @@ export const emailProviders = [
   AbuseDetectionService, AbuseDetectionStoreService,
   EmailAuditService, ConversationService, ConversationStoreService,
   RetentionPolicyService, LegalHoldService,
+  EmailBrandIdentityService,
 ];

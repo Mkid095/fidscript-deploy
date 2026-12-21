@@ -99,11 +99,43 @@ export class ProjectCloudflareProvider implements DnsProvider {
   }
 
   async listRecords(opts: { zoneId: string; name?: string; type?: DnsRecordType }): Promise<DnsRecord[]> {
-    const params: Record<string, string> = {};
-    if (opts.name) params.name = opts.name;
-    if (opts.type) params.type = opts.type;
-    const res = await this.client.get(`/zones/${opts.zoneId}/dns_records`, { params });
-    return (res.data?.result as DnsRecord[]) ?? [];
+    // Cloudflare paginates `/dns_records` (~20/page by default). A zone can
+    // hold well more than one page, so "list the zone" must walk every page
+    // or an inventory is silently truncated and reconciliation is wrong.
+    return this.listAll(opts.zoneId, {
+      ...(opts.name ? { name: opts.name } : {}),
+      ...(opts.type ? { type: opts.type } : {}),
+    });
+  }
+
+  /**
+   * Every record in a zone, not just the first page.
+   *
+   * Cloudflare's `/dns_records` returns at most one page per call; the zone
+   * is complete only when the collected count reaches `result_info.total_count`
+   * (or a short page ends the walk). This is what a real inventory — and the
+   * pre-write snapshot the reconciliation engine depends on — is built from.
+   */
+  private async listAll(
+    zoneId: string,
+    params: Record<string, string | number> = {},
+  ): Promise<DnsRecord[]> {
+    const perPage = 100;
+    let page = 1;
+    const all: DnsRecord[] = [];
+    for (;;) {
+      const res = await this.client.get(`/zones/${zoneId}/dns_records`, {
+        params: { per_page: perPage, page, ...params },
+      });
+      const items = (res.data?.result as DnsRecord[]) ?? [];
+      all.push(...items);
+      const total = res.data?.result_info?.total_count ?? 0;
+      // A short page (fewer than per_page) or reaching the total ends the walk.
+      if (items.length < perPage || (total > 0 && all.length >= total)) break;
+      page += 1;
+      if (page > 200) break; // hard cap: 20_000 records per zone
+    }
+    return all;
   }
 
   async detectZone(domain: string): Promise<ZoneInfo | null> {
@@ -113,12 +145,25 @@ export class ProjectCloudflareProvider implements DnsProvider {
     return res.data?.result as ZoneInfo;
   }
 
-  async verifyRecord(): Promise<boolean> {
-    return true;
+  async verifyRecord(opts: { zoneId: string; name: string; type: DnsRecordType; expectedContent: string; allowProxy?: boolean }): Promise<boolean> {
+    const records = await this.listRecords({ zoneId: opts.zoneId, name: opts.name, type: opts.type });
+    if (records.some((r) => r.content === opts.expectedContent)) return true;
+    // A proxied record answers for the platform's edge: when allowed, any
+    // record standing at that name is "the platform is here".
+    if (opts.allowProxy && records.length > 0) return true;
+    return false;
   }
 
   async importZone(domain: string): Promise<ImportResult> {
-    return { imported: 0, warnings: ['importZone not supported on ProjectCloudflareProvider'], records: [] };
+    const zoneId = await this.getZoneId(domain);
+    if (!zoneId) {
+      return { imported: 0, warnings: [`No Cloudflare zone found for ${domain}`], records: [] };
+    }
+    // The complete, paginated zone — the snapshot the engine reconciles
+    // against before writing anything, so it never destroys a record it
+    // has not seen.
+    const records = await this.listAll(zoneId);
+    return { imported: records.length, warnings: [], records };
   }
   async syncZone(_domainId: string): Promise<SyncResult> {
     return { created: 0, updated: 0, deleted: 0, warnings: ['syncZone not supported on ProjectCloudflareProvider'] };

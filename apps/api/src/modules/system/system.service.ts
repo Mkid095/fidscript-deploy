@@ -1,7 +1,8 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { execFileSync } from 'child_process';
 import { PrismaService } from '@/prisma/prisma.service';
 import { DeploymentTeardownService } from '@/modules/deployments/services/deployment-teardown.service';
+import { ConfigService } from '@nestjs/config';
 
 /**
  * What the machine is running, and what each of them is using.
@@ -28,6 +29,18 @@ export interface ContainerStat {
    * container itself has written, not the shared image behind it.
    */
   diskBytes: number;
+  /** The daemon's health verdict: healthy / unhealthy / starting / none (no healthcheck). */
+  health: 'healthy' | 'unhealthy' | 'starting' | 'none';
+  /** How many times the daemon restarted it since it was created. */
+  restarts: number;
+  /** Whether the last stop was an out-of-memory kill. */
+  oomKilled: boolean;
+  /** Whether it is up right now. */
+  running: boolean;
+  /** The last time the process started, as the daemon records it. */
+  startedAt: string;
+  /** True when the container is in a state the operator should look at. */
+  faulty: boolean;
 }
 
 export interface SiteTraffic {
@@ -56,14 +69,49 @@ export interface SystemState {
 const CACHE_MS = 5_000;
 
 @Injectable()
-export class SystemService {
+export class SystemService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(SystemService.name);
   private cached: { state: SystemState; at: number } | null = null;
+  private watchdogTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(
     private prisma: PrismaService,
     private teardown: DeploymentTeardownService,
+    private config: ConfigService,
   ) {}
+
+  /**
+   * The watchdog that keeps the platform fault-free: every few minutes it
+   * reads the whole fleet and restarts anything that is down or failing
+   * its healthcheck. Disabled with CONTAINER_WATCHDOG=0; the interval is
+   * CONTAINER_WATCHDOG_INTERVAL_MINUTES (default 5). A restart is the only
+   * safe self-heal for a wedged running process, and the per-container
+   * cooldown keeps a broken image from turning into a restart loop.
+   */
+  onModuleInit() {
+    if (this.config?.get('CONTAINER_WATCHDOG') === '0') {
+      this.logger.log('Container watchdog disabled (CONTAINER_WATCHDOG=0)');
+      return;
+    }
+    const intervalMs =
+      (Number(this.config?.get('CONTAINER_WATCHDOG_INTERVAL_MINUTES')) || 5) * 60_000;
+    // First pass settles in after the app's own containers are up.
+    setTimeout(() => {
+      this.runWatchdog().catch((err) => {
+        this.logger.warn(`Watchdog pass failed: ${err instanceof Error ? err.message : String(err)}`);
+      });
+    }, 90_000);
+    this.watchdogTimer = setInterval(() => {
+      this.runWatchdog().catch((err) => {
+        this.logger.warn(`Watchdog pass failed: ${err instanceof Error ? err.message : String(err)}`);
+      });
+    }, intervalMs);
+    this.logger.log(`Container watchdog scheduled (every ${intervalMs / 60_000}min)`);
+  }
+
+  onModuleDestroy() {
+    if (this.watchdogTimer) clearInterval(this.watchdogTimer);
+  }
 
   /**
    * The deletion cleanups that are not finished: a failed one (and what
@@ -114,6 +162,96 @@ export class SystemService {
    * held for a few seconds, because a page that asks twice does not need
    * the machine to be asked twice.
    */
+
+  /**
+   * Restart one container by name — the operator's "fix it" button.
+   *
+   * A restart is the only safe self-heal for a wedged-but-running process:
+   * it clears in-memory state (stale file descriptors, RST-banned sockets,
+   * a dead subprocess pool) without losing anything on disk. The name is
+   * validated against the daemon's own list, so a typo or a vanished
+   * container is refused, not passed to a shell.
+   */
+  async restart(name: string): Promise<{ ok: boolean; error?: string }> {
+    const safe = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(name) ? name : '';
+    if (!safe) return { ok: false, error: 'Not a valid container name.' };
+    try {
+      const exists = execFileSync(
+        'docker',
+        ['inspect', '-f', '{{.Name}}', safe],
+        { timeout: 5_000, stdio: 'pipe' } as any,
+      ).toString();
+      if (!exists) return { ok: false, error: `No container named ${safe}.` };
+      execFileSync('docker', ['restart', safe], { timeout: 30_000, stdio: 'pipe' } as any);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: (err as Error).message };
+    }
+  }
+
+  /**
+   * The last lines a container has said — the operator's way to read WHY
+   * it is failing before restarting it. Bounded: 40 lines, so a chatty
+   * daemon never swallows the request.
+   */
+  async logs(name: string, tail = 40): Promise<{ ok: boolean; lines: string[]; error?: string }> {
+    const safe = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(name) ? name : '';
+    if (!safe) return { ok: false, lines: [], error: 'Not a valid container name.' };
+    try {
+      const out = execFileSync(
+        'docker',
+        ['logs', '--tail', String(tail), safe],
+        { timeout: 10_000, stdio: ['ignore', 'pipe', 'pipe'] } as any,
+      ).toString();
+      return { ok: true, lines: out.split('\n').filter((l) => l.trim()).slice(-40) };
+    } catch (err) {
+      return { ok: false, lines: [], error: (err as Error).message };
+    }
+  }
+
+  /**
+   * One pass of the container watchdog: every container the platform owns
+   * (the infra fleet, and each project's deployment) is read; a container
+   * that is not running, or whose healthcheck says unhealthy, is restarted
+   * — once per pass, and not again for the same container within a
+   * cooldown window, so a genuinely broken image does not turn into a
+   * restart loop the daemon itself would ban on. The verdict of each pass
+   * is logged, so the operator can observe what the watcher did and when.
+   */
+  async runWatchdog(): Promise<{ checked: number; restarted: string[]; skipped: string[] }> {
+    const checked: string[] = [];
+    const restarted: string[] = [];
+    const skipped: string[] = [];
+    const now = Date.now();
+    for (const c of this.read().filter((x) => x.faulty)) {
+      checked.push(c.name);
+      const key = c.name;
+      const last = this.watchCooldown.get(key) ?? 0;
+      if (now - last < this.WATCHDOG_COOLDOWN_MS) {
+        skipped.push(c.name);
+        continue;
+      }
+      const res = await this.restart(c.name);
+      if (res.ok) {
+        this.watchCooldown.set(key, now);
+        restarted.push(c.name);
+        this.logger.log(`Watchdog restarted ${c.name} (health=${c.health}, restarts=${c.restarts})`);
+      } else {
+        this.logger.warn(`Watchdog could not restart ${c.name}: ${res.error}`);
+        skipped.push(c.name);
+      }
+    }
+    if (checked.length > 0) {
+      this.logger.log(
+        `Watchdog pass: checked=${checked.length} restarted=${restarted.length} skipped=${skipped.length}`,
+      );
+    }
+    return { checked: checked.length, restarted, skipped };
+  }
+
+  private watchCooldown = new Map<string, number>();
+  private readonly WATCHDOG_COOLDOWN_MS = 5 * 60_000;
+
   /**
    * The traffic each site carried.
    *
@@ -221,6 +359,55 @@ export class SystemService {
       stats = new Map();
     }
 
+    // The health verdict, restart count and OOM flag are not in `docker ps`
+    // — they are the daemon's own record of each container's state. One
+    // inspect per container, batched: the fleet is dozens, not thousands.
+    const state = new Map<string, {
+      health: 'healthy' | 'unhealthy' | 'starting' | 'none';
+      restarts: number;
+      oomKilled: boolean;
+      running: boolean;
+      startedAt: string;
+    }>();
+    try {
+      const names = execFileSync(
+        'docker',
+        ['ps', '-a', '--format', '{{.Names}}'],
+        { timeout: 15_000, stdio: 'pipe' } as any,
+      ).toString().split('\n').filter(Boolean);
+      for (const name of names) {
+        try {
+          const out = execFileSync(
+            'docker',
+            [
+              'inspect',
+              '-f',
+              [
+                '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}',
+                '{{.RestartCount}}',
+                '{{.State.OOMKilled}}',
+                '{{.State.Running}}',
+                '{{.State.StartedAt}}',
+              ].join('|'),
+              name,
+            ],
+            { timeout: 5_000, stdio: 'pipe' } as any,
+          ).toString().trim().split('|');
+          state.set(name, {
+            health: (out[0] as 'healthy' | 'unhealthy' | 'starting' | 'none') ?? 'none',
+            restarts: Number(out[1] ?? 0),
+            oomKilled: out[2] === 'true',
+            running: out[3] === 'true',
+            startedAt: out[4] ?? '',
+          });
+        } catch {
+          /* a container that vanished between the list and the inspect */
+        }
+      }
+    } catch (err) {
+      this.logger.warn(`Could not read the container states: ${(err as Error).message}`);
+    }
+
     try {
       const output = execFileSync(
         'docker',
@@ -234,6 +421,17 @@ export class SystemService {
         .map((line) => JSON.parse(line) as Record<string, string>)
         .map((entry) => {
           const stat = stats.get(entry.Names);
+          const st = state.get(entry.Names);
+          const statusLower = entry.Status?.toLowerCase() ?? '';
+          // Faulty: the operator must not have to find these. Not running,
+          // a failed healthcheck, an OOM kill, or the daemon restarting it
+          // more than twice since it was created.
+          const faulty =
+            !st?.running ||
+            st?.health === 'unhealthy' ||
+            st?.oomKilled === true ||
+            (st?.restarts ?? 0) >= 3 ||
+            /exited|dead|restarting/.test(statusLower);
           return {
             name: entry.Names,
             image: entry.Image,
@@ -245,9 +443,15 @@ export class SystemService {
             // "-s" adds the Size column: "135kB (virtual 1.07GB)" — the first
             // number is this container's own writable layer.
             diskBytes: writableBytes(entry.Size),
+            health: st?.health ?? 'none',
+            restarts: st?.restarts ?? 0,
+            oomKilled: st?.oomKilled ?? false,
+            running: st?.running ?? false,
+            startedAt: st?.startedAt ?? '',
+            faulty,
           };
         })
-        .sort((a, b) => b.memoryBytes - a.memoryBytes);
+        .sort((a, b) => Number(b.faulty) - Number(a.faulty) || b.memoryBytes - a.memoryBytes);
     } catch (err) {
       this.logger.warn(`Could not read the containers: ${(err as Error).message}`);
       return [];

@@ -78,6 +78,21 @@ export class DomainRepairWorker implements OnModuleInit {
           continue;
         }
 
+        // Jobs the PLATFORM queued on its own (an incident opening) may only
+        // run actions the plan marks auto-applicable — the customer's zone
+        // gets no write a person has not asked for. A manual job is one a
+        // person queued after reading the plan, so it runs in full.
+        if (job.reason !== 'manual') {
+          plan.actions = plan.actions.filter((a) => a.autoApplicable);
+          if (plan.actions.length === 0) {
+            this.logger.warn(
+              `[repair-worker] no auto-applicable action for domainId=${job.domainId} (incident ${job.incidentId ?? 'n/a'}) — left for a person`,
+            );
+            await msg.ack();
+            continue;
+          }
+        }
+
         // Execute repair
         const result = await this.executor.executeRepair(job.domainId, plan, job.incidentId);
         this.logger.log(

@@ -1,10 +1,33 @@
 import { NestFactory } from '@nestjs/core';
-import { ValidationPipe } from '@nestjs/common';
+import { ConsoleLogger, Logger, ValidationPipe } from '@nestjs/common';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
-import type { Request, Response } from 'express';
+import type { Request, Response, NextFunction } from 'express';
+import * as express from 'express';
+import cors from 'cors';
 import { AppModule } from './app.module';
 import { API_PREFIX } from './common/api-prefix';
 import { RedisIoAdapter } from './adapters/redis-io.adapter';
+import { apiVersionMiddleware } from './common/api-version.middleware';
+import { ApiVersionExceptionFilter } from './common/api-version.exception-filter';
+import { BodyLimitExceptionFilter } from './common/body-limit.exception-filter';
+
+// Nest's default logger emits DEBUG and VERBOSE lines too. Under steady
+// background cycles (the 8s email-sync poll) that floods stdout and disk,
+// so production log volume is gated by LOG_LEVEL (default 'log'):
+//   LOG_LEVEL=error|warn|log|debug|verbose
+class LevelGatedLogger extends ConsoleLogger {
+  constructor(private readonly threshold: number) { super(); }
+  // Nest ranks: error/warn=1, log=2, debug=3, verbose=4.
+  debug(message: unknown, ...optionalParams: unknown[]): void {
+    if (this.threshold >= 3) super.debug(message, ...optionalParams);
+  }
+  verbose(message: unknown, ...optionalParams: unknown[]): void {
+    if (this.threshold >= 4) super.verbose(message, ...optionalParams);
+  }
+}
+const LOG_LEVELS: Record<string, number> = { error: 1, warn: 1, log: 2, debug: 3, verbose: 4 };
+const logLevel = (process.env.LOG_LEVEL ?? 'log').toLowerCase();
+Logger.overrideLogger(new LevelGatedLogger(LOG_LEVELS[logLevel] ?? LOG_LEVELS.log));
 
 // Fix MaxListenersExceededWarning: the Node.js default is 10. Socket.IO clients
 // that reconnect (e.g. behind a proxy with short timeouts) add new listeners each
@@ -35,10 +58,43 @@ async function bootstrap() {
     process.exit(1);
   }
 
-  // `rawBody` keeps the bytes Stalwart signed. The webhook signature is an
-  // HMAC over the request body as it arrived; re-serializing the parsed JSON
-  // changes the bytes, so a correctly signed webhook would not match.
-  const app = await NestFactory.create(AppModule, { rawBody: true });
+  // `rawBody` stashes the raw bytes Stalwart signed. The webhook signature is
+  // an HMAC over the request body as it arrived; re-serializing the parsed
+  // JSON changes the bytes, so a correctly signed webhook would not match.
+  //
+  // Nest's built-in parser runs at a fixed 100kb limit, which caps function
+  // code, request bodies and responses well below what real workloads need
+  // (a bundled function is ~1MB, a driver document is larger still). So the
+  // body parsers are registered here, at a raised limit, with a `verify`
+  // hook that stashes `req.rawBody` — the bytes, not the re-serialized JSON.
+  // Every parser is content-type gated, so only the one that matches a given
+  // request consumes it; the rest pass through untouched.
+  const BODY_LIMIT = process.env.BODY_PARSER_LIMIT ?? '10mb';
+  const stashRaw = (req: Request, _res: Response, buf: Buffer) => {
+    (req as { rawBody?: Buffer }).rawBody = buf;
+  };
+  const app = await NestFactory.create(AppModule, { bodyParser: false });
+  app.use(express.json({ limit: BODY_LIMIT, verify: stashRaw }));
+  app.use(express.urlencoded({ limit: BODY_LIMIT, extended: true, verify: stashRaw }));
+  // text/plain reaches the body as a string (a function may send non-JSON).
+  app.use(express.text({ limit: BODY_LIMIT, verify: stashRaw }));
+  // Binary reaches the body as raw bytes; `req.rawBody` holds the exact
+  // bytes, so a function can base64 them losslessly.
+  //
+  // multipart/* is deliberately NOT here: a file upload (the BIMI logo, a
+  // driver document) is multipart/form-data, and Nest's multer FileInterceptor
+  // parses it off the raw stream. A global raw parser that also claimed
+  // `multipart/*` drained the stream first, so multer met an already-ended
+  // body and every upload failed with "Multipart: Unexpected end of form".
+  // The functions' public route — the only caller that wants raw multipart
+  // bytes — reads its own stream instead (see FunctionsPublicController).
+  app.use(
+    express.raw({
+      limit: BODY_LIMIT,
+      type: ['application/octet-stream', 'application/pdf', 'image/*'],
+      verify: stashRaw,
+    }),
+  );
 
   // Serve the one-line installer at the root so `curl …/install.sh` works
   // outside the api/v1 prefix. It is the GUIDED one — the script at the
@@ -60,6 +116,28 @@ async function bootstrap() {
     exclude: ['metrics'],
   });
 
+  // Every answer carries the version of the API it came from, so a client
+  // whose routes have moved can say "update the CLI" instead of guessing.
+  //
+  // A middleware on the raw response (not a Nest interceptor): a guard
+  // 404 throws before the handler pipeline an interceptor would ride on,
+  // and that is exactly the failure this header exists to explain. The
+  // exception filter adds the mismatch header on 4xx when the client named
+  // the major it targets; the response body stays the framework's own.
+  if (!process.env.API_BUILD_STAMP) {
+    process.env.API_BUILD_STAMP = new Date().toISOString();
+  }
+  const apiVersion = process.env.API_VERSION ?? '1';
+  const buildStamp = process.env.API_BUILD_STAMP;
+  app.use(apiVersionMiddleware(apiVersion, buildStamp));
+  // The version filter owns the version-mismatch header on 4xx. The body
+  // limit filter is a catch-all that sits ahead of it: it turns the 413 a
+  // too-large body earns into the limit + the way under it, and hands every
+  // other HttpException straight back to the version filter, unchanged.
+  const versionFilter = new ApiVersionExceptionFilter(apiVersion);
+  app.useGlobalFilters(versionFilter);
+  app.useGlobalFilters(new BodyLimitExceptionFilter(BODY_LIMIT, versionFilter));
+
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,
@@ -70,17 +148,32 @@ async function bootstrap() {
 
   // CORS — allow a comma-separated list of origins (e.g.
   // "https://deploy.fidscript.com,https://app.deploy.fidscript.com") so the
-  // dashboard works whether it's served at the root domain or the app. alias.
-  // Falls back to '*' if unset (dev only). '*' is incompatible with credentials,
-  // so when CORS_ORIGIN is '*' we explicitly disable credentials.
+  // dashboard works whether it's served at the root domain or the app.
+  // alias. Falls back to '*' if unset (dev only). '*' is incompatible with
+  // credentials, so when CORS_ORIGIN is '*' we explicitly disable credentials.
+  //
+  // The public-functions surface is EXCLUDED from this platform-wide CORS:
+  // each function carries its own `publicCors` allow-list, and that route
+  // emits its own headers. Letting the global middleware also answer a
+  // preflight on that path would emit a second Access-Control-Allow-Origin
+  // and the browser would reject the response outright.
   const corsOriginRaw = process.env.CORS_ORIGIN?.trim();
   const corsOrigin = corsOriginRaw && corsOriginRaw !== '*'
     ? corsOriginRaw.split(',').map((o) => o.trim()).filter(Boolean)
     : '*';
   const corsCredentials = corsOrigin !== '*';
-  app.enableCors({
-    origin: corsOrigin,
-    credentials: corsCredentials,
+  // req.path always carries the leading slash; API_PREFIX does not —
+  // without this, the check never matches and the global middleware
+  // answers the public-function preflights itself (E1: no
+  // Access-Control-Allow-Origin on OPTIONS).
+  const publicFunctionsPath = `/${API_PREFIX}/public/functions`;
+  const globalCors = cors({ origin: corsOrigin, credentials: corsCredentials });
+  // The public-functions route owns its CORS per-function (its publicCors
+  // allow-list), so bypass the platform-wide CORS on that path; two owners
+  // emitting Access-Control-Allow-Origin would make the browser reject it.
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (req.path.startsWith(publicFunctionsPath)) return next();
+    return globalCors(req, res, next);
   });
 
   const config = new DocumentBuilder()

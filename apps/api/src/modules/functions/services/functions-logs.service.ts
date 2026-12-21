@@ -21,13 +21,18 @@ export class FunctionsLogsService {
     const func = await this.prisma.function.findFirst({ where: { id: functionId, projectId } });
     if (!func) throw new NotFoundException('Function not found');
 
+    // The query param arrives as a STRING. `limit + 1` on a string is
+    // concatenation ("3" + 1 = "31"), and Prisma rejects a non-number
+    // `take` — which is what 500ed this endpoint on every call since
+    // round 4.
+    const pageSize = Math.max(1, Math.min(Number(limit) || 50, 100));
     const logs = await this.prisma.functionLog.findMany({
       where: { functionId },
       orderBy: { createdAt: 'desc' },
-      take: limit + 1,
+      take: pageSize + 1,
       ...(cursor && { cursor: { id: cursor }, skip: 1 }),
     });
-    const hasMore = logs.length > limit;
+    const hasMore = logs.length > pageSize;
     if (hasMore) logs.pop();
     return { logs: logs.reverse(), nextCursor: hasMore ? logs[logs.length - 1]?.id : null };
   }

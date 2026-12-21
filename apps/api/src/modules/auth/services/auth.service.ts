@@ -87,12 +87,22 @@ export class AuthService {
   }
 
   async refreshToken(token: string) {
-    const { user, oldSession } = await this.authToken.refreshToken(token);
-    const sess = await this.session.createSession(
-      user.id,
-      oldSession?.ipAddress ?? undefined,
-    );
-    return this.session.buildAuthResponse(user, sess);
+    const { user, session } = await this.authToken.refreshToken(token);
+    // The same session — its window has been slid forward, nothing was
+    // revoked or recreated. A fresh access token for it, and the caller's
+    // existing refresh token keeps working until the session's new expiry.
+    const access = this.session.accessTokenFor(user, session.id);
+    return {
+      user: {
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        role: user.role,
+      },
+      accessToken: access,
+      refreshToken: token,
+      expiresIn: this.session.accessTtlSeconds,
+    };
   }
 
   createSession(userId: string, ip?: string, ua?: string) {

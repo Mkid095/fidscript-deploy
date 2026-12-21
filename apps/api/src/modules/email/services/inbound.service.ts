@@ -166,7 +166,7 @@ export class EmailInboundService {
           subject: row?.subject?.startsWith('Fwd:') ? row.subject : `Fwd: ${row?.subject ?? payload.subject}`,
           text: row?.textBody || `[Forwarded from ${payload.to}] ${payload.subject}`,
           html: row?.htmlBody ?? undefined,
-        },
+        }, undefined, { enforceActive: false },
       );
       await this.eventService.emit('email.alias_forwarded', projectId, {
         messageId: emailMessageId, kind: 'external', address: target.address,

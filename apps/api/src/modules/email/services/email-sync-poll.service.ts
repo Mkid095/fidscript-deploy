@@ -18,6 +18,22 @@ const BATCH_SIZE = 100;
 export class EmailSyncPollService {
   private readonly logger = new Logger(EmailSyncPollService.name);
 
+  /**
+   * Last-seen `Email/queryChanges` change-set per account (id → seen set).
+   *
+   * This Stalwart build ignores `sinceState`: whatever the committed cursor
+   * is, `Email/queryChanges` re-reports the entire mailbox under `added`
+   * with an unchanged `newQueryState` (verified live: passing the committed
+   * state or '' both return the same full list). Without this memo, every
+   * poll cycle re-fetched, re-upserted and re-broadcast the whole mailbox.
+   * The memo lets a cycle process ONLY ids that are new since the previous
+   * one; when the set is unchanged the cycle is a no-op. The memo is
+   * in-memory — after an API restart the first cycle re-processes the
+   * mailbox once (idempotent upsert + broadcast), which matches the
+   * pre-existing restart behavior.
+   */
+  private readonly seen = new Map<string, Set<string>>();
+
   constructor(
     private stalwart: StalwartJmapService,
     private state: EmailSyncStateService,
@@ -26,40 +42,53 @@ export class EmailSyncPollService {
     private messageStore: EmailSyncMessageStoreService,
   ) {}
 
-  /** Run a single poll cycle for one Stalwart account. */
-  async pollAccount(accountId: string): Promise<void> {
+  /**
+   * Run a single poll cycle for one Stalwart account.
+   *
+   * Returns `didWork` — true when at least one email was new since the
+   * previous cycle. The pull loop uses it to back off idle accounts.
+   */
+  async pollAccount(accountId: string): Promise<{ didWork: boolean }> {
     const existingCursor = await this.state.getCursor(accountId);
     if (!existingCursor) {
       await this.state.seedCursor(accountId);
       this.logger.debug(`Skipping initial poll for ${accountId} — cursor seeded`);
-      return;
+      return { didWork: false };
     }
 
     const changesResult = await this.fetchChanges(accountId, existingCursor.lastState);
     if (!changesResult) {
       this.logger.warn(`Email/queryChanges returned no result for account ${accountId}`);
-      return;
+      return { didWork: false };
     }
 
-    const { newState, createdIds, updatedIds } = changesResult;
-    const allChangedIds = [...createdIds, ...updatedIds];
-    if (allChangedIds.length === 0) {
-      await this.state.recordEmptyPoll(accountId);
-      return;
+    const { newState, createdIds } = changesResult;
+    const allChangedIds = [...createdIds];
+    const prev = this.seen.get(accountId);
+    // The server re-reports the full mailbox every cycle (sinceState is
+    // ignored), so only ids unseen in the previous cycle are new mail.
+    const freshIds = prev ? allChangedIds.filter((id) => !prev.has(id)) : allChangedIds;
+    this.seen.set(accountId, new Set(allChangedIds));
+
+    if (freshIds.length === 0) {
+      if (allChangedIds.length === 0) {
+        await this.state.recordEmptyPoll(accountId);
+      }
+      return { didWork: false };
     }
 
-    this.logger.debug(`Account ${accountId}: ${createdIds.length} new, ${updatedIds.length} updated`);
-
-    const emails = await this.fetchEmails(accountId, allChangedIds);
+    this.logger.log(`Account ${accountId}: ${freshIds.length} new email(s) → syncing`);
+    const emails = await this.fetchEmails(accountId, freshIds);
     if (emails) {
-      await this.processEmails(accountId, emails, createdIds);
+      await this.processEmails(accountId, emails, freshIds);
     }
     await this.state.commitState(accountId, newState);
-    this.logger.log(`Account ${accountId}: synced ${allChangedIds.length} emails → state=${newState}`);
+    this.logger.log(`Account ${accountId}: synced ${freshIds.length} emails → state=${newState}`);
+    return { didWork: true };
   }
 
   private async fetchChanges(accountId: string, sinceState: string): Promise<{
-    newState: string; createdIds: string[]; updatedIds: string[];
+    newState: string; createdIds: string[];
   } | null> {
     const changesResp = await this.stalwart.jmapCall([
       ['Email/queryChanges', { accountId, sinceState, maxChanges: BATCH_SIZE, fetchRecords: false }, '0'],
@@ -79,7 +108,6 @@ export class EmailSyncPollService {
     return {
       newState: raw.newQueryState ?? '',
       createdIds: parseIds(raw.added),
-      updatedIds: [],
     };
   }
 

@@ -1,4 +1,4 @@
-import { IsString, IsOptional, IsBoolean, IsNumber, IsObject } from 'class-validator';
+import { IsString, IsOptional, IsBoolean, IsNumber, IsObject, IsArray } from 'class-validator';
 
 export class CreateCronJobDto {
   @IsString()
@@ -17,7 +17,28 @@ export class CreateCronJobDto {
 
   @IsString()
   @IsOptional()
+  httpMethod?: string;
+
+  /** Extra headers the http action sends, as `{ key, value }[]`. */
+  @IsArray()
+  @IsOptional()
+  httpHeaders?: Array<{ key: string; value: string }>;
+
+  @IsString()
+  @IsOptional()
   functionId?: string;
+
+  @IsString()
+  @IsOptional()
+  actionType?: string;
+
+  @IsObject()
+  @IsOptional()
+  emailConfig?: Record<string, unknown>;
+
+  @IsObject()
+  @IsOptional()
+  queueConfig?: Record<string, unknown>;
 
   @IsObject()
   @IsOptional()
@@ -59,7 +80,28 @@ export class UpdateCronJobDto {
 
   @IsString()
   @IsOptional()
+  httpMethod?: string;
+
+  /** Extra headers the http action sends, as `{ key, value }[]`. */
+  @IsArray()
+  @IsOptional()
+  httpHeaders?: Array<{ key: string; value: string }>;
+
+  @IsString()
+  @IsOptional()
   functionId?: string;
+
+  @IsString()
+  @IsOptional()
+  actionType?: string;
+
+  @IsObject()
+  @IsOptional()
+  emailConfig?: Record<string, unknown>;
+
+  @IsObject()
+  @IsOptional()
+  queueConfig?: Record<string, unknown>;
 
   @IsObject()
   @IsOptional()

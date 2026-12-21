@@ -49,12 +49,14 @@ export class ShellRunnerService implements OnModuleDestroy {
 
       let output = '';
       let settled = false;
+      let timedOut = false;
       // A chunk can end in the middle of a line, so the tail is held back
       // until the next chunk or the end of the stream.
       let pending = '';
 
       const timer = opts?.timeout
         ? setTimeout(() => {
+            timedOut = true;
             this.logger.warn(`Command timed out after ${opts.timeout}ms: ${cmd}`);
             this.killGroup(child);
           }, opts.timeout)
@@ -88,6 +90,14 @@ export class ShellRunnerService implements OnModuleDestroy {
         if (timer) clearTimeout(timer);
         this.running.delete(child);
         if (pending.trim()) onLine(pending);
+        if (timedOut) {
+          // The timeout is a fact about the build, and it belongs in the log
+          // a debugger reads — not buried in the API's own logs.
+          const message = `Command timed out after ${Math.round((opts?.timeout ?? 0) / 1000)}s and was stopped`;
+          onLine(`[timeout] ${message}`);
+          reject(new Error(message));
+          return;
+        }
         if (code === 0) {
           resolve(output);
         } else {

@@ -5,9 +5,11 @@
  */
 import {
   Injectable,
+  Logger,
   NotFoundException,
   BadRequestException,
   InternalServerErrorException,
+  ConflictException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '@/prisma/prisma.service';
@@ -22,6 +24,8 @@ import * as crypto from 'crypto';
 
 @Injectable()
 export class MailboxCrudService {
+  private readonly logger = new Logger(MailboxCrudService.name);
+
   constructor(
     private prisma: PrismaService,
     private configService: ConfigService,
@@ -39,6 +43,31 @@ export class MailboxCrudService {
     const existing = await this.prisma.emailMailbox.findFirst({ where: { domainId: domain.id, localPart: dto.localPart } });
     if (existing) throw new BadRequestException('Mailbox already exists on this domain');
 
+    // The mail server keeps ONE account per address, but the platform's
+    // mailbox rows are per project. This address may already be a mailbox
+    // under a DIFFERENT project's row for the same domain name — the check
+    // above (scoped to this project) will not see it. Look across every
+    // project's row for this domain and say precisely where it lives, so the
+    // operator is told "it exists on project X" instead of getting an opaque
+    // server error.
+    const otherDomainRows = await this.prisma.emailDomain.findMany({ where: { domain: dto.domain } });
+    const foreignIds = otherDomainRows.filter((d) => d.id !== domain.id).map((d) => d.id);
+    if (foreignIds.length) {
+      const foreign = await this.prisma.emailMailbox.findFirst({
+        where: { domainId: { in: foreignIds }, localPart: dto.localPart },
+        include: { domain: { select: { projectId: true } } },
+      });
+      if (foreign) {
+        const owner = foreign.domain.projectId;
+        throw new ConflictException(
+          `Mailbox ${dto.localPart}@${dto.domain} already exists — it is linked to a mailbox row on ` +
+            `project ${owner}. The mail server has one account per address, so it cannot be created ` +
+            `here. Use that mailbox (or reset its password from its owning project), or delete the ` +
+            `existing mailbox first.`,
+        );
+      }
+    }
+
     // The password is the mailbox's credential, not the platform's. The
     // person may bring their own — the server keeps it, hashed, and the
     // platform keeps no copy at all; or the platform mints one, which is
@@ -53,7 +82,13 @@ export class MailboxCrudService {
     try {
       const account = await this.stalwartAccount.createAccount(fullEmail, password, dto.name, dto.quotaMb);
       stalwartAccountId = account.id;
-    } catch {
+    } catch (err) {
+      // "The address already exists on the mail server" is actionable, not a
+      // server fault — surface it verbatim instead of hiding it behind a 500.
+      if (err instanceof ConflictException) throw err;
+      this.logger.error(
+        `Stalwart account create for ${fullEmail} failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
       throw new InternalServerErrorException('Failed to create mailbox on mail server');
     }
 
@@ -150,8 +185,15 @@ export class MailboxCrudService {
         select: { name: true },
       });
       const domain = fullEmail.split('@')[1];
+      // The webmail door the instructions point at: an explicit
+      // WEBMAIL_BASE_URL (a first-level host with its own certificate)
+      // wins over deriving from PLATFORM_DOMAIN, which is the deploy.*
+      // family and would mint a two-level host with no certificate.
+      const explicitBase = this.configService.get<string>('WEBMAIL_BASE_URL', '').trim();
       const platformDomain = this.configService.get<string>('PLATFORM_DOMAIN', 'fidscript.com');
-      const webmailUrl = `https://webmail.${platformDomain}`;
+      const webmailUrl = explicitBase
+        ? explicitBase.replace(/\/+$/, '')
+        : `https://webmail.${platformDomain}`;
       const holderName = (await this.prisma.emailMailbox.findUnique({
         where: { id: mailboxId },
         select: { name: true },
@@ -171,6 +213,9 @@ export class MailboxCrudService {
         text: `A new email account has been created for you: ${fullEmail}.\n\n` +
           `Sign in at ${webmailUrl} with ${fullEmail} and the password your administrator set for you — ` +
           'it was shown to them once. Set your own password from there, and you will keep using it.\n\n' +
+          'If you send mail on this domain by API: emails from a fresh domain may land in your ' +
+          "users' spam folders at first. In your application's copy, tell them to check their spam " +
+          'folder and mark the message "Not spam" — that is what trains delivery to move into the inbox.\n\n' +
           '— the Fidscript platform',
       });
       if (result.status === 'sent') return { sent: true };
@@ -355,6 +400,15 @@ function onboardingEmailHtml(ctx: {
               The password is a one-time screen secret, and the mailbox's credential — not your Fidscript
               account's, not the domain's, not the server's.
             </p>
+
+            <div style="margin-top:20px;padding:14px 16px;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;">
+              <div style="font-size:12px;font-weight:600;color:#92400e;">If you send mail on this domain by API</div>
+              <p style="margin:6px 0 0;font-size:12px;line-height:1.6;color:#a16207;">
+                Emails sent from a fresh domain may land in your users' spam folders at first.
+                In your application's copy, tell them to check their spam folder and mark the
+                message “Not spam” — that is what trains delivery to move into the inbox.
+              </p>
+            </div>
           </td></tr>
           <tr><td style="padding:16px 32px;background:#fafafa;border-top:1px solid #e4e4e7;font-size:11px;color:#71717a;">
             ${project} · ${domain} · Fidscript Email

@@ -7,6 +7,7 @@ import { DomainCloudflareAutoService } from '@/modules/domains/services/domain-c
 import { DomainCleanupService } from '@/modules/domains/services/domain-cleanup.service';
 import { DomainListService } from './domain-list.service';
 import { DomainAccessService } from './domain-access.service';
+import { PlatformHostnamesService } from './platform-hostnames.service';
 import { reservedHostReason } from './reserved-hosts';
 import { AddDomainDto } from '@/modules/domains/dto/add-domain.dto';
 
@@ -23,6 +24,7 @@ export class DomainAddService {
     private listService: DomainListService,
     private access: DomainAccessService,
     private configService: ConfigService,
+    private hostnames: PlatformHostnamesService,
   ) {
     this.platformDomain = this.configService.get<string>('PLATFORM_DOMAIN', 'apps.local');
   }
@@ -216,16 +218,12 @@ export class DomainAddService {
   /**
    * The host the project's application is published on.
    *
-   * Traefik publishes every project at `{slug}.apps.{domain}`, so this is
+   * Traefik publishes every project at `{slug}.{domain}`, so this is
    * where a CNAME for the project's own domain has to point — the domain's
    * first label is not it (`app.example.com` says nothing about `fidscript`).
    */
   private async targetHost(projectId: string): Promise<string> {
-    const project = await this.prisma.project.findUnique({
-      where: { id: projectId },
-      select: { slug: true },
-    });
-    return `${project?.slug ?? 'app'}.apps.${this.platformDomain}`;
+    return this.hostnames.platformHost(projectId);
   }
 
   getDnsInstructions(domain: string, targetHost: string, isApex: boolean) {

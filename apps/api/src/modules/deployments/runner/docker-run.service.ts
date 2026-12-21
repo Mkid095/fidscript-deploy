@@ -5,6 +5,7 @@ import { DockerLifecycleService } from './docker-lifecycle.service';
 import { DockerBuildArgsService } from './docker-build-args.service';
 import { DockerCommandService } from './docker-command.service';
 import { deploymentContainerName } from './container-name';
+import { PlatformHostnamesService } from '@/modules/domains/services/platform-hostnames.service';
 
 export interface DeployResult {
   containerId: string;
@@ -23,6 +24,7 @@ export class DockerRunService {
     private lifecycle: DockerLifecycleService,
     private buildArgs: DockerBuildArgsService,
     private cmd: DockerCommandService,
+    private hostnames: PlatformHostnamesService,
   ) {}
 
   async deployContainer(opts: {
@@ -39,6 +41,26 @@ export class DockerRunService {
     memoryLimitMb?: number;
     /** The project's own CPU ceiling (millicpus); absent means the platform default. */
     cpuLimitMillicpu?: number;
+    /**
+     * Blue-green: start the container INVISIBLE to the edge (no router
+     * labels) so it runs next to production without a second router on
+     * the same host. The flip, not this start, is what routes it.
+     */
+    exposeRoute?: boolean;
+    /** The container's role label: 'candidate' or 'production'. */
+    role?: 'candidate' | 'production';
+    /**
+     * Blue-green verification gate, first half: runs after the container
+     * has started and BEFORE the health wait — the expand-phase migration
+     * has to land before the new version's readiness is judged. A throw
+     * fails the deployment; production is untouched.
+     */
+    beforeHealth?: (containerName: string, addLog: (line: string) => void) => Promise<void>;
+    /**
+     * Blue-green verification gate, second half: runs once the container is
+     * healthy — the operator's smoke test. A throw fails the deployment.
+     */
+    afterHealth?: (containerName: string, addLog: (line: string) => void) => Promise<void>;
   }): Promise<DeployResult> {
     const {
       imageTag,
@@ -52,11 +74,8 @@ export class DockerRunService {
     const port = opts.port ?? profile.defaultPort;
     const startTime = Date.now();
     const containerName = deploymentContainerName(projectSlug, deploymentId);
-    const platformDomain = this.configService.get<string>(
-      'PLATFORM_DOMAIN',
-      'apps.local',
-    );
-    const domain = `${projectSlug}.apps.${platformDomain}`;
+    const domain = this.hostnames.defaultHost(projectSlug);
+    const candidate = opts.exposeRoute === false;
     const logs: string[] = [];
     const addLog = (l: string) => {
       logs.push(l);
@@ -72,19 +91,38 @@ export class DockerRunService {
         envVars,
         profile,
         domain,
+        // A generated first-level host, covered by the platform's wildcard
+        // cert — answered by the entrypoint's defaultCertificate, no
+        // per-host ACME issuance.
+        wildcardDomain: true,
         port,
         memoryLimitMb: opts.memoryLimitMb,
         cpuLimitMillicpu: opts.cpuLimitMillicpu,
+        exposeRoute: opts.exposeRoute,
+        role: candidate ? 'candidate' : 'production',
       });
       addLog(`[runner] Starting container: ${containerName}`);
-      if (profile.requiresRoute)
+      if (candidate)
+        addLog(
+          `[runner] Candidate started UNROUTED — ${domain} still serves the previous version until the flip`,
+        );
+      else if (profile.requiresRoute)
         addLog(`[runner] Route: https://${domain} → port ${port}`);
       else
         addLog(
           `[runner] No route (${profile.label} does not require HTTP routing)`,
         );
       this.cmd.execDocker(runArgs);
+      if (opts.beforeHealth) {
+        // The gate's first half: before the candidate's readiness is
+        // judged, the expand phase may still land — and a crash loop is
+        // cheaper to call out now than after the health deadline.
+        await opts.beforeHealth(containerName, addLog);
+      }
       await this.assertContainerHealthy(opts, containerName, addLog);
+      if (opts.afterHealth) {
+        await opts.afterHealth(containerName, addLog);
+      }
       const deploymentUrl = profile.requiresRoute ? `https://${domain}` : '';
       return {
         containerId: containerName,
@@ -132,11 +170,7 @@ export class DockerRunService {
     } = opts;
     const port = opts.port ?? profile.defaultPort;
     const containerName = deploymentContainerName(projectSlug, deploymentId);
-    const platformDomain = this.configService.get<string>(
-      'PLATFORM_DOMAIN',
-      'apps.local',
-    );
-    const domain = `${projectSlug}.apps.${platformDomain}`;
+    const domain = this.hostnames.defaultHost(projectSlug);
     const startTime = Date.now();
     const logs: string[] = [];
     const addLog = (l: string) => {
@@ -158,6 +192,7 @@ export class DockerRunService {
         envVars,
         profile,
         domain,
+        wildcardDomain: true,
         port,
         memoryLimitMb: opts.memoryLimitMb,
         cpuLimitMillicpu: opts.cpuLimitMillicpu,
@@ -241,7 +276,7 @@ export class DockerRunService {
   restart(containerName: string) {
     return this.lifecycle.restart(containerName);
   }
-  stop(containerName: string) {
-    return this.lifecycle.stop(containerName);
+  stop(containerName: string, timeoutSeconds?: number) {
+    return this.lifecycle.stop(containerName, timeoutSeconds);
   }
 }

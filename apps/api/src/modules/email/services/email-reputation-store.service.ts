@@ -52,6 +52,18 @@ export class EmailReputationStoreService {
     });
   }
 
+  /**
+   * Manually pause/resume sending for a domain (reversible admin control).
+   * Upsert so it works even before the first reputation row exists.
+   */
+  async setSendingPaused(domainId: string, paused: boolean): Promise<void> {
+    await this.prisma.emailDomainReputation.upsert({
+      where: { domainId },
+      create: { domainId, sendingPaused: paused },
+      update: { sendingPaused: paused },
+    });
+  }
+
   /** Get the warmup row (daily-limit ramp for new domains). */
   async getWarmupDailyLimit(domainId: string): Promise<number> {
     const row = await this.prisma.emailWarmup.findUnique({ where: { domainId } });
@@ -72,7 +84,7 @@ export class EmailReputationStoreService {
     const domain = await this.prisma.emailDomain.findUnique({ where: { id: domainId } });
     if (!domain) return;
 
-    const [deliveryCount, bounceCount, complaintCount] = await Promise.all([
+    const [deliveryCount, bounceCount, complaintCount, engagementEvents] = await Promise.all([
       this.prisma.emailDeliveryAttempt.count({
         where: { message: { senderIdentity: { domainId } }, status: { in: ['sent', 'delivered'] } },
       }),
@@ -86,6 +98,14 @@ export class EmailReputationStoreService {
       this.prisma.emailSuppression.count({
         where: { domainId, reason: 'COMPLAINT', createdAt: { gte: since } },
       }),
+      // Engagement is a project-scope proxy (open + click events over 30 days,
+      // not yet joinable per-domain through the message without an extra query
+      // on the hot path). Capped at 100 — one message can be opened/clicked
+      // more than once. It is stored for dashboards; it is not yet part of
+      // the 100 − 0.4·bounce − 0.6·complaint score.
+      this.prisma.emailTrackingEvent.count({
+        where: { type: { in: ['open', 'click'] }, projectId, createdAt: { gte: since } },
+      }),
     ]);
 
     const total = deliveryCount + bounceCount + delta.delivered;
@@ -94,7 +114,7 @@ export class EmailReputationStoreService {
     const bounceRate = (bounceCount + delta.bounced) / total * 100;
     const complaintRate = (complaintCount + delta.complained) / total * 100;
     const deliveryRate = (deliveryCount + delta.delivered) / total * 100;
-    const engagementRate = 0;
+    const engagementRate = Math.min(100, (engagementEvents / total) * 100);
 
     const reputationScore = Math.max(0, 100 - (bounceRate * 0.4) - (complaintRate * 0.6));
     const tier = this.computeTier(reputationScore, bounceRate, complaintRate);

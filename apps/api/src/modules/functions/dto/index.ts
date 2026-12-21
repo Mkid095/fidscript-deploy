@@ -99,6 +99,30 @@ export class UpdateFunctionDto {
   @IsOptional()
   @IsString()
   currentVersion?: string;
+
+  /** The export the runtime invokes, e.g. `index.handler`. */
+  @ApiPropertyOptional({ example: 'index.handler' })
+  @IsOptional()
+  @IsString()
+  entryPoint?: string;
+}
+
+export class PublicAccessFunctionDto {
+  /** Enable or disable the function's public URL. */
+  @IsBoolean()
+  isPublic!: boolean;
+
+  /** The bearer token that gates the public URL. Omit → the platform mints one. */
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  publicToken?: string;
+
+  /** Comma-separated CORS origins the public route allows (or "*"). */
+  @ApiPropertyOptional({ example: 'https://app.example.com,https://m.example.com' })
+  @IsOptional()
+  @IsString()
+  publicCors?: string;
 }
 
 export class DeployFunctionDto {

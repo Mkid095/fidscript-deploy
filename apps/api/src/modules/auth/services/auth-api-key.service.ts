@@ -87,7 +87,7 @@ export class AuthApiKeyService {
     await this.eventService.emit('identity.api_key.revoked', null, { name: apiKey.name, apiKeyId: keyId });
   }
 
-  async validateApiKey(key: string): Promise<{ userId: string; permissions: string[] } | null> {
+  async validateApiKey(key: string): Promise<{ userId: string; keyId: string; permissions: string[] } | null> {
     // A key with no expiry is valid for ever, so the lookup has to include
     // the NULL rows — `expiresAt > now()` excludes them, which made every
     // non-expiring key unusable.
@@ -101,7 +101,7 @@ export class AuthApiKeyService {
           where: { id: apiKey.id },
           data: { lastUsedAt: new Date() },
         });
-        return { userId: apiKey.userId, permissions: (apiKey.permissions ?? []) as string[] };
+        return { userId: apiKey.userId, keyId: apiKey.id, permissions: (apiKey.permissions ?? []) as string[] };
       }
     }
     return null;

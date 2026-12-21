@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '@/prisma/prisma.service';
 import { EventService } from '@/modules/events/event.service';
 import { DomainChecksService } from './domain-checks.service';
+import { DomainRepairQueueService } from './domain-repair-queue.service';
 import { VerificationReason, DomainGoneError } from './domain-reconciliation-queue.service';
 import { createHash } from 'crypto';
 
@@ -60,6 +61,7 @@ export class DomainReconciliationService {
     private prisma: PrismaService,
     private eventService: EventService,
     private checks: DomainChecksService,
+    private repairQueue: DomainRepairQueueService,
   ) {}
 
   // ── Public entry point ──────────────────────────────────────────────────────
@@ -339,7 +341,7 @@ export class DomainReconciliationService {
           ? `${domain.domain}: ${incidentType.replace('_', ' ')}`
           : `${domain.domain}: degraded health (score ${result.score})`;
 
-      await this.prisma.domainIncident.create({
+      const incident = await this.prisma.domainIncident.create({
         data: {
           domainId: domain.id,
           type: incidentType,
@@ -348,6 +350,25 @@ export class DomainReconciliationService {
           status: 'open',
         },
       });
+
+      // The detection side and the repair side must never disagree about
+      // what just went wrong: the moment an incident opens, the repair
+      // queue gets a job for it. The worker plans it and runs whatever the
+      // plan marks auto-applicable — for a routing failure that is the
+      // platform-side re-link + router re-sync, so an orphaned customer
+      // domain heals itself on the next check instead of waiting for a
+      // person to notice a panel that had been saying "healthy".
+      if (incidentType === 'routing_failure') {
+        await this.repairQueue
+          .enqueue(domain.id, incident.id, incidentType, 'incident')
+          .catch((err) => {
+            this.logger.warn(
+              `[reconcile] could not enqueue auto-repair for ${domain.id}: ${
+                err instanceof Error ? err.message : String(err)
+              }`,
+            );
+          });
+      }
 
       await this.emit(domain.id, domain.projectId, 'domains.incident.opened', {
         domain: domain.domain,

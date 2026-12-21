@@ -81,4 +81,33 @@ describe('the run arguments', () => {
     expect(args[args.indexOf('--security-opt') + 1]).toBe('no-new-privileges');
     expect(args).toContain('fidscript-app');
   });
+
+  it('carries the host router on a production container, labelled production', () => {
+    const args = service.buildRunArgs({ ...base, role: 'production' });
+    expect(args).toContain('traefik.enable=true');
+    expect(args.join(' ')).toContain(
+      'traefik.http.routers.fidscript-soostori-deployment-1.rule=Host(`soostori.apps.fidscript.com`)',
+    );
+    expect(args).toContain('fidscript.role=production');
+  });
+
+  it('starts a candidate UNROUTED: no traefik labels at all, labelled candidate', () => {
+    const args = service.buildRunArgs({ ...base, exposeRoute: false, role: 'candidate' });
+    // Invisible to the edge: with exposedByDefault off, no traefik.enable
+    // means no router, and no second router on the host means no flap.
+    expect(args).not.toContain('traefik.enable=true');
+    expect(args.join(' ')).not.toContain('traefik.http.routers.');
+    // The security envelope and the network still bind: an unrouted
+    // candidate runs exactly where a production one would.
+    expect(args).toContain('--read-only');
+    expect(args).toContain('fidscript-app');
+    expect(args).toContain('fidscript.role=candidate');
+  });
+
+  it('leaves an unrouted worker unrouted for good', () => {
+    const worker = getProfile('WORKER');
+    const args = service.buildRunArgs({ ...base, profile: worker, exposeRoute: false });
+    expect(args).not.toContain('traefik.enable=true');
+    expect(args.join(' ')).not.toContain('traefik.');
+  });
 });

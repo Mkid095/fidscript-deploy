@@ -26,7 +26,17 @@ export interface AddonManifest {
 /** Where the installer lives inside the API container. */
 export const INSTALLER_DIR = process.env.INSTALLER_DIR ?? '/opt/fidscript-deploy/installer';
 
-export const ADDONS_DIR = join(INSTALLER_DIR, 'addons');
+/**
+ * Where the add-ons live. They moved out of `installer/addons/` into the
+ * repository's `applications/` directory (the repo root is one level above
+ * the installer), so the reader looks there first and falls back to the
+ * old path — a host on the older layout keeps working.
+ */
+export const ADDONS_DIR = ((): string => {
+  const repoRoot = join(INSTALLER_DIR, '..');
+  if (existsSync(join(repoRoot, 'applications'))) return join(repoRoot, 'applications');
+  return join(INSTALLER_DIR, 'addons');
+})();
 export const DOCKER_DIR = join(INSTALLER_DIR, 'docker');
 
 /**

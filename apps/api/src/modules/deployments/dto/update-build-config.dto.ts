@@ -153,4 +153,111 @@ export class UpdateBuildConfigDto {
   @Max(8000)
   @IsOptional()
   cpuLimitMillicpu?: number;
+
+  // ── Replacement doctrine (blue-green) ───────────────────────────────────
+  // How this project's versions replace each other in production. Read at
+  // deployment time: a switch changes the NEXT deployment, not the one in
+  // flight. "recreate" is today's hard cut; "blue_green" runs the next
+  // version as an unrouted candidate, verifies it in isolation, and flips
+  // the traffic in one step while the previous version is drained and kept
+  // for the rollback window.
+  @ApiPropertyOptional({
+    description:
+      'How versions replace each other in production: "recreate" (stop the old, start the new — downtime expected) or "blue_green" (verify a side-by-side candidate, then flip traffic with the previous version drained and kept).',
+    enum: ['recreate', 'blue_green'],
+  })
+  @IsIn(['recreate', 'blue_green'])
+  @IsOptional()
+  strategy?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Blue-green, expand phase: the command run inside the candidate against the shared database BEFORE its readiness is judged (add, never drop). A failure blocks the promotion; production is untouched. A rollback of the application never rolls this back — contracting is a later, deliberate deployment.',
+  })
+  @IsString()
+  @IsOptional()
+  migrateCommand?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Blue-green, smoke test: a command run inside the candidate after it is healthy ("the critical routes work"). A failure blocks the promotion.',
+  })
+  @IsString()
+  @IsOptional()
+  verifyCommand?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Blue-green: promote as soon as verification passes. False = the verified candidate holds at "awaiting promotion" until the owner presses Promote.',
+  })
+  @IsBoolean()
+  @IsOptional()
+  autoPromote?: boolean;
+
+  @ApiPropertyOptional({
+    description:
+      'Blue-green: how long in-flight connections on the drained previous version get to finish, in seconds (5–600).',
+  })
+  @IsNumber()
+  @Min(5)
+  @Max(600)
+  @IsOptional()
+  drainSeconds?: number;
+
+  @ApiPropertyOptional({
+    description:
+      'Blue-green: how long the drained previous version is kept for a fast rollback, in minutes (5–1440). Inside the window a rollback is a container start; after it, the stored image is re-run.',
+  })
+  @IsNumber()
+  @Min(5)
+  @Max(1440)
+  @IsOptional()
+  rollbackWindowMinutes?: number;
+
+  @ApiPropertyOptional({
+    description:
+      'Blue-green: automatically roll back when the new version breaks inside the verification window.',
+  })
+  @IsBoolean()
+  @IsOptional()
+  autoRollback?: boolean;
+
+  @ApiPropertyOptional({
+    description:
+      'Blue-green: the post-promotion watch window, in seconds (60–3600).',
+  })
+  @IsNumber()
+  @Min(60)
+  @Max(3600)
+  @IsOptional()
+  verificationWindowSeconds?: number;
+
+  @ApiPropertyOptional({
+    description:
+      'Blue-green: the 5xx share of the live host\'s requests (in percent, 1–90) above which the monitor calls the version broken.',
+  })
+  @IsNumber()
+  @Min(1)
+  @Max(90)
+  @IsOptional()
+  verificationErrorRatePct?: number;
+
+  @ApiPropertyOptional({
+    description:
+      'Blue-green: the minimum request count the 5xx verdict needs before it may fire (5–100000).',
+  })
+  @IsNumber()
+  @Min(5)
+  @Max(100000)
+  @IsOptional()
+  verificationMinSamples?: number;
+
+  @ApiPropertyOptional({
+    description:
+      'What host resource pressure does to a queued candidate: "wait" (hold, retry when the host recovers) or "fail" (record the reason).',
+    enum: ['wait', 'fail'],
+  })
+  @IsIn(['wait', 'fail'])
+  @IsOptional()
+  resourceGuard?: string;
 }

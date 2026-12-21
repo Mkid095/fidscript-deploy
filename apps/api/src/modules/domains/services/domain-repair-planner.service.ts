@@ -115,7 +115,6 @@ export class DomainRepairPlannerService {
         break;
 
       case 'dns_missing':
-      case 'routing_failure':
         // Check if domain uses Cloudflare auto-DNS
         if (domain.dnsMode === 'cloudflare_auto' && domain.dnsConnection) {
           actions.push({
@@ -139,6 +138,34 @@ export class DomainRepairPlannerService {
             confidence: 100,
             autoApplicable: false,
             requiresApproval: false,
+          });
+        }
+        break;
+
+      case 'routing_failure':
+        // The most common cause of a routing failure is the platform-side
+        // one: the domain row points at a deployment that is not the
+        // newest SUCCESS (a failed or cancelled build that never gave its
+        // hostnames back), so the routes renderer published no router for
+        // the host. That is a pointer + re-sync, entirely inside the
+        // platform — no customer DNS write — so it auto-applies. The
+        // provider DNS actions follow for the case where the record itself
+        // is also gone.
+        actions.push({
+          type: 'routing_reconfigured',
+          description:
+            'Re-link the domain to the newest surviving deployment and republish its routers',
+          confidence: 95,
+          autoApplicable: true,
+          requiresApproval: false,
+        });
+        if (domain.dnsMode === 'cloudflare_auto' && domain.dnsConnection) {
+          actions.push({
+            type: 'dns_cname_recreated',
+            description: `Recreate CNAME record via ${domain.dnsConnection.provider}`,
+            confidence: 80,
+            autoApplicable: (policy?.autoRepairDns ?? false) === true,
+            requiresApproval: (policy?.autoRepairDns ?? false) === false,
           });
         }
         break;

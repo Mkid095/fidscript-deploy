@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { PATH_METADATA } from '@nestjs/common/constants';
 import { PrismaService } from '@/prisma/prisma.service';
+import { resolveProjectAddress } from '@/common/project-address';
 
 /**
  * Guard that verifies the calling identity may act on the project identified
@@ -61,7 +62,10 @@ export class ProjectMemberGuard implements CanActivate {
         // person's rights, so the membership check below runs for it as it
         // does for a session. Its user id is already the person's.
         userId = caller.userId as string;
-      } else if (caller.keyType === 'project') {
+      } else if (caller.keyType === 'project' || caller.keyType === 'email') {
+        // An EMAIL key (ek_) is project-owned like a project key: it was
+        // minted on one project's console and may only ever reach that
+        // project's mail.
         const keyProjectId = await this.resolveProjectId(caller.projectId);
         const routeProjectId = await this.resolveProjectId(rawId);
         if (!keyProjectId || keyProjectId !== routeProjectId) {
@@ -74,19 +78,28 @@ export class ProjectMemberGuard implements CanActivate {
       }
     }
 
-    // Dual-lookup: slug first (prettier URLs), UUID fallback.
-    let project = await this.prisma.project.findUnique({
-      where: { slug: rawId },
-      select: { id: true, ownerId: true },
-    });
+    // One resolver answers all three addresses: the full UUID, the slug
+    // (the console's address), and a UUID fragment — the CLI prints ids
+    // truncated, and a copied-back fragment must not 404 the whole
+    // project-scoped surface.
+    const resolved = await resolveProjectAddress(
+      this.prisma,
+      rawId,
+      { id: true, ownerId: true, organizationId: true },
+    );
+    const project = resolved as unknown as {
+      id: string;
+      ownerId: string;
+      organizationId?: string;
+    } | null;
     if (!project) {
-      project = await this.prisma.project.findUnique({
-        where: { id: rawId },
-        select: { id: true, ownerId: true },
-      });
-    }
-    if (!project) {
-      throw new NotFoundException('Project not found');
+      // A fragment that names several projects is refused rather than
+      // guessed; the message says which address was tried.
+      const hint =
+        /^[0-9a-f-]+$/i.test(rawId) && rawId.length < 36
+          ? ' — that id is a fragment; use the full UUID or the slug'
+          : '';
+      throw new NotFoundException(`Project not found${hint}`);
     }
 
     // The route may carry the project's **slug** — the dashboard's project
@@ -115,7 +128,28 @@ export class ProjectMemberGuard implements CanActivate {
     });
 
     if (!membership) {
-      throw new ForbiddenException('Access denied: not a project member');
+      // A bare "not a project member" forces the operator to guess who to
+      // ask. Name the owner and the workspace — the C3 ask: the error is
+      // the ticket to fix the gap. (String message, not a payload object:
+      // every consumer — the CLI, the SDK, the dashboard — prints `message`
+      // verbatim, so the guidance has to live in the text.)
+      const owner = await this.prisma.user.findUnique({
+        where: { id: project.ownerId },
+        select: { email: true, name: true },
+      });
+      const organization = 'organizationId' in project && project.organizationId
+        ? await this.prisma.organization.findUnique({
+            where: { id: project.organizationId },
+            select: { name: true },
+          })
+        : null;
+      const ownerClause = `owned by ${owner?.email ?? 'the project owner'}${owner?.name ? ` (${owner.name})` : ''}`;
+      const where = organization ? `in workspace ${organization.name}, ${ownerClause}` : ownerClause;
+      throw new ForbiddenException(
+        `Access denied: not a project member — this project is ${where}. ` +
+          `Add the current account as a member (dashboard: project → Members, or ` +
+          `'fidscript members add <email> -p <project>') or sign in with the owning account.`,
+      );
     }
 
     return true;
@@ -139,23 +173,15 @@ export class ProjectMemberGuard implements CanActivate {
   }
 
   /**
-   * The project's id, from a slug or a UUID.
+   * The project's id, from a UUID, a slug or a UUID fragment.
    *
-   * A key's project is stored as a UUID and the route may carry a slug, so
-   * both sides of the comparison have to be resolved before they can be
-   * compared.
+   * A key's project is stored as a UUID and the route may carry a slug or a
+   * fragment, so both sides of the comparison have to be resolved before
+   * they can be compared.
    */
   private async resolveProjectId(raw: string | undefined): Promise<string | null> {
     if (!raw) return null;
-    const byId = await this.prisma.project.findUnique({
-      where: { id: raw },
-      select: { id: true },
-    });
-    if (byId) return byId.id;
-    const bySlug = await this.prisma.project.findUnique({
-      where: { slug: raw },
-      select: { id: true },
-    });
-    return bySlug?.id ?? null;
+    const resolved = await resolveProjectAddress(this.prisma, raw, { id: true });
+    return resolved ? (resolved.id as string) : null;
   }
 }

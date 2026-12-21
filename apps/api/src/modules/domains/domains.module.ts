@@ -4,6 +4,7 @@ import { DomainsZoneController } from '@/modules/domains/controllers/domains-zon
 import { NotificationsController } from '@/modules/domains/controllers/notifications.controller';
 import { DomainTemplatesController } from '@/modules/domains/controllers/domain-templates.controller';
 import { DomainsService } from '@/modules/domains/services/domains.service';
+import { PlatformHostnamesService } from '@/modules/domains/services/platform-hostnames.service';
 import { DomainCrudService } from '@/modules/domains/services/domain-crud.service';
 import { DomainListService } from '@/modules/domains/services/domain-list.service';
 import { DomainAddService } from '@/modules/domains/services/domain-add.service';
@@ -48,6 +49,8 @@ import { EventsModule } from '@/modules/events/events.module';
 import { RedisModule } from '@/modules/redis/redis.module';
 import { AuthModule } from '@/modules/auth/auth.module';
 import { EmailModule } from '@/modules/email/email.module';
+import { DnsEngineService } from '@/modules/domains/dns/dns-engine.service';
+import { ProviderResolverService } from '@/modules/domains/dns/provider-resolver.service';
 
 @Module({
   // The deployments module owns the Traefik routing writer. It does NOT
@@ -68,6 +71,7 @@ import { EmailModule } from '@/modules/email/email.module';
     CloudflareDnsMappersService,
     DnsProviderFactory,
     { provide: 'DNS_PROVIDER', useExisting: CloudflareDnsProvider },
+    PlatformHostnamesService,
     DomainsService,
     DomainCrudService,
     DomainListService,
@@ -77,6 +81,8 @@ import { EmailModule } from '@/modules/email/email.module';
     DomainHealthService,
     DomainCleanupService,
     DomainDnsService,
+    ProviderResolverService,
+    DnsEngineService,
     DomainMxService,
     DomainChecksService,
     // The deployment engine asks for a domain's verification the moment its
@@ -114,6 +120,7 @@ import { EmailModule } from '@/modules/email/email.module';
     // installs one, and the Cloudflare provider is the only implementation
     // that can do it with the platform's own token.
     CloudflareDnsProvider,
+    PlatformHostnamesService,
     DomainsService,
     DomainCrudService,
     DomainListService,
@@ -123,6 +130,8 @@ import { EmailModule } from '@/modules/email/email.module';
     DomainHealthService,
     DomainCleanupService,
     DomainDnsService,
+    ProviderResolverService,
+    DnsEngineService,
     DomainMxService,
     DomainChecksService,
     DomainCloudflareAutoService,

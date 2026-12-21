@@ -3,6 +3,7 @@ import { PrismaService } from '@/prisma/prisma.service';
 import { EventService } from '@/modules/events/event.service';
 import { MailDnsService, EmailDnsSetupResult } from '@/modules/email/dns/mail-dns.service';
 import { DomainCleanupService } from '@/modules/email/services/domain-cleanup.service';
+import { StalwartDomainTlsService } from '@/modules/email/stalwart/stalwart-domain-tls.service';
 import { CreateEmailDomainDto } from '@/modules/email/dto/create-email-domain.dto';
 import * as crypto from 'crypto';
 
@@ -32,6 +33,7 @@ export class EmailDomainService {
     private eventService: EventService,
     private mailDnsService: MailDnsService,
     private cleanup: DomainCleanupService,
+    private domainTls: StalwartDomainTlsService,
   ) {}
 
   /**
@@ -46,9 +48,73 @@ export class EmailDomainService {
     });
   }
 
+  /**
+   * The mail rides on the project's own name, and on the subdomains of it.
+   *
+   * A project answers on a single name — the one on the domains page. It may
+   * also open mailboxes on that name's *subdomains* (a shop, a support
+   * desk, a team) so the person does not need a second project for each of
+   * them. What is not allowed is a name the project does not own: anything
+   * that is neither the main domain nor a subdomain of it. This is the
+   * guard the free-form "add a domain" on the mail page used to slip past.
+   *
+   * The check is on the label boundary (`endsWith('.' + root)`), so
+   * `evil-root.com` is not accepted as a subdomain of `root.com`.
+   */
+  private async assertProjectDomain(projectId: string, name: string): Promise<void> {
+    const roots = await this.prisma.domain.findMany({
+      where: { projectId },
+      select: { domain: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    const wanted = name.trim().toLowerCase();
+    const owns = roots.some((r) => {
+      const root = r.domain.trim().toLowerCase();
+      return wanted === root || wanted.endsWith(`.${root}`);
+    });
+    if (owns) return;
+
+    if (roots.length === 0) {
+      throw new BadRequestException(
+        'This project has no registered domain yet. Add it on the domains page first — ' +
+          'the mail follows the project\'s own name.',
+      );
+    }
+    const main = roots[0].domain;
+    throw new BadRequestException(
+      `"${name}" is not this project's domain. The mail must ride on "${main}" ` +
+        `or a subdomain of it (e.g. shop.${main}) — to use a different name, register it on the domains page.`,
+    );
+  }
+
+  /**
+   * The guard's public face for the auto-integration: the same rule as
+   * the free-form "add a domain" — mail rides on the project's registered
+   * domain or a subdomain of it, never on a free-typed name.
+   */
+  assertProjectDomainForAuto(projectId: string, name: string): Promise<void> {
+    return this.assertProjectDomain(projectId, name);
+  }
+
+  /**
+   * The domain the project's mail rides on — the first name on its domains
+   * page. This is what the mail screen offers to build subdomains on; a
+   * project with none has nothing to build them on yet.
+   */
+  async primaryDomainName(projectId: string): Promise<string | null> {
+    const row = await this.prisma.domain.findFirst({
+      where: { projectId },
+      select: { domain: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    return row?.domain ?? null;
+  }
+
   async createDomain(projectId: string, dto: CreateEmailDomainDto) {
     const project = await this.prisma.project.findUnique({ where: { id: projectId } });
     if (!project) throw new NotFoundException('Project not found');
+
+    await this.assertProjectDomain(projectId, dto.domain);
 
     const existing = await this.prisma.emailDomain.findFirst({
       where: { projectId, domain: dto.domain },
@@ -91,9 +157,13 @@ export class EmailDomainService {
     if (!project) throw new NotFoundException('Project not found');
 
     // The name the mail follows: the explicit argument, else the project's
-    // registered domain — the one the domains page put there.
+    // registered domain — the one the domains page put there. Either way
+    // it is a name the project has on the domains page: the setup does
+    // not accept a free-typed string it was never shown.
     let name: string | null = domainParam ?? null;
-    if (!name) {
+    if (name) {
+      await this.assertProjectDomain(projectId, name);
+    } else {
       const registered = await this.prisma.domain.findFirst({
         where: { projectId },
         select: { domain: true },
@@ -107,6 +177,7 @@ export class EmailDomainService {
         select: { domain: true },
       });
       name = existing?.domain ?? null;
+      if (name) await this.assertProjectDomain(projectId, name);
     }
     if (!name) {
       throw new BadRequestException(
@@ -142,6 +213,12 @@ export class EmailDomainService {
       // written, so say what is missing rather than failing opaquely.
       setupError = err instanceof Error ? err.message : String(err);
     }
+
+    // The mail's own TLS: automatic Let's Encrypt certificates for the
+    // mail./imap./smtp. hostnames, published through the domain's own
+    // DNS. Independent of the record writes above — a failure degrades
+    // to the bootstrap certificate and is retried on the next run.
+    const tls = await this.domainTls.configureDomainBestEffort(name);
 
     // Report which are actually confirmed now — the chips stay "pending"
     // until this says otherwise.
@@ -183,6 +260,7 @@ export class EmailDomainService {
         domainId: emailDomain.id,
         domain: name,
         ...checks,
+        tls: tls.ok,
         status: emailDomain.status,
       },
       {},

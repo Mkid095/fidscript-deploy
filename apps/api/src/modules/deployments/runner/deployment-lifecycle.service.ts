@@ -37,6 +37,19 @@ export class DeploymentLifecycleService {
       where: { id: deploymentId },
       data: { status: 'STOPPED' },
     });
+    // Stopping a cutover is a settle: release the lane it held, or the
+    // queue waits behind a row that no process will ever drive — and
+    // wake whatever was waiting.
+    await this.prisma.projectSettings.updateMany({
+      where: { projectId: deployment.projectId, activeDeploymentId: deploymentId },
+      data: { activeDeploymentId: null },
+    });
+    await this.eventService.emit(
+      'deployments.deployment.queue-resume',
+      deployment.projectId,
+      { deploymentId },
+      { actorType: 'system', resourceType: 'deployment', resourceId: deploymentId },
+    );
     await this.emit(
       deploymentId,
       deployment.projectId,

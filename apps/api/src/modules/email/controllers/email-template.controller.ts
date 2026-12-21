@@ -7,6 +7,7 @@ import { Controller, Get, Param, Req, UseGuards, BadRequestException } from '@ne
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { Request } from 'express';
 import { ApiKeyOrJwtGuard } from '@/modules/auth/guards/api-key-or-jwt.guard';
+import { assertEmailKeyAccess } from '@/modules/email/guards/email-key-access';
 import { ProjectMemberGuard } from '@/modules/auth/guards/project-member.guard';
 import { EmailTemplateService } from '@/modules/email/services/email-template.service';
 
@@ -39,9 +40,6 @@ export class EmailTemplateController {
   }
 
   private assertCanAccessProject(req: Request, projectId: string): void {
-    const user = req.user as { isApiKey?: boolean; projectId?: string } | undefined;
-    if (user?.isApiKey && user.projectId !== projectId) {
-      throw new BadRequestException('API key does not have access to this project');
-    }
+    assertEmailKeyAccess(req, projectId);
   }
 }

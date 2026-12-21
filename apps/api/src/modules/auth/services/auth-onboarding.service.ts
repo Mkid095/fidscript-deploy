@@ -7,19 +7,31 @@ const ORG_OWNER_PERMISSIONS = JSON.stringify(['*']);
 
 export interface OnboardingResult {
   organizationId: string;
-  projectId: string;
+  /**
+   * Always null since 2026-12-16: sign-up no longer creates a default
+   * project. The field stays in the shape (the register response carries
+   * it) so older CLI/SDK clients that read it still parse; a new account
+   * simply has no projects, and the console's welcome wizard is the
+   * creation journey.
+   */
+  projectId: null;
 }
 
 /**
- * Auto-provisions a default Organization + Project for a newly registered user
- * so the dashboard is never empty on first login.
+ * Auto-provisions a default Organization for a newly registered user.
  *
- * Idempotent: if the user already owns an Organization or Project, returns
- * the existing one without re-creating. Safe to call multiple times.
+ * Deliberately NO default project: an account opens on the console's
+ * welcome wizard (the create-project journey) instead of a pre-made
+ * "My First Project" — which used to force the `my-first-project`
+ * slug/subdomain onto every new account and became the hostname the
+ * customer's real app lived under until someone renamed it.
  *
- * Errors are logged but never thrown — the user row has already been created
- * and we don't want to strand a registered account. A background job can
- * reconcile orphaned users later.
+ * Idempotent: if the user already owns an Organization, returns it
+ * without re-creating. Safe to call multiple times.
+ *
+ * Errors are logged but never thrown — the user row has already been
+ * created and we don't want to strand a registered account. A background
+ * job can reconcile orphaned users later.
  */
 @Injectable()
 export class AuthOnboardingService {
@@ -30,14 +42,11 @@ export class AuthOnboardingService {
     private eventService: EventService,
   ) {}
 
-  async provisionDefaults(userId: string, email: string): Promise<OnboardingResult | null> {
+  async provisionDefaults(userId: string, email: string): Promise<OnboardingResult> {
     try {
       const existingOrg = await this.prisma.organizationMember.findFirst({
         where: { userId },
         include: { organization: true },
-      });
-      const existingProject = await this.prisma.project.findFirst({
-        where: { ownerId: userId },
       });
 
       let organizationId: string;
@@ -48,21 +57,13 @@ export class AuthOnboardingService {
         organizationId = org.id;
       }
 
-      let projectId: string;
-      if (existingProject) {
-        projectId = existingProject.id;
-      } else {
-        const project = await this.createDefaultProject(userId, organizationId);
-        projectId = project.id;
-      }
-
-      return { organizationId, projectId };
+      return { organizationId, projectId: null };
     } catch (err) {
       this.logger.error(
         `Failed to auto-provision defaults for user ${userId} (${email}): ${(err as Error).message}`,
         (err as Error).stack,
       );
-      return null;
+      return { organizationId: '', projectId: null };
     }
   }
 
@@ -98,51 +99,11 @@ export class AuthOnboardingService {
     return org;
   }
 
-  private async createDefaultProject(userId: string, organizationId: string) {
-    const baseSlug = 'my-first-project';
-    const slug = await this.uniqueProjectSlug(baseSlug);
-
-    // type is omitted → schema default FRONTEND. status set ACTIVE so
-    // dashboard never shows a stuck "CREATING" tile for the starter project.
-    const project = await this.prisma.project.create({
-      data: {
-        name: 'My First Project',
-        slug,
-        status: 'ACTIVE',
-        ownerId: userId,
-        subdomain: slug,
-      },
-    });
-
-    await this.prisma.projectSettings.create({ data: { projectId: project.id } });
-    await this.prisma.projectMember.create({
-      data: { projectId: project.id, userId, role: 'owner' },
-    });
-
-    await this.eventService.emit('projects.project.created', project.id, {
-      name: project.name,
-      slug: project.slug,
-      source: 'signup',
-    });
-
-    return project;
-  }
-
   private async uniqueOrgSlug(base: string): Promise<string> {
     for (let attempt = 0; attempt < 5; attempt++) {
       const suffix = attempt === 0 ? '' : `-${crypto.randomBytes(4).toString('hex')}`;
       const candidate = `${base}${suffix}`;
       const taken = await this.prisma.organization.findUnique({ where: { slug: candidate } });
-      if (!taken) return candidate;
-    }
-    return `${base}-${Date.now().toString(36)}`;
-  }
-
-  private async uniqueProjectSlug(base: string): Promise<string> {
-    for (let attempt = 0; attempt < 5; attempt++) {
-      const suffix = attempt === 0 ? '' : `-${crypto.randomBytes(4).toString('hex')}`;
-      const candidate = `${base}${suffix}`;
-      const taken = await this.prisma.project.findUnique({ where: { slug: candidate } });
       if (!taken) return candidate;
     }
     return `${base}-${Date.now().toString(36)}`;

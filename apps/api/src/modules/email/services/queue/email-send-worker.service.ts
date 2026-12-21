@@ -17,6 +17,7 @@ import { PrismaService } from '@/prisma/prisma.service';
 import { EmailSendQueueService, EmailSendJob } from './email-send-queue.service';
 import { EmailTrackingService } from '@/modules/email/services/email-tracking.service';
 import { BounceParserService } from '@/modules/email/services/bounce-parser.service';
+import { EmailReputationService } from '@/modules/email/services/email-reputation.service';
 import { EventService } from '@/modules/events/event.service';
 import { NatsConnection } from 'nats';
 
@@ -36,6 +37,7 @@ export class EmailSendWorkerService implements OnModuleInit, OnModuleDestroy {
     private readonly queueService: EmailSendQueueService,
     private readonly trackingService: EmailTrackingService,
     private readonly bounceParser: BounceParserService,
+    private readonly reputation: EmailReputationService,
     private readonly eventService: EventService,
   ) {}
 
@@ -198,6 +200,14 @@ export class EmailSendWorkerService implements OnModuleInit, OnModuleDestroy {
 
       // Emit GRANULAR event (not status_changed) so webhook dispatcher can map it
       if (status === 'SENT') {
+        // Positive deliveries feed the owning domain's reputation. The bounce
+        // and complaint sides already flow in via BounceParserService; without
+        // this, clean domains get no credit and stay at their initial tier.
+        if (job.senderDomainId) {
+          await this.reputation
+            .recordDelivery(job.senderDomainId, job.projectId)
+            .catch((err: Error) => this.logger.warn(`reputation.recordDelivery: ${err.message}`));
+        }
         await this.eventService.emit('email.sent', job.projectId, {
           messageId: job.messageId,
           to: job.to,
@@ -251,6 +261,49 @@ export class EmailSendWorkerService implements OnModuleInit, OnModuleDestroy {
    * Deliver email via SMTP using constructor-injected ConfigService.
    * Returns raw SMTP result for the bounce parser to classify.
    */
+  /**
+   * Resolve the job's attachment specs to nodemailer attachment objects.
+   * `contentUrl` is fetched in-network (the worker runs on the app network,
+   * so private URLs reach it without public exposure); inline `content` is
+   * decoded per `contentEncoding`. A `contentId` marks it inline so the HTML
+   * body's `cid:` reference resolves. A failing URL is skipped with a
+   * warning — the send is never dropped over one attachment.
+   */
+  private async resolveAttachments(job: EmailSendJob) {
+    if (!job.attachments?.length) return undefined;
+    const attachments: Array<Record<string, unknown>> = [];
+    for (const att of job.attachments) {
+      try {
+        let content: Buffer;
+        if (att.contentUrl) {
+          const resp = await (await import('axios')).default.get(att.contentUrl, {
+            responseType: 'arraybuffer',
+            timeout: 15_000,
+            maxContentLength: 10 * 1024 * 1024,
+            maxBodyLength: 10 * 1024 * 1024,
+          });
+          content = Buffer.from(resp.data);
+        } else {
+          content = Buffer.from(att.content ?? '', att.contentEncoding ?? 'base64');
+        }
+        attachments.push({
+          filename: att.filename,
+          content,
+          contentType: att.contentType || 'application/octet-stream',
+          encoding: 'binary',
+          // contentId present → nodemailer emits Content-ID; the HTML body
+          // references it as cid:<contentId>.
+          ...(att.contentId ? { contentId: att.contentId } : {}),
+        });
+      } catch (err) {
+        this.logger.warn(
+          `Attachment "${att.filename}" not delivered for ${job.messageId}: ${(err as Error).message}`,
+        );
+      }
+    }
+    return attachments.length > 0 ? attachments : undefined;
+  }
+
   private async deliverEmail(job: EmailSendJob, htmlBody?: string): Promise<{ accepted: boolean; error?: string }> {
     const { createStalwartTransport } = await import('@/modules/email/common/stalwart-transport');
 
@@ -270,6 +323,8 @@ export class EmailSendWorkerService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
+    const attachments = await this.resolveAttachments(job);
+
     try {
       const transporter = await createStalwartTransport({
         host: smtpHost,
@@ -279,11 +334,17 @@ export class EmailSendWorkerService implements OnModuleInit, OnModuleDestroy {
       });
       const result = await transporter.sendMail({
         from: job.from,
+        // Envelope MAIL FROM (Return-Path). Pinned to the platform bounce
+        // domain when returnPath is set, so bounces + DNSBL reputation land
+        // there rather than on the customer's visible From domain. DKIM still
+        // signs for the From domain, keeping DMARC alignment intact.
+        sender: job.returnPath || job.from,
         to: job.to,
         subject: job.subject,
         text: job.text,
         html: htmlBody,
         replyTo: job.replyTo,
+        ...(attachments ? { attachments } : {}),
       });
       return { accepted: (result.accepted ?? [job.to]).length > 0 };
     } catch (err) {

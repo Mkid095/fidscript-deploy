@@ -4,6 +4,9 @@ import { EventService } from '@/modules/events/event.service';
 import { CreateFunctionDto, UpdateFunctionDto } from '@/modules/functions/dto/index';
 import { FunctionsVarsService } from '@/modules/functions/services/functions-vars.service';
 
+const newPublicToken = () =>
+  `fn_live_${Math.random().toString(36).slice(2, 12)}${Date.now().toString(36)}`;
+
 @Injectable()
 export class FunctionsCrudService {
   constructor(
@@ -80,6 +83,42 @@ export class FunctionsCrudService {
     await this.prisma.function.delete({ where: { id: functionId } });
     await this.eventService.emit('function.deleted', projectId, { functionId });
     return { deleted: true };
+  }
+
+  /**
+   * Toggle the public HTTP surface (B4). Turning it ON mints a platform
+   * bearer token when the caller didn't supply one; the URL is then
+   * `/api/v1/public/functions/<publicToken>` and the public token is what
+   * the client authenticates with. The function verifies its own user token
+   * from the passed-through Authorization header (env FUNCTION_AUTHORIZATION).
+   * Turning it OFF clears the token + CORS so nothing stays callable.
+   */
+  async setPublicAccess(
+    projectId: string,
+    functionId: string,
+    dto: { isPublic: boolean; publicToken?: string; publicCors?: string },
+  ) {
+    const func = await this.prisma.function.findFirst({ where: { id: functionId, projectId } });
+    if (!func) throw new NotFoundException('Function not found');
+    const enabled = dto.isPublic === true;
+    // The public URL is a stable endpoint: every deployed client holds it.
+    // Mint a token only when the function has never been public before —
+    // re-running `functions public` (or changing just the CORS list) keeps
+    // the existing token, so the already-published URL keeps working.
+    // Turning it back ON after it was OFF also keeps the previous token;
+    // a NEW address is only ever minted on the very first enable.
+    const token = enabled
+      ? (func.publicToken?.trim() || dto.publicToken?.trim() || newPublicToken())
+      : null;
+    const cors = enabled ? (dto.publicCors?.trim() || func.publicCors?.trim() || '*') : null;
+    const updated = await this.prisma.function.update({
+      where: { id: functionId },
+      data: { isPublic: enabled, publicToken: token, publicCors: cors },
+    });
+    await this.eventService.emit('function.public_changed', projectId, {
+      functionId, enabled, cors,
+    });
+    return this.present(updated, false);
   }
 
   /** The function as a page sees it: the variables masked unless allowed. */

@@ -128,7 +128,7 @@ export class RegistrySyncService implements OnModuleInit, OnModuleDestroy {
       projectId: string;
       updatePolicy: string;
       notifyEmail: string | null;
-      account: { id: string; name: string; email: string; credentialEnc: string };
+      account: { id: string; name: string; email: string | null; credentialEnc: string };
     },
     seedOnly: boolean,
   ) {
@@ -266,7 +266,7 @@ export class RegistrySyncService implements OnModuleInit, OnModuleDestroy {
       id: string;
       updatePolicy: string;
       notifyEmail: string | null;
-      account: { id: string; name: string; email: string };
+      account: { id: string; name: string; email: string | null };
     },
     seen: Map<string, { name: string; version: string; description?: string }>,
     accountName: string,

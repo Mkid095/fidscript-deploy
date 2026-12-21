@@ -31,14 +31,39 @@ export class DkimService {
    * `v1-ed25519-20261106`), so callers publish every record they get and
    * re-run this on each pass rather than caching. Empty means the domain
    * has no keys yet in Stalwart.
+   *
+   * Before listing, the domain itself is ensured in Stalwart: Stalwart only
+   * auto-generates DKIM keys for domains it knows, and the email-DNS setup
+   * can run before anything has registered the mail domain on the server.
+   * Without that, this returns [] forever and every DKIM check stays
+   * "pending" no matter how many times the setup is re-run.
    */
   async listDkimRecords(domain: string): Promise<ProviderDkimRecord[]> {
-    const records = await this.provider.listDomainDkimRecords(domain);
+    let records = await this.provider.listDomainDkimRecords(domain);
+    if (records.length === 0) {
+      records = await this.ensureDkimKeys(domain);
+    }
     this.logger.log(
       `DKIM records for ${domain}: ${
         records.map((r) => r.name).join(', ') || '(none yet)'
       }`,
     );
     return records;
+  }
+
+  /**
+   * Register the domain on Stalwart and wait for its auto-DKIM keys.
+   * Keys are generated on first sight of a domain, so give Stalwart a few
+   * seconds and poll before reporting "no keys".
+   */
+  private async ensureDkimKeys(domain: string): Promise<ProviderDkimRecord[]> {
+    await this.provider.ensureDomain({ name: domain, isEnabled: true });
+    for (let i = 0; i < 10; i++) {
+      const records = await this.provider.listDomainDkimRecords(domain);
+      if (records.length > 0) return records;
+      if (i < 9) await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+    this.logger.warn(`Stalwart knows ${domain} but has generated no DKIM keys yet.`);
+    return [];
   }
 }

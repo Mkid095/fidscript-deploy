@@ -7,6 +7,7 @@ import {
   HttpCode,
   HttpStatus,
   BadRequestException,
+  ForbiddenException,
   Res,
   Req,
   Body,
@@ -14,6 +15,7 @@ import {
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { Response, Request } from 'express';
 import { JwtAuthGuard } from '@/modules/auth/jwt-auth.guard';
+import { ApiKeyOrJwtGuard } from '@/modules/auth/guards/api-key-or-jwt.guard';
 import { CurrentUser, AuthUser } from '@/modules/auth/current-user.decorator';
 import { ConfigService } from '@nestjs/config';
 import { UserGithubService } from '../services/user-github.service';
@@ -134,9 +136,13 @@ export class UserGithubController {
    * always have one. A personal access token gets the same access without it:
    * the token is checked against GitHub, stored encrypted, and used for the
    * same repository and clone operations. The token is never returned.
+   *
+   * ApiKeyOrJwtGuard: the CLI drives this with an account key. A project key
+   * carries no person behind it — the connection would have no owner — so
+   * only the dashboard session and account keys may write it.
    */
   @Post('token')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(ApiKeyOrJwtGuard)
   @ApiBearerAuth()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Connect a GitHub account with a personal access token' })
@@ -144,6 +150,9 @@ export class UserGithubController {
     @CurrentUser() user: AuthUser,
     @Body() body: { token?: string },
   ) {
+    if ((user as { keyType?: string }).keyType === 'project') {
+      throw new ForbiddenException('A project key cannot connect a GitHub account — use the dashboard or an account key.');
+    }
     return this.githubService.connectWithToken(user.userId, body?.token ?? '');
   }
 }

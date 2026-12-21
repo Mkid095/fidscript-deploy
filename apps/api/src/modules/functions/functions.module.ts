@@ -4,6 +4,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { resolveJwtSecret } from '@/common/secrets';
 import { FunctionsController } from './functions.controller';
 import { FunctionsReadController } from './functions-read.controller';
+import { FunctionsPublicController } from './functions-public.controller';
 import { InstantModule } from '@/modules/instant/instant.module';
 import { FunctionsService } from './functions.service';
 import { FunctionsCrudService } from './services/functions-crud.service';
@@ -33,7 +34,7 @@ import { ProjectsModule } from '@/modules/projects/projects.module';
     // The Instant module links a function to the project's data plane.
     InstantModule,
   ],
-  controllers: [FunctionsController, FunctionsReadController],
+  controllers: [FunctionsController, FunctionsReadController, FunctionsPublicController],
   providers: [
     FunctionsService,
     FunctionsCrudService,

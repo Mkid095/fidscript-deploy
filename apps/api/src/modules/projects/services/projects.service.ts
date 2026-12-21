@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { ProjectCrudService } from '@/modules/projects/services/project-crud.service';
 import { ProjectMemberService } from '@/modules/projects/services/project-member.service';
 import { ProjectEnvService } from '@/modules/projects/services/project-env.service';
+import { ProjectBuildEnvService } from '@/modules/projects/services/project-build-env.service';
 import { ProjectInvitationService } from '@/modules/projects/services/project-invitation.service';
 import { ProjectApiKeyService } from '@/modules/projects/services/project-api-key.service';
 
@@ -11,6 +12,7 @@ export class ProjectsService {
     private crud: ProjectCrudService,
     private members: ProjectMemberService,
     private env: ProjectEnvService,
+    private buildEnv: ProjectBuildEnvService,
     private invitations: ProjectInvitationService,
     private apiKeys: ProjectApiKeyService,
   ) {}
@@ -41,6 +43,11 @@ export class ProjectsService {
   getEnvVars(userId: string, projectId: string, keyProjectId?: string) { return this.env.getEnvVars(userId, projectId, keyProjectId); }
   updateEnvVars(userId: string, projectId: string, dto: any, keyProjectId?: string) { return this.env.updateEnvVars(userId, projectId, dto, keyProjectId); }
   deleteEnvVar(userId: string, projectId: string, key: string, keyProjectId?: string) { return this.env.deleteEnvVar(userId, projectId, key, keyProjectId); }
+
+  // Build-time env pool (C1): what the build step inlines into the bundle
+  getBuildEnvVars(userId: string, projectId: string, keyProjectId?: string) { return this.buildEnv.getBuildEnvVars(userId, projectId, keyProjectId); }
+  updateBuildEnvVars(userId: string, projectId: string, dto: any, keyProjectId?: string) { return this.buildEnv.updateBuildEnvVars(userId, projectId, dto, keyProjectId); }
+  deleteBuildEnvVar(userId: string, projectId: string, key: string, keyProjectId?: string) { return this.buildEnv.deleteBuildEnvVar(userId, projectId, key, keyProjectId); }
 
   // Invitations
   createInvitation(userId: string, projectId: string, dto: any, keyProjectId?: string) { return this.invitations.createInvitation(userId, projectId, dto, keyProjectId); }

@@ -5,18 +5,17 @@ import axios from 'axios';
 import * as crypto from 'crypto';
 
 import type { CreateRecordOpts, DnsProvider, DnsRecord } from '@/modules/domains/providers/dns-provider.interface';
+import { PlatformHostnamesService } from '@/modules/domains/services/platform-hostnames.service';
 
 @Injectable()
 export class DomainDnsService {
   private readonly logger = new Logger(DomainDnsService.name);
-  private readonly platformDomain: string;
 
   constructor(
     private prisma: PrismaService,
     private configService: ConfigService,
-  ) {
-    this.platformDomain = this.configService.get<string>('PLATFORM_DOMAIN', 'apps.local');
-  }
+    private hostnames: PlatformHostnamesService,
+  ) {}
 
   /**
    * Connect Cloudflare account for Mode B auto-DNS.
@@ -93,17 +92,13 @@ export class DomainDnsService {
   /**
    * The host a project's application is published on.
    *
-   * Traefik publishes every project's deployment at `{slug}.apps.{domain}`,
+   * Traefik publishes every project's deployment at `{slug}.{domain}`,
    * so a CNAME that points at the project's own host is the one thing that
    * will always be right — the domain's first label is not (a domain named
    * `app.example.com` has nothing to do with the project `fidscript`).
    */
   async targetHost(projectId: string): Promise<string> {
-    const project = await this.prisma.project.findUnique({
-      where: { id: projectId },
-      select: { slug: true },
-    });
-    return `${project?.slug ?? 'app'}.apps.${this.platformDomain}`;
+    return this.hostnames.platformHost(projectId);
   }
 
   async cloudflareAutoSetup(
@@ -126,6 +121,7 @@ export class DomainDnsService {
       content: `FIDScript verified ${domainId}`,
       ttl: 300,
       domainId,
+      source: 'verification',
     });
 
     const routing = await this.writeRecord(provider, zoneId, isApex
@@ -134,12 +130,14 @@ export class DomainDnsService {
           content: this.configService.get<string>('SERVER_IP', ''),
           ttl: 300, proxied: false,
           domainId,
+          source: 'deployment',
         }
       : {
           zoneId, type: 'CNAME', name: domain,
           content: targetHost,
           ttl: 300, proxied: false,
           domainId,
+          source: 'deployment',
         });
 
     // A subdomain the project publishes (shop.soostori.com, api.soostori.com)
@@ -167,6 +165,7 @@ export class DomainDnsService {
         content: targetHost,
         ttl: 300, proxied: false,
         domainId: sub.id,
+        source: 'deployment',
       });
     }
 
@@ -196,16 +195,21 @@ export class DomainDnsService {
   async writeRecord(
     provider: DnsProvider,
     zoneId: string,
-    opts: CreateRecordOpts & { domainId?: string },
+    opts: CreateRecordOpts & { domainId?: string; source?: string },
   ): Promise<'created' | 'updated' | 'unchanged'> {
     const same = await provider.listRecords({ zoneId, name: opts.name, type: opts.type });
+    const wantProxy = opts.proxied ?? false;
     if (same.length > 0) {
       const record = same[0];
-      if (record.content === opts.content) {
+      // The platform's edge must be reached directly: an orange-cloud (proxied)
+      // record fronts its own IP with a Cloudflare IP, so SNI never reaches
+      // Traefik and the browser is shown a Cloudflare cert, not the platform's.
+      // When the value is right but the record is proxied, unproxy it.
+      if (record.content === opts.content && (record.proxied ?? false) === wantProxy) {
         await this.trackRecord(opts, record.id, record);
         return 'unchanged';
       }
-      await provider.updateRecord({ ...opts, recordId: record.id });
+      await provider.updateRecord({ ...opts, proxied: wantProxy, recordId: record.id });
       await this.trackRecord(opts, record.id, record);
       return 'updated';
     }
@@ -256,7 +260,7 @@ export class DomainDnsService {
    * release always restores the *first* pre-takeover state.
    */
   private async trackRecord(
-    opts: CreateRecordOpts & { domainId?: string },
+    opts: CreateRecordOpts & { domainId?: string; source?: string },
     providerRecordId: string | null,
     original: DnsRecord | null,
   ) {
@@ -287,7 +291,9 @@ export class DomainDnsService {
           priority: opts.priority ?? null,
           proxied: opts.proxied ?? false,
           managedBy: 'platform',
-          source: 'deployment',
+          // Which service owns this record — the release step filters by it,
+          // so "remove the website" can drop its records and keep the email's.
+          source: opts.source ?? 'deployment',
           checksum,
           // The release step updates against this provider record, not by
           // name: without it a restore creates a duplicate.

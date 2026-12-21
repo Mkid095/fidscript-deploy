@@ -45,6 +45,17 @@ export class EventsModule implements OnModuleInit {
         'deployments.deployment.building', 'deployments.deployment.deploying',
         'deployments.deployment.succeeded', 'deployments.deployment.failed',
         'deployments.deployment.stopped', 'deployments.deployment.rolled_back',
+      'deployments.deployment.cancelled', 'deployments.deployment.superseded',
+      'deployments.deployment.queue-resume',
+      // Blue-green: a candidate that passed its gates (the hold point its
+      // owner may act on) and the flip itself, when a person pressed it.
+      'deployments.deployment.verified', 'deployments.deployment.promoted',
+      // The queue hardening: a crash-orphan lane holder re-driven by the
+      // waker (with its driver), a same-row retry back in the queue, and a
+      // cancel request armed on a build that is still running (it takes
+      // effect at the next stage boundary).
+      'deployments.deployment.recovered', 'deployments.deployment.retried',
+      'deployments.deployment.cancel-requested',
       ],
     });
   }

@@ -1,4 +1,5 @@
 export * from './send-email.dto';
+export * from './resend-email.dto';
 export * from './create-email-domain.dto';
 export * from './create-mailbox.dto';
 export * from './update-mailbox.dto';

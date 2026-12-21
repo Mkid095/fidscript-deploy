@@ -75,10 +75,27 @@ export class RegistryCatalogueService {
     return scopes.includes(scope);
   }
 
-  /** The registry's addresses: the console and the token page. */
+  /**
+   * The registry's addresses: the console and the token page.
+   *
+   * The registry host is its OWN address, not a subdomain of the platform
+   * (deployment) domain: the operator serves the private npm registry at a
+   * host of its choosing (behind its own certificate), and it is not derived
+   * from PLATFORM_DOMAIN. REGISTRY_PUBLIC_HOST wins when it is set; a
+   * self-hosted install that leaves it unset falls back to registry.<domain>
+   * on the platform domain — where Verdaccio is conventionally served.
+   *
+   * (Previously this derived `registry.${PLATFORM_DOMAIN}`, which, on a stack
+   * where the deployment domain is `deploy.<root>`, wrote a host with two
+   * extra labels into ~/.npmrc — one that no certificate and no router
+   * covers — so every `npm install @fidscript/…` TLS-failed. The host the
+   * login links must be one that actually serves the registry.)
+   */
   addresses(): { registryUrl: string; tokenUrl: string } {
-    const domain = this.config.get<string>('PLATFORM_DOMAIN', 'deploy.fidscript.com');
-    const registryUrl = `https://registry.${domain}`;
+    const explicit = this.config.get<string>('REGISTRY_PUBLIC_HOST')?.trim();
+    const host =
+      explicit || `registry.${this.config.get<string>('PLATFORM_DOMAIN', 'fidscript.com')}`;
+    const registryUrl = host.startsWith('http') ? host : `https://${host}`;
     return { registryUrl, tokenUrl: `${registryUrl}/-/static/token` };
   }
 

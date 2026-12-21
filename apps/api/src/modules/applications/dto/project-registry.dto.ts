@@ -2,28 +2,42 @@ import { IsEnum, IsIn, IsOptional, IsString, Matches, MaxLength } from 'class-va
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { RegistryUpdatePolicy, RegistryConnectionState } from '@prisma/client';
 
-/** Connect a registry account to a project, the two ways there are. */
+/**
+ * Connect a registry account to a project, the two ways there are.
+ *
+ * The registry is a username-and-password world: the account's identity
+ * is its *name*, and the email is a recipient for update notices, not a
+ * credential. So the two fields are independent — the name is what the
+ * registry signs in, and the email (when given) is where notices go.
+ */
 export class ConnectRegistryDto {
   @ApiProperty({ enum: ['generate', 'connect'], description: 'generate — the platform makes the account; connect — the owner’s existing one' })
   @IsIn(['generate', 'connect'])
   mode: 'generate' | 'connect';
 
-  @ApiProperty({ description: 'The account’s email: where notices go, and the seed of a generated username' })
+  @ApiPropertyOptional({
+    description:
+      'The registry username — what the registry signs in with. When it is omitted, the email’s mapping (the @ read as a dot) is used.',
+  })
+  @IsString()
+  @IsOptional()
+  @MaxLength(255)
+  name?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'The account’s email — where update notices go. Never the credential: the registry signs in on the username, and notices fall back to the connection’s own recipient when it is empty.',
+  })
+  @IsOptional()
   @IsString()
   @MaxLength(255)
   @Matches(/^[^@\s]+@[^@\s]+\.[^@\s]+$/, { message: 'email must be an email address' })
-  email: string;
+  email?: string;
 
   @ApiPropertyOptional({ description: 'The existing account’s password (connect mode only). Never logged.' })
   @IsString()
   @IsOptional()
   password?: string;
-
-  @ApiPropertyOptional({ description: 'The registry username, when it differs from the email’s mapping' })
-  @IsString()
-  @IsOptional()
-  @MaxLength(255)
-  name?: string;
 }
 
 /** The project chooses a package — the explicit act that makes it the project’s. */

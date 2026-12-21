@@ -1,4 +1,5 @@
 import { Module, forwardRef } from '@nestjs/common';
+import { ProjectsModule } from '@/modules/projects/projects.module';
 import { DeploymentsController } from './deployments.controller';
 import { GithubWebhookController } from './controllers/github-webhook.controller';
 import { GitIntegrationController } from './controllers/git-integration.controller';
@@ -25,8 +26,13 @@ import { DockerCommandService } from './runner/docker-command.service';
 import { ShellRunnerService } from './runner/shell-runner.service';
 import { ImageRegistryService } from './runner/image-registry.service';
 import { BuildConcurrencyService } from './runner/build-concurrency.service';
+import { DeploymentVerificationService } from './runner/deployment-verification.service';
+import { DeploymentPromotionService } from './runner/deployment-promotion.service';
+import { DeploymentMonitorService } from './runner/deployment-monitor.service';
+import { DeploymentResourceGuardService } from './runner/deployment-resource-guard.service';
 import { InstantModule } from '@/modules/instant/instant.module';
 import { DeploymentGcService } from './runner/deployment-gc.service';
+import { RegistryGcService } from './runner/registry-gc.service';
 import { DockerfileBuildProvider } from './providers/dockerfile-build.provider';
 import { NodeBuildpackProvider } from './providers/node-buildpack.provider';
 import { BuildProviderFactory } from './providers/build-provider.factory';
@@ -35,6 +41,7 @@ import { RegistryPackageOverlayService } from './runner/registry-package-overlay
 import { EnvDiscoveryService } from './env/discovery.service';
 import { EnvValidationService } from './env/validation.service';
 import { DeploymentEnvCheckService } from './services/deployment-env-check.service';
+import { ObservabilityService } from './services/observability.service';
 import { StorageModule } from '@/modules/storage/storage.module';
 import { AppAuthModule } from '@/modules/app-auth/app-auth.module';
 import { AuthModule } from '@/modules/auth/auth.module';
@@ -56,6 +63,10 @@ import { DomainsModule } from '@/modules/domains/domains.module';
     // When a deployment succeeds, its domains are verified immediately —
     // the certificate should not wait for the reconciliation schedule.
     forwardRef(() => DomainsModule),
+    // The build-time env pool (C1): the build stage exports it into its
+    // process environment. forwardRef: ProjectsModule already reaches back
+    // here through the purge path.
+    forwardRef(() => ProjectsModule),
   ],
   controllers: [
     DeploymentsController,
@@ -87,6 +98,21 @@ import { DomainsModule } from '@/modules/domains/domains.module';
     ImageRegistryService,
     BuildConcurrencyService,
     DeploymentGcService,
+    // The durability registry's own retention: keeps it at the active set so
+    // a fleet of apps cannot fill the disk with stale pushed builds.
+    RegistryGcService,
+    // Blue-green: the candidate's gate (crash-loop, expand phase, readiness,
+    // smoke test) and the cutover's drain side (drained predecessors and
+    // their rollback windows).
+    DeploymentVerificationService,
+    DeploymentPromotionService,
+    // The blue-green watch window: reads the live host's availability,
+    // 5xx share and container state after a promotion, and rolls back on
+    // its own when the version breaks inside the window.
+    DeploymentMonitorService,
+    // The host's own veto on a candidate start: free memory + load decide
+    // whether a double-run promotion may fit, per the project's policy.
+    DeploymentResourceGuardService,
     DockerBuildWorkspaceService,
     // The project's chosen registry packages, merged into each build's
     // manifest — the write the platform makes next to its own Dockerfile.
@@ -98,6 +124,9 @@ import { DomainsModule } from '@/modules/domains/domains.module';
     // The advisory pre-flight: the gate's own check, run before a build
     // so the operator reads the misses without a failed deployment.
     DeploymentEnvCheckService,
+    // The machine's own records read per project: the edge's request log
+    // and the app's container logs, both held in the log store.
+    ObservabilityService,
     DockerfileBuildProvider,
     NodeBuildpackProvider,
     BuildProviderFactory,

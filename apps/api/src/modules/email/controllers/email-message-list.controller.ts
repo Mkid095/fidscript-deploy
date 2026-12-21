@@ -10,6 +10,7 @@ import {
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { Request } from 'express';
 import { ApiKeyOrJwtGuard } from '@/modules/auth/guards/api-key-or-jwt.guard';
+import { assertEmailKeyAccess } from '@/modules/email/guards/email-key-access';
 import { ScopeGuard } from '@/modules/auth/guards/scope-guard';
 import { RequireScope } from '@/modules/auth/decorators/require-scope.decorator';
 import { ProjectMemberGuard } from '@/modules/auth/guards/project-member.guard';
@@ -60,11 +61,6 @@ export class EmailMessageListController {
   }
 
   private assertCanAccessProject(req: Request, projectId: string): void {
-    const user = req.user as { isApiKey?: boolean; projectId?: string } | undefined;
-    if (user?.isApiKey) {
-      if (!user.projectId || user.projectId !== projectId) {
-        throw new ForbiddenException('API key does not have access to this project');
-      }
-    }
+    assertEmailKeyAccess(req, projectId);
   }
 }

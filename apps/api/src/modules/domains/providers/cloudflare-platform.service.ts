@@ -31,7 +31,12 @@ export class CloudflareDnsProvider implements DnsProvider {
       throw new Error(`Cloudflare API error creating DNS record: ${errors}`);
     }
     const record = response.data.result;
-    this.logger.log(`[cloudflare] Created DNS record id=${record.id} type=${type} name=${record.name}`);
+    // Records the platform creates are always written `proxied: false` (above),
+    // so the edge is reached directly and SNI reaches Traefik. Cloudflare's
+    // POST ignores `proxied` on creation (it defaults to DNS-only), but the
+    // flag is set on the payload so a future default change cannot orange-cloud
+    // a record the platform answers on.
+    this.logger.log(`[cloudflare] Created DNS record id=${record.id} type=${record.type} name=${record.name}`);
     return this.mappers.mapRecord(record);
   }
 
@@ -51,15 +56,30 @@ export class CloudflareDnsProvider implements DnsProvider {
 
   async listRecords(opts: { zoneId: string; name?: string; type?: DnsRecord['type'] }): Promise<DnsRecord[]> {
     const { zoneId, name, type } = opts;
-    const params: Record<string, string> = {};
-    if (name) params['name'] = this.mappers.stripTrailingDot(name);
-    if (type) params['type'] = type;
-    const response = await this.zoneService.clientRef.get(`/zones/${zoneId}/dns_records`, { params });
-    if (!response.data.success) {
-      const errors = response.data.errors?.map((e: any) => e.message).join(', ') || 'unknown';
-      throw new Error(`Cloudflare API error listing DNS records: ${errors}`);
+    const filter: Record<string, string> = {};
+    if (name) filter['name'] = this.mappers.stripTrailingDot(name);
+    if (type) filter['type'] = type;
+    // Cloudflare paginates the zone listing; walk every page so a zone with
+    // more than one page is inventoried completely, never truncated.
+    const records: DnsRecord[] = [];
+    let page = 1;
+    const perPage = 100;
+    for (;;) {
+      const response = await this.zoneService.clientRef.get(`/zones/${zoneId}/dns_records`, {
+        params: { ...filter, per_page: perPage, page },
+      });
+      if (!response.data.success) {
+        const errors = response.data.errors?.map((e: any) => e.message).join(', ') || 'unknown';
+        throw new Error(`Cloudflare API error listing DNS records: ${errors}`);
+      }
+      const items = (response.data.result ?? []).map((r: any) => this.mappers.mapRecord(r));
+      records.push(...items);
+      const total = response.data.result_info?.total_count ?? 0;
+      if (items.length < perPage || (total > 0 && records.length >= total)) break;
+      page += 1;
+      if (page > 200) break;
     }
-    return response.data.result.map((r: any) => this.mappers.mapRecord(r));
+    return records;
   }
 
   async updateRecord(opts: UpdateRecordOpts): Promise<void> {

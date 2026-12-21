@@ -215,6 +215,9 @@ export class GithubWebhookController {
       branch: payload.branch,
       commitSha: payload.commitSha,
       commitMessage: payload.commitMessage.slice(0, 200),
+      // The row says who started it: the queue's diagnostics read this
+      // back, and "git-push" is the push that made this build.
+      triggerSource: 'git-push',
       ...(current?.isCustom
         ? { domainId: current.id }
         : current

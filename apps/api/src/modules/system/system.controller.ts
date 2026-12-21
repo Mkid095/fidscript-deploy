@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Param, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Post, Param, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 
 import { PlatformAdminGuard } from '@/modules/auth/guards/platform-admin.guard';
@@ -31,6 +31,19 @@ export class SystemController {
   @ApiOperation({ summary: 'The running containers, and what each of them is using' })
   async containers() {
     return this.system.state();
+  }
+
+  @Post('containers/:name/restart')
+  @ApiOperation({ summary: 'Restart one container — the operator’s fix-it button' })
+  async restartContainer(@Param('name') name: string) {
+    return this.system.restart(name);
+  }
+
+  @Get('containers/:name/logs')
+  @ApiOperation({ summary: 'The last lines a container said, so the failure can be read' })
+  async containerLogs(@Param('name') name: string, @Query('tail') tail?: string) {
+    const n = Math.min(Math.max(Number(tail ?? 40) || 40, 1), 200);
+    return this.system.logs(name, n);
   }
 
   @Get('deletion-tasks')

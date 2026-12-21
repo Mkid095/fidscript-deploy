@@ -14,6 +14,8 @@ import { EmailAliasController } from './controllers/email-alias.controller';
 import { EmailSenderIdentityController } from './controllers/email-sender-identity.controller';
 import { EmailApiKeyController } from './controllers/email-api-key.controller';
 import { EmailMessageController } from './controllers/email-message.controller';
+import { EmailResendController } from './controllers/email-resend.controller';
+import { EmailMessagesTransferController } from './controllers/email-messages-transfer.controller';
 import { EmailMessageListController } from './controllers/email-message-list.controller';
 import { EmailTemplateController } from './controllers/email-template.controller';
 import { EmailTemplateActionController } from './controllers/email-template-action.controller';
@@ -28,6 +30,9 @@ import { EmailTrackingController } from './controllers/email-tracking.controller
 import { EmailWebhookSubscriptionController } from './controllers/email-webhook-subscription.controller';
 import { EmailAnalyticsController } from './controllers/email-analytics.controller';
 import { EmailStatusController } from './controllers/email-status.controller';
+import { EmailActivationController } from './controllers/email-activation.controller';
+import { EmailReputationController } from './controllers/email-reputation.controller';
+import { EmailOpsController } from './controllers/email-ops.controller';
 
 import { emailProviders } from './email-module.providers';
 
@@ -51,11 +56,14 @@ import { emailProviders } from './email-module.providers';
   controllers: [
     EmailDomainController, EmailMailboxController, EmailAliasController,
     EmailSenderIdentityController, EmailApiKeyController, EmailMessageController,
+    EmailResendController,
+    EmailMessagesTransferController,
     EmailMessageListController, EmailTemplateController, EmailTemplateActionController,
     EmailCatchAllController, EmailInboundController, EmailEventsController,
     PlatformMailboxController, PlatformAdminMailController, AttachmentConfigController,
     MailConnectionController, EmailTrackingController, EmailWebhookSubscriptionController,
-    EmailAnalyticsController, EmailStatusController,
+    EmailAnalyticsController, EmailStatusController, EmailActivationController,
+    EmailReputationController, EmailOpsController,
   ],
   providers: emailProviders,
   exports: emailProviders,

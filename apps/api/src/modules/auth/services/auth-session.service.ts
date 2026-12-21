@@ -76,4 +76,27 @@ export class AuthSessionService {
       expiresIn: ACCESS_TOKEN_TTL_SECONDS,
     };
   }
+
+  /**
+   * A fresh access token for an existing session — the refresh path's half.
+   * The session is not recreated: it keeps its id (the logout blocklist and
+   * the revocation checks all key off it), and its window is what the
+   * refresh slid forward.
+   */
+  accessTokenFor(
+    user: { id: string; email: string; role: string },
+    sessionId: string,
+  ): string {
+    return this.jwtService.sign({
+      sub: user.id,
+      email: user.email,
+      role: user.role,
+      sessionId,
+      type: 'access' as const,
+    });
+  }
+
+  get accessTtlSeconds(): number {
+    return ACCESS_TOKEN_TTL_SECONDS;
+  }
 }

@@ -45,6 +45,8 @@ describe('getDnsRecords record status', () => {
       { ensureAccess: jest.fn() } as never,
       dns as never,
       { listDkimRecords: jest.fn(async () => []) } as never,
+      { defaultHost: (slug: string) => `${slug}.fidscript.com`, platformDomain: 'fidscript.com' } as never,
+      { desiredEmailRecords: jest.fn(async () => null) } as never,
     );
     return { service, checks, getProjectProvider };
   }

@@ -60,7 +60,7 @@ export class CronJobActionExecutorService {
           ? { text: overrideText }
           : { text: JSON.stringify(overridePayload ?? jobPayload ?? {}) }),
         ...(overrideHtml !== undefined ? { html: overrideHtml } : {}),
-      });
+      }, { enforceActive: false });
       return { success: true };
     } catch (err: unknown) {
       return { success: false, error: (err as Error).message };

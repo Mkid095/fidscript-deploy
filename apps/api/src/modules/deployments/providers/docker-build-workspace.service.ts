@@ -33,13 +33,16 @@ export class DockerBuildWorkspaceService {
     branch: string;
     credentials?: string;
     workspace: string;
+    /** A commit SHA to check out after the clone. When present, the build
+     * builds that exact commit, not the branch's current HEAD. */
+    commitSha?: string;
   }): Promise<void> {
-    const { url, branch, credentials, workspace } = opts;
+    const { url, branch, credentials, workspace, commitSha } = opts;
 
     try {
       // Build the clone URL. When credentials are provided, embed them directly
       // so that git never has to prompt interactively (which would fail in a
-      // non-TTY server environment and cause a 500). HTTPS only: a token on a
+      // non-TTY server environment and return a 500). HTTPS only: a token on a
       // file:// or ssh:// remote is never valid, and embedding one there both
       // breaks the clone and can carry the credential into an error message.
       let cloneUrl = url;
@@ -61,6 +64,19 @@ export class DockerBuildWorkspaceService {
       // Asynchronous: a clone of a large repository takes minutes, and
       // blocking the api for that long stops every other request.
       await this.shell.runStreaming(cloneCmd, () => {}, { timeout: 300_000 });
+
+      // When the build names a specific commit, check it out now. The branch
+      // clone above already carries the commit when it is on that branch's
+      // history (the common case: "build the commit someone just pushed"). If
+      // it is a detached commit the branch's shallow history does not have,
+      // fetch it by SHA and check that out instead.
+      if (commitSha && /^[0-9a-f]{7,40}$/i.test(commitSha)) {
+        const checkoutCmd =
+          `git -C "${workspace}" checkout "${commitSha}" ` +
+          `|| (git -C "${workspace}" fetch --depth=1 origin "${commitSha}" ` +
+          `&& git -C "${workspace}" checkout "FETCH_HEAD")`;
+        await this.shell.runStreaming(checkoutCmd, () => {}, { timeout: 300_000 });
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       // The command line carries the credential — scrub it before the error

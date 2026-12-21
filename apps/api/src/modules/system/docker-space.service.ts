@@ -104,11 +104,20 @@ export class DockerSpaceService {
     };
 
     run('dangling images, stopped containers, unused networks', 'docker system prune -f');
-    run('the build cache nothing references', 'docker builder prune -f');
+    // Cap the build cache instead of sweeping everything: `--all` on a
+    // containerd-backed host is a no-op for the live-referenced part and
+    // evicts everything else in one blow. Capping keeps a few GB of the
+    // recent layer cache so the next deployment build is not a cold run.
+    run('the build cache, keeping the most-recently-used few GB', 'docker buildx prune -f --max-used-space 4G');
     if (deep) {
-      run('the whole build cache, live-referenced entries included', 'docker builder prune -af');
       run('unused images of any age (never one a running container uses)', 'docker image prune -a -f');
-      run('stopped containers', 'docker container prune -f');
+      // Only deployment orphans — the LABEL filter is what keeps the
+      // platform's own infra containers out of reach. Every app
+      // deployment container is created with fidscript.deployment=true;
+      // nothing the platform itself runs (fidscript_nats, grafana, ...)
+      // carries that label. An unfiltered sweep removed live infra after
+      // a daemon restart and had to be re-created by hand.
+      run('stopped deployment orphans (never platform infra)', 'docker container prune -f --filter "until=1h" --filter "label=fidscript.deployment"');
       run('unused networks', 'docker network prune -f');
     }
 

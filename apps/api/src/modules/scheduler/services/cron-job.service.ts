@@ -35,7 +35,8 @@ export class CronJobService {
         projectId, name: dto.name, cronExpression: dto.cronExpression,
         timezone: dto.timezone || 'UTC',
         actionType,
-        endpoint: dto.endpoint, functionId: dto.functionId,
+        endpoint: dto.endpoint, httpMethod: dto.httpMethod, httpHeaders: dto.httpHeaders as any,
+        functionId: dto.functionId,
         emailConfig: dto.emailConfig as any,
         queueConfig: dto.queueConfig as any,
         payload: (dto.payload || {}) as any, enabled: dto.enabled ?? true,
@@ -72,6 +73,24 @@ export class CronJobService {
     return 'http';
   }
 
+  /** Normalize stored httpHeaders (Prisma Json) into the flat record the audit snapshot expects. */
+  private headersRecordOf(raw: unknown): Record<string, string> {
+    if (!raw) return {};
+    if (Array.isArray(raw)) {
+      const out: Record<string, string> = {};
+      for (const h of raw) {
+        if (h && typeof h === 'object' && (h as { key?: unknown }).key) {
+          out[String((h as { key: unknown }).key)] = String((h as { value?: unknown }).value ?? '');
+        }
+      }
+      return out;
+    }
+    if (typeof raw === 'object') {
+      return Object.fromEntries(Object.entries(raw as Record<string, unknown>).map(([k, v]) => [k, String(v ?? '')]));
+    }
+    return {};
+  }
+
   /** Attach a virtual targetType derived from actionType/config. */
   private withTargetType(job: any) {
     const t = job.actionType ?? (job.functionId ? 'function' : 'endpoint');
@@ -98,6 +117,8 @@ export class CronJobService {
       data: {
         name: dto.name ?? job.name, cronExpression: newExpression,
         timezone: newTimezone, endpoint: dto.endpoint ?? job.endpoint,
+        httpMethod: dto.httpMethod !== undefined ? dto.httpMethod : job.httpMethod,
+        httpHeaders: dto.httpHeaders !== undefined ? (dto.httpHeaders as any) : job.httpHeaders,
         functionId: dto.functionId ?? job.functionId, payload: (dto.payload ?? job.payload) as any,
         enabled: dto.enabled ?? job.enabled, retryAttempts: dto.retryAttempts ?? job.retryAttempts,
         retryDelaySeconds: dto.retryDelaySeconds ?? job.retryDelaySeconds,
@@ -146,14 +167,14 @@ export class CronJobService {
       projectId: job.projectId,
       attempt: 1,
       scheduledAt: scheduledAt.toISOString(),
-      payloadSnapshot: {
-        type: job.functionId ? 'function' : 'endpoint',
-        url: job.endpoint ?? undefined,
-        method: 'POST',
-        headers: {},
-        body: dto.payload ?? job.payload ?? {},
-        functionId: job.functionId ?? undefined,
-      },
+        payloadSnapshot: {
+          type: job.functionId ? 'function' : 'endpoint',
+          url: job.endpoint ?? undefined,
+          method: job.httpMethod ?? 'POST',
+          headers: this.headersRecordOf(job.httpHeaders),
+          body: dto.payload ?? job.payload ?? {},
+          functionId: job.functionId ?? undefined,
+        },
     };
     await this.schedulerQueueService.enqueue(request);
     await this.eventService.emit('cron.job_run_started', projectId, {

@@ -28,6 +28,12 @@ function makePrisma(options: {
         if (!owners[id]) return null;
         return { id, ownerId: owners[id] };
       }),
+      // The fragment branch of the address resolver: a prefix search.
+      findMany: jest.fn(async ({ where }: any) =>
+        Object.keys(owners)
+          .filter((id) => id.startsWith(where.id?.startsWith))
+          .map((id) => ({ id, ownerId: owners[id] })),
+      ),
     },
     projectMember: {
       findUnique: jest.fn(async ({ where }: any) => {

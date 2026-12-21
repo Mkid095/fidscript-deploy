@@ -63,6 +63,17 @@ export interface BuildContext {
   /** For monorepos: the app/workspace name to build/deploy (e.g. "apps/web", "packages/frontend") */
   buildTarget?: string;
   envVars: RuntimeEnv[];
+  /**
+   * The project's BUILD-TIME pool (`build_env_vars`): the variables the
+   * build step itself must see, so a bundler inlines them (VITE_* and
+   * friends). The runtime pool above reaches the container via
+   * `docker run -e` and is invisible to the build — the push-build that
+   * shipped with every VITE_* undefined was exactly this gap. Providers
+   * that generate their own Dockerfile export these into the build stage;
+   * a customer-supplied Dockerfile gets them inside the envfile secret
+   * (the mount is theirs to write).
+   */
+  buildEnvVars?: RuntimeEnv[];
   onLog: (line: string) => void;
   /**
    * Absolute path to the prepared build workspace. The runner is responsible for

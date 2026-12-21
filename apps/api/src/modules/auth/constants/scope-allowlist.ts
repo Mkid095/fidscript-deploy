@@ -16,6 +16,7 @@ export const SCOPE_ALLOWLIST = [
   // Email
   'email:send',
   'email:read',
+  'email:write',
   // Scheduler
   'cron:read',
   'cron:write',

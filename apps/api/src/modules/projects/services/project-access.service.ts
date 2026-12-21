@@ -4,6 +4,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { PrismaService } from '@/prisma/prisma.service';
+import { resolveProjectAddress } from '@/common/project-address';
 
 /**
  * The one place that answers "may this caller act on this project?".
@@ -49,25 +50,34 @@ export class ProjectAccessService {
       return project;
     }
 
-    // Accept both UUID (e.g. 9b3a1c2e-...) and slug (e.g. kennedy-test).
-    // Try slug first for prettier URLs, fall back to UUID for backwards compat.
-    let project = await this.prisma.project.findUnique({
-      where: { slug: projectId },
+    // Accept every address the API answers: the full UUID, the slug, and a
+    // UUID fragment — the CLI prints ids truncated to 12 characters, and a
+    // copied-back fragment must not 404 the whole project-scoped surface.
+    //
+    // The resolver answers the *address* (which row it names, and whether
+    // that answer is unambiguous); the caller still wants the FULL row, so
+    // resolve to the id first and fetch the complete project — the consumer
+    // (formatProject) expects every scalar field, not a trimmed one.
+    const resolved = await resolveProjectAddress(this.prisma, projectId, {
+      id: true,
+    });
+    if (!resolved) {
+      const hint =
+        /^[0-9a-f-]+$/i.test(projectId) && projectId.length < 36
+          ? ' — that id is a fragment; use the full UUID or the slug'
+          : '';
+      throw new NotFoundException(`Project not found${hint}`);
+    }
+    const project = await this.prisma.project.findUnique({
+      where: { id: resolved.id as string },
       include: {
         owner: { select: { id: true, email: true, name: true } },
         settings: { select: { activeDeploymentId: true } },
       },
     });
     if (!project) {
-      project = await this.prisma.project.findUnique({
-        where: { id: projectId },
-        include: {
-          owner: { select: { id: true, email: true, name: true } },
-          settings: { select: { activeDeploymentId: true } },
-        },
-      });
+      throw new NotFoundException('Project not found');
     }
-    if (!project) throw new NotFoundException('Project not found');
     const isOwner = project.ownerId === userId;
     const isMember = await this.prisma.projectMember.findUnique({
       where: { projectId_userId: { projectId: project.id, userId } },

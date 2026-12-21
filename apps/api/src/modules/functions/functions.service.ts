@@ -17,6 +17,7 @@ export class FunctionsService {
   listFunctions(projectId: string, canSeeSecrets = false) { return this.crud.listFunctions(projectId, canSeeSecrets); }
   getFunction(projectId: string, functionId: string, canSeeSecrets = false) { return this.crud.getFunction(projectId, functionId, canSeeSecrets); }
   updateFunction(projectId: string, functionId: string, dto: any) { return this.crud.updateFunction(projectId, functionId, dto); }
+  setPublicAccess(projectId: string, functionId: string, dto: any) { return this.crud.setPublicAccess(projectId, functionId, dto); }
   deleteFunction(projectId: string, functionId: string) { return this.crud.deleteFunction(projectId, functionId); }
 
   deployFunction(projectId: string, functionId: string, dto: any) { return this.runtime.deployFunction(projectId, functionId, dto); }

@@ -1,24 +1,17 @@
-import { Injectable, Logger, NotFoundException, Inject } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '@/prisma/prisma.service';
 import { EventService } from '@/modules/events/event.service';
-import { DnsProvider } from '@/modules/domains/providers/dns-provider.interface';
-import { DomainDnsService } from '@/modules/domains/services/domain-dns.service';
+import { DnsEngineService } from '@/modules/domains/dns/dns-engine.service';
 
 @Injectable()
 export class DomainCleanupService {
   private readonly logger = new Logger(DomainCleanupService.name);
-  private readonly platformDomain: string;
 
   constructor(
     private prisma: PrismaService,
     private eventService: EventService,
-    @Inject('DNS_PROVIDER') private dnsProvider: DnsProvider,
-    private configService: ConfigService,
-    private dns: DomainDnsService,
-  ) {
-    this.platformDomain = this.configService.get<string>('PLATFORM_DOMAIN', 'apps.local');
-  }
+    private engine: DnsEngineService,
+  ) {}
 
   async delete(userId: string, projectId: string, domainId: string) {
     const domain = await this.prisma.domain.findFirst({
@@ -121,64 +114,20 @@ export class DomainCleanupService {
   }
 
   private async releaseRecords(projectId: string, domain: { id: string; domain: string; dnsMode: string; isCustom: boolean }) {
-    const records = await this.prisma.managedDnsRecord.findMany({
-      where: { domainId: domain.id, managedBy: 'platform' },
-    });
-    if (records.length === 0) return;
-
-    // The project's own provider is where the records were written; without
-    // a connection there is nothing the platform can put back.
-    const provider = await this.dns.getProjectProvider(projectId);
-    if (!provider) {
-      this.logger.warn(`[domains] No DNS connection for ${domain.domain}; platform records left as-is`);
-      return;
-    }
-    const zoneId = await provider.getZoneId(domain.domain);
-    if (!zoneId) {
-      this.logger.warn(`[domains] No DNS zone for ${domain.domain}; records left as-is`);
-      return;
-    }
-
-    for (const record of records) {
-      try {
-        if (record.originalValue !== null && record.originalValue !== undefined) {
-          // Put the customer's value back.
-          if (record.providerRecordId) {
-            await provider.updateRecord({
-              zoneId,
-              type: record.type as never,
-              name: record.name,
-              content: record.originalValue,
-              ttl: record.originalTtl ?? record.ttl,
-              priority: record.originalPriority ?? record.priority ?? undefined,
-              proxied: record.originalProxied ?? record.proxied,
-              recordId: record.providerRecordId,
-            });
-          } else {
-            await provider.createRecord({
-              zoneId,
-              type: record.type as never,
-              name: record.name,
-              content: record.originalValue,
-              ttl: record.originalTtl ?? record.ttl,
-              priority: record.originalPriority ?? record.priority ?? undefined,
-              proxied: record.originalProxied ?? record.proxied,
-            });
-          }
-        } else if (record.providerRecordId) {
-          // Nothing stood there before — remove the platform's record.
-          await provider.deleteRecord({ zoneId, recordId: record.providerRecordId });
-        }
-      } catch (err) {
-        this.logger.warn(
-          `[domains] Could not restore ${record.type}/${record.name} on ${domain.domain}: ${err instanceof Error ? err.message : err}`,
-        );
-      }
+    // The engine owns the release semantics: it reads the whole ledger for
+    // this domain (deployment, verification AND email records alike), puts
+    // the captured originals back in place where the provider id is known,
+    // removes what it created, and writes each step to the change log.
+    const result = await this.engine.release(domain.id, projectId, domain.domain);
+    if (result.skipped > 0 || result.errors.length > 0) {
+      this.logger.warn(
+        `[domains] Release of ${domain.domain}: ${result.restored} restored, ${result.removed} removed, ${result.skipped} skipped${result.errors.length ? ` — ${result.errors.join('; ')}` : ''}`,
+      );
     }
   }
 
   private subdomainFor(domainName: string): string {
-    return domainName.replace(`.apps.${this.platformDomain}`, '');
+    return domainName.replace('.apps.', '');
   }
 
   private async emit(domainId: string, projectId: string, userId: string, type: string, payload: Record<string, unknown>) {

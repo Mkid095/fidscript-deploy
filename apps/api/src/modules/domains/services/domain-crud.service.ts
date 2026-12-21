@@ -1,16 +1,20 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { DomainListService } from './domain-list.service';
 import { DomainAddService } from './domain-add.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { EventService } from '@/modules/events/event.service';
+import { DnsEngineService } from '@/modules/domains/dns/dns-engine.service';
 
 @Injectable()
 export class DomainCrudService {
+  private readonly logger = new Logger(DomainCrudService.name);
+
   constructor(
     private listService: DomainListService,
     private addService: DomainAddService,
     private prisma: PrismaService,
     private eventService: EventService,
+    private engine: DnsEngineService,
   ) {}
 
   list(userId: string, projectId: string) {
@@ -62,6 +66,17 @@ export class DomainCrudService {
       where: { id: domainId },
       data: { deploymentId: deploymentId ?? null },
     });
+
+    // Detaching the website takes its records off the zone — the routing
+    // A/CNAME and the ownership TXT go back to what stood there. The mail
+    // records are a different service and stay: a name can host this
+    // project's website *and* its mail at once, so removing one must not
+    // destroy the other.
+    if (!deploymentId) {
+      await this.engine
+        .release(domainId, projectId, domain.domain, ['deployment', 'verification'])
+        .catch((err) => this.logger.warn(`[domains] website release failed for ${domain.domain}: ${err instanceof Error ? err.message : err}`));
+    }
 
     await this.eventService.emit(
       'domain.added',

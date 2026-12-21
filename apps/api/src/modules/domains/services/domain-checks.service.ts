@@ -96,36 +96,74 @@ export class DomainChecksService {
     }
   }
 
+  /**
+   * Whether the domain's OWN hostname reaches a running app at the edge.
+   *
+   * This is the check that caught nothing on 2026-12-14, when a failed
+   * deployment left soostori.co.ke's router unpublished and the edge
+   * answered the customer's hostname with Traefik's default 404 for hours
+   * — while this method happily reported "routed". A 404 was accepted as
+   * proof of routing, and the platform's own default-404 (no router
+   * matched this host) is exactly a 404. The two are told apart by
+   * signature: Traefik's no-match response is `text/plain` with the verbatim
+   * body "404 page not found"; an app that reached its own 404 page answers
+   * html/json. So:
+   *
+   *   2xx/3xx                 → routed (the app or a redirect answered)
+   *   app-style 404           → routed (the request reached the app)
+   *   edge default 404        → NOT routed (no router matched the host)
+   *   5xx                     → NOT routed (router points at a dead service)
+   *   TLS handshake failure   → routed (the edge answered; the SSL check
+   *                              owns the certificate verdict)
+   *   DNS/connect failure     → NOT routed
+   */
   async checkHttpRouting(domain: { domain: string }): Promise<boolean> {
+    let response: {
+      status: number;
+      data: unknown;
+      headers: Record<string, unknown>;
+    };
     try {
-      const response = await axios.get(
-        `http://${domain.domain}/.well-known/fidscript`,
-        {
-          timeout: 10_000,
-          validateStatus: (s) => s < 500,
-        },
-      );
-      if (response.status === 200) return true;
-      if (
-        response.status === 404 &&
-        typeof response.data === 'string' &&
-        response.data.includes('fidscript')
-      )
-        return true;
-      return response.status < 400 || response.status === 404;
+      response = await axios.get(`https://${domain.domain}/`, {
+        timeout: 10_000,
+        // Every status is a CLASS we read below — none of them throws.
+        validateStatus: (s) => s < 600,
+        httpsAgent: new https.Agent({ rejectUnauthorized: false }),
+        maxRedirects: 5,
+      });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '';
-      if (
-        msg.includes('ECONNREFUSED') ||
-        msg.includes('ENOTFOUND') ||
-        msg.includes('ETIMEDOUT') ||
-        msg.includes('NXDOMAIN')
-      )
-        return false;
-      const axiosErr = err as any;
-      if (axiosErr?.response) return true;
-      return false;
+      const code: string = (err as { code?: string })?.code ?? '';
+      const msg = err instanceof Error ? err.message : String(err);
+      // A certificate the handshake rejects is an SSL-dimension fault —
+      // the edge answered, so routing reached it. The SSL check reports it.
+      if (code.startsWith('ERR_TLS') || /self.?signed|certificate|expired|unable to verify/i.test(msg)) {
+        return true;
+      }
+      // A name that does not resolve and an edge that will not connect
+      // both mean "no routing".
+      return !(
+        ['ENOTFOUND', 'ECONNREFUSED', 'ETIMEDOUT', 'EAI_AGAIN'].includes(code) ||
+        /ENOTFOUND|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|getaddrinfo|ENETUNREACH/.test(msg)
+      );
     }
+
+    if (response.status < 400) return true;
+    // 5xx at the edge is a router pointing at a service that is not
+    // answering — the dead-container 502 the route comments warn about.
+    if (response.status >= 500) return false;
+
+    // 404: only the edge's no-match page fails the check. Its signature is
+    // a verbatim "404 page not found" in plain text; anything else with a
+    // 404 reached an app that answered it.
+    const body =
+      typeof response.data === 'string'
+        ? response.data
+        : JSON.stringify(response.data ?? '');
+    const contentType = String(response.headers?.['content-type'] ?? '');
+    return !(
+      body.trim().toLowerCase() === '404 page not found' &&
+      contentType.includes('text/plain')
+    );
   }
 
   async checkSsl(domain: { domain: string }): Promise<boolean> {

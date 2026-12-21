@@ -1,4 +1,5 @@
 import { DockerLifecycleService } from './docker-lifecycle.service';
+import { ConfigService } from '@nestjs/config';
 
 /**
  * Stopping a deployment is a desired state, not an event.
@@ -16,7 +17,7 @@ describe('stopping a container', () => {
       if (next instanceof Error) throw next;
       return next;
     });
-    const service = new DockerLifecycleService();
+    const service = new DockerLifecycleService(new ConfigService());
     // The private exec helper is the only surface the test drives.
     (service as unknown as { exec: unknown }).exec = exec;
     return { service, exec };

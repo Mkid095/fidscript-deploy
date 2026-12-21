@@ -128,9 +128,21 @@ export class CronJobExecutionService {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
+      // Built-in headers the scheduler always sends, then the job's own
+      // headers (a CRON_SECRET bearer, for instance) merged on top — so a
+      // target can tell the real scheduler from anyone who learned the URL.
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'User-Agent': 'fidscript-scheduler/1.0',
+        'X-Cron-Run': 'true',
+      };
+      for (const [k, v] of this.httpHeadersOf(job.httpHeaders)) {
+        headers[k] = v;
+      }
+      const method = (typeof job.httpMethod === 'string' && job.httpMethod) ? job.httpMethod : 'POST';
       const response = await fetch(job.endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'User-Agent': 'fidscript-scheduler/1.0', 'X-Cron-Run': 'true' },
+        method,
+        headers,
         body: JSON.stringify(overridePayload || job.payload || {}),
         signal: controller.signal,
       });
@@ -144,5 +156,23 @@ export class CronJobExecutionService {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /**
+   * The job's stored headers, normalised to [key, value] pairs. Accepts the
+   * `{ key, value }[]` shape the SDK sends and a plain `Record` object, so a
+   * job created by either path fires correctly.
+   */
+  private httpHeadersOf(raw: unknown): Array<[string, string]> {
+    if (!raw) return [];
+    if (Array.isArray(raw)) {
+      return raw
+        .filter((h) => h && typeof h === 'object' && (h as any).key)
+        .map((h) => [String((h as any).key), String((h as any).value ?? '')] as [string, string]);
+    }
+    if (typeof raw === 'object') {
+      return Object.entries(raw as Record<string, unknown>).map(([k, v]) => [k, String(v ?? '')]);
+    }
+    return [];
   }
 }

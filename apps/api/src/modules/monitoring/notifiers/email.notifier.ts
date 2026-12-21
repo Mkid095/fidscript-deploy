@@ -24,7 +24,7 @@ export class EmailNotifier implements Notifier {
         from: cfg.from,
         subject: cfg.subject || `[${alert.severity.toUpperCase()}] ${alert.ruleName} — alert firing`,
         text: `${alert.message}\n\nseverity: ${alert.severity}\nrule: ${alert.ruleName}`,
-      });
+      }, undefined, { enforceActive: false });
       return { success: true };
     } catch (err: unknown) {
       return { success: false, error: (err as Error).message };

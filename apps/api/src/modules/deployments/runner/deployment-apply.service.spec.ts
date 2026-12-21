@@ -25,6 +25,7 @@ describe('applying the build config to the live container', () => {
       },
       projectSettings: {
         findUnique: jest.fn().mockResolvedValue(overrides.settings ?? null),
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       },
       deployment: {
         findUnique: jest.fn().mockResolvedValue(overrides.activeDeployment ?? null),
@@ -52,6 +53,7 @@ describe('applying the build config to the live container', () => {
       prisma as never,
       buildRunner as never,
       cryptoService as never,
+      { emit: jest.fn().mockResolvedValue(undefined) } as never,
     );
     return { service, seen, buildRunner, prisma };
   }
@@ -129,8 +131,12 @@ describe('applying the build config to the live container', () => {
     expect(result.error).toBe('the container will not start');
     expect(prisma.deployment.update).toHaveBeenCalledWith({
       where: { id: 'deployment-live' },
-      data: { status: 'FAILED' },
+      data: expect.objectContaining({ status: 'FAILED', completedAt: expect.any(Date) }),
     });
+    // The settle releases the lane so the queue behind it can move.
+    expect(prisma.projectSettings.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ activeDeploymentId: null }) }),
+    );
   });
 
   it('when the active-deployment field is empty, applies to the newest successful deployment', async () => {

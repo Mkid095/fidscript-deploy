@@ -31,6 +31,7 @@ describe('the deployment trigger bucket', () => {
       {} as never, // crypto
       rateLimiter as never,
       { check: jest.fn() } as never, // envCheck
+      {} as never, // observability
     );
     const res = { setHeader: jest.fn() };
     const req = { user: { userId: 'user-1' }, res } as never;

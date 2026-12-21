@@ -31,13 +31,16 @@ import { AccessTokenService } from '@/modules/auth/services/access-token.service
 import type { Request } from 'express';
 import { ProjectApiKeyService } from '@/modules/projects/services/project-api-key.service';
 import { AuthApiKeyService } from '@/modules/auth/services/auth-api-key.service';
+import { EmailApiKeyService } from '@/modules/email/services/api-key.service';
 
 export interface ApiKeyUser {
   userId: string;
   projectId?: string;
+  /** The key's own row, when the caller is one. */
+  keyId?: string;
   apiKeyName?: string;
   isApiKey?: boolean;
-  keyType?: 'account' | 'project';
+  keyType?: 'account' | 'project' | 'email';
   keyPermissions?: string[];
   /** The person's details, when the caller is a person. */
   email?: string;
@@ -100,9 +103,50 @@ export class ApiKeyOrJwtGuard {
         }
         (request as any).user = {
           userId: result.userId,
+          keyId: result.keyId,
           isApiKey: true,
           keyType: 'account',
           keyPermissions: result.permissions ?? [],
+        } satisfies ApiKeyUser;
+        // The MCP endpoints read the key's own flags from this: keep both
+        // spellings in the request until the controllers are off the old one.
+        (request as any).apiKey = { id: result.keyId };
+        return true;
+      }
+
+      // ek_ — dedicated email sending key. It belongs to one project and
+      // speaks only for that project's mail. Scopes are stored dot-form
+      // (email.send); @RequireScope is written colon-form (email:send), so
+      // the key's permissions carry both spellings.
+      //
+      // startsWith rather than the 4-char slice above: the slice's last
+      // position is already inside the key's body for any key whose
+      // body does not begin with an underscore.
+      if (apiKey.startsWith('ek_')) {
+        const emailApiKeyService = this.moduleRef.get(EmailApiKeyService, { strict: false });
+        const result = await emailApiKeyService.validateEmailApiKey(apiKey);
+        if (!result) {
+          throw new UnauthorizedException('Invalid or expired Email API Key');
+        }
+        const scopes = result.scopes ?? [];
+        const permissions = [
+          ...scopes,
+          ...scopes.map((scope: string) => scope.replace(/\./g, ':')),
+        ];
+        // The key's domain is this project's mail, and the record's
+        // operations (export, import) are part of that service: a key that
+        // may send on the project's behalf reads and records its mail.
+        if (scopes.includes('email.send')) {
+          permissions.push('email:read', 'email:write');
+        }
+        (request as any).user = {
+          userId: 'email-api-key',
+          projectId: result.projectId,
+          keyId: result.apiKeyId,
+          apiKeyName: result.name,
+          isApiKey: true,
+          keyType: 'email',
+          keyPermissions: permissions,
         } satisfies ApiKeyUser;
         return true;
       }

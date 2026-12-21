@@ -6,6 +6,7 @@ import { resolveJwtSecret } from '@/common/secrets';
 import { AuthController } from '@/modules/auth/controllers/auth.controller';
 import { OrganizationController, InvitationAcceptController } from '@/modules/auth/controllers/organization.controller';
 import { AuthAccountController } from '@/modules/auth/controllers/auth-account.controller';
+import { AuthDeviceLinkController } from '@/modules/auth/controllers/auth-device-link.controller';
 import { AuthSetupPasswordController } from '@/modules/auth/controllers/auth-setup-password.controller';
 import { AuthMfaController } from '@/modules/auth/controllers/auth-mfa.controller';
 import { AuthService } from '@/modules/auth/services/auth.service';
@@ -19,6 +20,7 @@ import { AuthTokenService } from '@/modules/auth/services/auth-token.service';
 import { AuthProfileService } from '@/modules/auth/services/auth-profile.service';
 import { AuthSessionMgmtService } from '@/modules/auth/services/auth-session-mgmt.service';
 import { AuthApiKeyService } from '@/modules/auth/services/auth-api-key.service';
+import { AuthDeviceLinkService } from '@/modules/auth/services/auth-device-link.service';
 import { AuthPasswordService } from '@/modules/auth/services/auth-password.service';
 import { AuthMagicCodeService } from '@/modules/auth/services/auth-magic-code.service';
 import { AuthMagicCodeVerifyService } from '@/modules/auth/services/auth-magic-code-verify.service';
@@ -57,7 +59,7 @@ import { ProjectsModule } from '@/modules/projects/projects.module';
       inject: [ConfigService],
     }),
   ],
-  controllers: [AuthController, AuthMfaController, AuthAccountController, OrganizationController, InvitationAcceptController, AuthSetupPasswordController],
+  controllers: [AuthController, AuthMfaController, AuthAccountController, AuthDeviceLinkController, OrganizationController, InvitationAcceptController, AuthSetupPasswordController],
   providers: [
     AuthService,
     AuthSessionService,
@@ -71,6 +73,7 @@ import { ProjectsModule } from '@/modules/projects/projects.module';
     AuthProfileService,
     AuthSessionMgmtService,
     AuthApiKeyService,
+    AuthDeviceLinkService,
     AuthPasswordService,
     AuthMagicCodeService,
     AuthMagicCodeVerifyService,

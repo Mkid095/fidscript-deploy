@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '@/prisma/prisma.service';
 import { CredentialsService } from './credentials/credentials.service';
+import { PlatformHostnamesService } from '@/modules/domains/services/platform-hostnames.service';
 
 /**
  * ProvisioningService — the single entry point for project creation.
@@ -10,7 +11,9 @@ import { CredentialsService } from './credentials/credentials.service';
  *
  * What gets provisioned:
  *   1. The `Project` row (the foundation).
- *   2. A default `*.deploy.fidscript.com` subdomain, marked as primary.
+ *   2. A default first-level subdomain on the platform's own zone
+ *      (`{slug}.fidscript.com` — the zone is the `PROJECT_SUBDOMAIN_ZONE`
+ *      knob, wildcard DNS + wildcard cert covered), marked as primary.
  *   3. Three environment shells (development, preview, production).
  *   4. Owner membership with the `OWNER` role.
  *   5. A default project API key with all standard scopes.
@@ -28,6 +31,7 @@ export class ProvisioningService {
   constructor(
     private prisma: PrismaService,
     private credentials: CredentialsService,
+    private hostnames: PlatformHostnamesService,
   ) {}
 
   /**
@@ -56,8 +60,11 @@ export class ProvisioningService {
       },
     });
 
-    // Default *.deploy.fidscript.com subdomain as primary
-    const primarySubdomain = `${input.slug}.deploy.fidscript.com`;
+    // Default first-level subdomain on the platform's own zone, as
+    // primary. The host comes from the hostnames service — one builder,
+    // one source — so the zone is a config decision, not a literal:
+    // `{slug}.fidscript.com` today, whatever the zone becomes tomorrow.
+    const primarySubdomain = this.hostnames.defaultHost(input.slug);
     await this.prisma.domain.create({
       data: {
         projectId: project.id,
@@ -65,7 +72,7 @@ export class ProvisioningService {
         isCustom: false,
         isPrimary: true,
         apexDomain: false,
-        zoneDomain: 'deploy.fidscript.com',
+        zoneDomain: this.hostnames.projectSubdomainZone,
         dnsMode: 'cloudflare_auto',
         capabilities: {
           deployment: true,

@@ -312,4 +312,112 @@ export class GithubWebhookService {
     });
     return { outcome };
   }
+
+  /**
+   * The delivery record, read: what the edge saw, newest first. A delivery
+   * is one GitHub push that reached the platform — accepted and built, or
+   * dropped by the gate (a duplicate, a wrong branch, auto-deploy off).
+   * For `accepted` deliveries the linked deployment's status and error are
+   * carried, so "received / accepted / build-started / built / failed" is
+   * one read, and the failure reason is on the row that dropped it.
+   */
+  async deliveries(
+    projectId: string,
+    limit = 50,
+  ): Promise<{
+    deliveries: Array<{
+      deliveryId: string;
+      commitSha: string;
+      outcome: string;
+      processedAt: string;
+      deployment?: {
+        id: string;
+        status: string;
+        error: string | null;
+        completedAt: string | null;
+      } | null;
+    }>;
+    lastEvent: {
+      outcome: string;
+      commitSha: string;
+      processedAt: string;
+    } | null;
+    lastDeployedCommit: string | null;
+  }> {
+    const rows = await this.prisma.webhookDelivery.findMany({
+      where: { projectId },
+      orderBy: { processedAt: 'desc' },
+      take: Math.min(Math.max(limit, 1), 200),
+    });
+
+    // The deployments an accepted delivery started, by the commit it built.
+    const acceptedSha = rows
+      .filter((r) => r.outcome === 'accepted')
+      .map((r) => r.commitSha);
+    const deployments = acceptedSha.length
+      ? await this.prisma.deployment.findMany({
+          where: {
+            projectId,
+            release: { commitSha: { in: acceptedSha } },
+          },
+          // The failure reason lives in the build log (a "[error] …" line
+          // the failure path appends), not in a column — read the tail.
+          include: {
+            release: { select: { commitSha: true, buildLogs: true } },
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 100,
+        })
+      : [];
+    // The newest deployment per commit — a re-run builds a new row, and the
+    // record shows the run that owns the commit now.
+    const byCommit = new Map<string, (typeof deployments)[number]>();
+    for (const d of deployments) {
+      const sha = d.release?.commitSha;
+      if (sha && !byCommit.has(sha)) byCommit.set(sha, d);
+    }
+    const failureReason = (logs: string | null): string | null => {
+      if (!logs) return null;
+      const marker = logs.lastIndexOf('[error]');
+      if (marker === -1) return null;
+      return logs.slice(marker).split('\n')[0].slice(0, 500);
+    };
+
+    const project = await this.prisma.project.findUnique({
+      where: { id: projectId },
+      select: { lastDeployedCommit: true },
+    });
+
+    return {
+      deliveries: rows.map((r) => {
+        const linked =
+          r.outcome === 'accepted' ? byCommit.get(r.commitSha) : undefined;
+        return {
+          deliveryId: r.deliveryId,
+          commitSha: r.commitSha,
+          outcome: r.outcome,
+          processedAt: r.processedAt.toISOString(),
+          deployment: linked
+            ? {
+                id: linked.id,
+                status: linked.status,
+                error:
+                  linked.status === 'FAILED'
+                    ? failureReason(linked.release?.buildLogs ?? null)
+                    : null,
+                completedAt: linked.completedAt?.toISOString() ?? null,
+              }
+            : null,
+        };
+      }),
+      lastEvent: rows[0]
+        ? {
+            outcome: rows[0].outcome,
+            commitSha: rows[0].commitSha,
+            processedAt: rows[0].processedAt.toISOString(),
+          }
+        : null,
+      lastDeployedCommit: project?.lastDeployedCommit ?? null,
+    };
+  }
 }

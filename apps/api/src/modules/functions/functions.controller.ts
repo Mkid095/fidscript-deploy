@@ -8,6 +8,8 @@ import {
   Param,
   UseGuards,
   Req,
+  HttpCode,
+  HttpStatus,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { Request } from 'express';
@@ -22,6 +24,7 @@ import {
   UpdateFunctionDto,
   DeployFunctionDto,
   InvokeFunctionDto,
+  PublicAccessFunctionDto,
 } from './dto/index';
 
 /**
@@ -64,6 +67,27 @@ export class FunctionsController {
   ) {
     await this.access.require(req, projectId, FUNCTION_WRITE_ROLES);
     return this.functionsService.updateFunction(projectId, functionId, dto);
+  }
+
+  /**
+   * Toggle the public HTTP surface (B4). Turning it on mints `publicToken`
+   * when the caller didn't supply one — the URL is then
+   * `/api/v1/public/functions/<publicToken>`; the caller's own user token
+   * is passed through to the function, which verifies it. Turning it off
+   * clears the token so nothing stays callable.
+   */
+  @Post(':functionId/public-access')
+  @HttpCode(HttpStatus.OK)
+  @RequireScope('functions:write')
+  @ApiOperation({ summary: 'Enable/disable the function\'s public URL' })
+  async setPublicAccess(
+    @Param('projectId') projectId: string,
+    @Param('functionId') functionId: string,
+    @Body() dto: PublicAccessFunctionDto,
+    @Req() req: Request,
+  ) {
+    await this.access.require(req, projectId, FUNCTION_WRITE_ROLES);
+    return this.functionsService.setPublicAccess(projectId, functionId, dto);
   }
 
   @Delete(':functionId')

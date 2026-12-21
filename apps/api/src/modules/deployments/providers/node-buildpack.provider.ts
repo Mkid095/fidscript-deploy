@@ -105,6 +105,12 @@ interface DockerfileContext {
   npmrcInContext?: boolean;
   /** The provider generated the .npmrc (it holds a token) — it must not ship in the image. */
   npmrcWritten?: boolean;
+  /**
+   * The build-stage env secret is mounted: the generated build RUN must
+   * source it (set -a … set +a) so a bundler sees the variables and can
+   * inline them (C1 — the build-time pool).
+   */
+  buildEnvSecret?: boolean;
 }
 
 // Map framework IDs to human-readable labels + package names for version lookup
@@ -290,7 +296,7 @@ export class NodeBuildpackProvider implements BuildProvider {
   }
 
   async build(context: BuildContext): Promise<BuildResult> {
-    const { envVars, onLog, workspace: ws } = context;
+    const { envVars, buildEnvVars = [], onLog, workspace: ws } = context;
     const startTime = Date.now();
     const logs: string[] = [];
 
@@ -329,19 +335,55 @@ export class NodeBuildpackProvider implements BuildProvider {
       // runtime the container gets its variables from its own environment
       // (docker run -e), so no stage needs the file.
       const envFileWritten = envVars.length > 0;
+      // C1: the build-time pool. Merged UNDER the runtime pool for the
+      // build stage only (a name the operator set in both wins there —
+      // "set it for the build" is the explicit statement), shell-quoted
+      // so values with spaces survive the source. The runtime file stays
+      // raw K=V for its own consumers; the build stage gets its own
+      // secret.
+      const buildEnvWritten = buildEnvVars.length > 0;
       let envFile = '';
-      if (envFileWritten) {
+      let buildEnvFile = '';
+      if (envFileWritten || buildEnvWritten) {
         const envDir = `${ws}-env`;
         mkdirSync(envDir, { recursive: true, mode: 0o700 });
-        envFile = join(envDir, '.fidscript.env');
-        writeFileSync(
-          envFile,
-          envVars.map((e) => `${e.key}=${e.value}`).join('\n'),
-          { mode: 0o600 },
-        );
-        addLog(
-          `[NodeBuildpackProvider] Wrote ${envVars.length} env vars to the build secret`,
-        );
+        if (envFileWritten) {
+          envFile = join(envDir, '.fidscript.env');
+          writeFileSync(
+            envFile,
+            envVars.map((e) => `${e.key}=${e.value}`).join('\n'),
+            { mode: 0o600 },
+          );
+          addLog(
+            `[NodeBuildpackProvider] Wrote ${envVars.length} runtime env vars to the build secret`,
+          );
+        }
+        if (buildEnvWritten) {
+          const merged = new Map<string, string>();
+          for (const e of envVars) merged.set(e.key, e.value);
+          for (const e of buildEnvVars) merged.set(e.key, e.value);
+          const shellLines: string[] = [];
+          let skipped = 0;
+          for (const [key, value] of merged) {
+            // Shell-exportable names only — anything else is not a shell
+            // variable, and no bundler could inline it anyway.
+            if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) {
+              skipped++;
+              continue;
+            }
+            shellLines.push(
+              `export ${key}='${String(value).replace(/'/g, "'\\''")}'`,
+            );
+          }
+          buildEnvFile = join(envDir, '.fidscript-build-env.sh');
+          writeFileSync(buildEnvFile, shellLines.join('\n') + '\n', {
+            mode: 0o600,
+          });
+          addLog(
+            `[NodeBuildpackProvider] Build stage will export ${shellLines.length} var(s) — ` +
+              `${buildEnvVars.length} from the build-time pool${skipped ? `, ${skipped} skipped (not a shell-safe name)` : ''} — so a bundler can inline them (VITE_*, NEXT_PUBLIC_*)`,
+          );
+        }
       }
 
       // The npm registry the install resolves through, when the deployment
@@ -382,6 +424,7 @@ export class NodeBuildpackProvider implements BuildProvider {
       const dockerfile = this.generateDockerfile(plan, context.buildTarget, {
         npmrcInContext,
         npmrcWritten,
+        buildEnvSecret: buildEnvWritten,
       });
       const dfPath = join(ws, 'Dockerfile');
       writeFileSync(dfPath, dockerfile, { mode: 0o644 });
@@ -399,22 +442,30 @@ export class NodeBuildpackProvider implements BuildProvider {
       const envSecret = envFile
         ? ` --secret id=envfile,src="${envFile}"`
         : '';
+      const buildEnvSecret = buildEnvFile
+        ? ` --secret id=buildenvsh,src="${buildEnvFile}"`
+        : '';
       addLog(
         `[NodeBuildpackProvider] docker build${buildArgs} -t "${imageTag}" -f "${dfPath}" "${ws}"`,
       );
 
       try {
-        // Asynchronous and streaming: a build can run for ten minutes, and
+        // Asynchronous and streaming: a build can run for fifteen minutes
+        // (a cold cache plus `next build` on a small box takes a while), and
         // blocking the api for that long stops every other request —
-        // including the one watching this build.
+        // including the one watching this build. Overridable with
+        // BUILD_TIMEOUT_MS.
+        const buildTimeoutMs = Number(process.env.BUILD_TIMEOUT_MS) || 900_000;
         await this.shell.runStreaming(
-          `docker build${buildArgs}${envSecret} -t "${imageTag}" -f "${dfPath}" "${ws}"`,
+          `docker build${buildArgs}${envSecret}${buildEnvSecret} -t "${imageTag}" -f "${dfPath}" "${ws}"`,
           addLog,
-          { timeout: 600_000 },
+          { timeout: buildTimeoutMs },
         );
       } finally {
-        // The secret leaves the machine either way the build went.
-        if (envFile) rmSync(dirname(envFile), { recursive: true, force: true });
+        // The secrets leave the machine either way the build went.
+        if (envFile || buildEnvFile) {
+          rmSync(dirname(envFile || buildEnvFile), { recursive: true, force: true });
+        }
       }
 
       return {
@@ -869,6 +920,33 @@ export class NodeBuildpackProvider implements BuildProvider {
     return ctx?.npmrcWritten ? 'RUN rm -f .npmrc\n' : '';
   }
 
+  /**
+   * The build-stage RUN for a command that must SEE the project's
+   * environment (C1): when the build-env secret is mounted, the command
+   * runs under `sh -c 'set -a; . /fidscript/.env; set +a; …'` so the
+   * variables are live in the shell — a bundler's build step inlines
+   * them (VITE_* → `import.meta.env`, NEXT_PUBLIC_* → `process.env`).
+   *
+   * The secret is a shell-sourced `export KEY='value'` file written
+   * OUTSIDE the build context (the same discipline as the runtime
+   * envfile), so a `COPY . .` stage can never ship it into the image;
+   * BuildKit discards it the moment the RUN completes. It is a SEPARATE
+   * secret (`buildenvsh`) from the raw `envfile`: the runtime file is
+   * K=V lines for `docker run -e` consumers, and sourcing unquoted
+   * values would misparse the first one that contains a space. Without
+   * a secret the command runs plain, exactly as before.
+   */
+  private buildRun(command: string, ctx?: DockerfileContext): string {
+    if (!ctx?.buildEnvSecret) return `RUN ${command}`;
+    // A separate, shell-safe secret (export lines, values quoted) — the
+    // runtime `envfile` secret stays raw K=V for its own consumers, and
+    // sourcing unquoted values would misparse the first one with a space.
+    return (
+      `RUN --mount=type=secret,id=buildenvsh,target=/fidscript/build-env.sh \\\n` +
+      `    sh -c 'set -a; . /fidscript/build-env.sh 2>/dev/null || true; set +a; ${command}'`
+    );
+  }
+
   // ── Next.js ──
 
   private dockerfileNext(
@@ -894,7 +972,7 @@ WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN npx next telemetry disable 2>/dev/null || true
-RUN ${info.buildCommand || 'npm run build'}
+${this.buildRun(info.buildCommand || 'npm run build', ctx)}
 
 # ─── Stage 3: Runtime ────────────────────────────────────────────────────
 FROM node:20-alpine AS runner
@@ -908,7 +986,7 @@ COPY --from=builder /app/package.json ./
 COPY --from=builder /app/node_modules ./node_modules
 EXPOSE ${info.port}
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \\
-  CMD wget -qO- http://localhost:${info.port}/ || exit 1
+  CMD wget -S -O /dev/null -T 5 http://localhost:${info.port}/ 2>&1 | grep -m1 -oE "HTTP/[0-9.]+ [0-9]{3}" | grep -oE "[0-9]{3}$" | grep -qE "^[23]" || exit 1
 USER fidscript
 CMD ["sh", "-c", "${info.startCommand}"]
 `;
@@ -951,9 +1029,7 @@ FROM node:20-alpine AS builder
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
-RUN ${activatePnpm} && \\
-    npx next telemetry disable 2>/dev/null || true && \\
-    ${buildCmd}
+${this.buildRun(`${activatePnpm} && npx next telemetry disable 2>/dev/null || true && ${buildCmd}`, ctx)}
 ${scrub}
 
 # ─── Stage 3: Runtime ────────────────────────────────────────────────────
@@ -965,7 +1041,7 @@ RUN addgroup --system --gid 1001 nodejs && \\
 COPY --from=builder /app .
 EXPOSE ${info.port}
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \\
-  CMD wget -qO- http://localhost:${info.port}/ || exit 1
+  CMD wget -S -O /dev/null -T 5 http://localhost:${info.port}/ 2>&1 | grep -m1 -oE "HTTP/[0-9.]+ [0-9]{3}" | grep -oE "[0-9]{3}$" | grep -qE "^[23]" || exit 1
 USER fidscript
 CMD ["sh", "-c", "${info.startCommand}"]
 `;
@@ -988,7 +1064,7 @@ FROM node:20-alpine AS builder
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
-RUN npm run build
+${this.buildRun('npm run build', ctx)}
 
 # ─── Stage 3: Runtime ────────────────────────────────────────────────────
 FROM node:20-alpine AS runner
@@ -1000,7 +1076,7 @@ COPY --from=builder /app/.output ./.output
 COPY --from=builder /app/nuxt.config.ts ./
 EXPOSE ${info.port}
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \\
-  CMD wget -qO- http://localhost:${info.port}/ || exit 1
+  CMD wget -S -O /dev/null -T 5 http://localhost:${info.port}/ 2>&1 | grep -m1 -oE "HTTP/[0-9.]+ [0-9]{3}" | grep -oE "[0-9]{3}$" | grep -qE "^[23]" || exit 1
 USER fidscript
 CMD ["sh", "-c", "${info.startCommand}"]
 `;
@@ -1026,7 +1102,7 @@ FROM node:20-alpine AS builder
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
-RUN ${info.buildCommand || 'npm run build'}
+${this.buildRun(info.buildCommand || 'npm run build', ctx)}
 
 # ─── Stage 3: Runtime (static file server) ───────────────────────────────
 FROM node:20-alpine AS runner
@@ -1038,7 +1114,7 @@ RUN npm install -g serve && \\
 COPY --from=builder /app/${info.outputDir} ./
 EXPOSE ${info.port}
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \\
-  CMD wget -qO- http://localhost:${info.port}/ || exit 1
+  CMD wget -S -O /dev/null -T 5 http://localhost:${info.port}/ 2>&1 | grep -m1 -oE "HTTP/[0-9.]+ [0-9]{3}" | grep -oE "[0-9]{3}$" | grep -qE "^[23]" || exit 1
 USER fidscript
 CMD ["sh", "-c", "npx serve -s . -l ${info.port}"]
 `;
@@ -1064,7 +1140,7 @@ FROM node:20-alpine AS builder
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
-RUN ${info.buildCommand || 'npm run build'}
+${this.buildRun(info.buildCommand || 'npm run build', ctx)}
 
 # ─── Stage 3: Runtime ────────────────────────────────────────────────────
 FROM node:20-alpine AS runner
@@ -1077,7 +1153,7 @@ COPY --from=builder /app/package.json ./
 COPY --from=builder /app/node_modules ./node_modules
 EXPOSE ${info.port}
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \\
-  CMD wget -qO- http://localhost:${info.port}/ || exit 1
+  CMD wget -S -O /dev/null -T 5 http://localhost:${info.port}/ 2>&1 | grep -m1 -oE "HTTP/[0-9.]+ [0-9]{3}" | grep -oE "[0-9]{3}$" | grep -qE "^[23]" || exit 1
 USER fidscript
 CMD ["sh", "-c", "node ${info.outputDir}/index.js"]
 `;
@@ -1100,7 +1176,7 @@ FROM node:20-alpine AS builder
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
-RUN ${info.buildCommand || 'npm run build'}
+${this.buildRun(info.buildCommand || 'npm run build', ctx)}
 
 # ─── Stage 3: Runtime (static file server) ───────────────────────────────
 FROM node:20-alpine AS runner
@@ -1112,7 +1188,7 @@ RUN npm install -g serve && \\
 COPY --from=builder /app/${info.outputDir} ./
 EXPOSE ${info.port}
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \\
-  CMD wget -qO- http://localhost:${info.port}/ || exit 1
+  CMD wget -S -O /dev/null -T 5 http://localhost:${info.port}/ 2>&1 | grep -m1 -oE "HTTP/[0-9.]+ [0-9]{3}" | grep -oE "[0-9]{3}$" | grep -qE "^[23]" || exit 1
 USER fidscript
 CMD ["sh", "-c", "npx serve -s . -l ${info.port}"]
 `;
@@ -1122,7 +1198,7 @@ CMD ["sh", "-c", "npx serve -s . -l ${info.port}"]
 
   private dockerfileNode(info: FrameworkInfo, ctx?: DockerfileContext): string {
     const installCmd = `npm ci || npm install --legacy-peer-deps`;
-    const buildStep = info.buildCommand ? `RUN ${info.buildCommand}` : '';
+    const buildStep = info.buildCommand ? this.buildRun(info.buildCommand, ctx) : '';
     return `
 FROM node:20-alpine
 WORKDIR /app
@@ -1135,7 +1211,7 @@ ${this.scrubBuildFiles(ctx)}
 ${buildStep}
 EXPOSE ${info.port}
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \\
-  CMD wget -qO- http://localhost:${info.port}/ || exit 1
+  CMD wget -S -O /dev/null -T 5 http://localhost:${info.port}/ 2>&1 | grep -m1 -oE "HTTP/[0-9.]+ [0-9]{3}" | grep -oE "[0-9]{3}$" | grep -qE "^[23]" || exit 1
 CMD ["sh", "-c", "${info.startCommand}"]
 `;
   }
@@ -1183,7 +1259,7 @@ COPY . .
 ${this.scrubBuildFiles(ctx)}
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \\
-  CMD wget -qO- http://localhost:8080/ || exit 1
+  CMD wget -S -O /dev/null -T 5 http://localhost:8080/ 2>&1 | grep -m1 -oE "HTTP/[0-9.]+ [0-9]{3}" | grep -oE "[0-9]{3}$" | grep -qE "^[23]" || exit 1
 CMD ["sh", "-c", "npx serve -s . -l 8080"]
 `;
   }

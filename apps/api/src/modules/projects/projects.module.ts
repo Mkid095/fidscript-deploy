@@ -8,6 +8,7 @@ import { ProjectAccessService } from '@/modules/projects/services/project-access
 import { ProjectSecretAccessService } from '@/modules/projects/services/project-secret-access.service';
 import { ProjectMemberService } from '@/modules/projects/services/project-member.service';
 import { ProjectEnvService } from '@/modules/projects/services/project-env.service';
+import { ProjectBuildEnvService } from '@/modules/projects/services/project-build-env.service';
 import { ProjectInvitationService } from '@/modules/projects/services/project-invitation.service';
 import { ProjectApiKeyService } from '@/modules/projects/services/project-api-key.service';
 import { ProjectFormatService } from '@/modules/projects/services/project-format.service';
@@ -50,6 +51,7 @@ import { DeploymentsModule } from '@/modules/deployments/deployments.module';
     ProjectSecretAccessService,
     ProjectMemberService,
     ProjectEnvService,
+    ProjectBuildEnvService,
     ProjectInvitationService,
     ProjectApiKeyService,
     ProjectFormatService,
@@ -64,6 +66,9 @@ import { DeploymentsModule } from '@/modules/deployments/deployments.module';
     ProjectSecretAccessService,
     ProjectMemberService,
     ProjectProvisionService,
+    // The build-time pool the deployment build stage exports into its env
+    // (C1) — the deployments module consumes it on the build path.
+    ProjectBuildEnvService,
     // The workspaces a person belongs to — the overview counts their
     // projects, and a team's project is theirs to reach.
     ProjectWorkspaceService,

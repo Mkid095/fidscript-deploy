@@ -1,4 +1,5 @@
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { execSync } from 'child_process';
 
 /**
@@ -10,6 +11,8 @@ import { execSync } from 'child_process';
 export class DockerLifecycleService implements OnModuleDestroy {
   private readonly logger = new Logger(DockerLifecycleService.name);
   private readonly APP_NETWORK = 'fidscript-app';
+
+  constructor(private readonly config: ConfigService) {}
 
   /** Remove a container (force, including volumes). */
   async teardown(containerName: string): Promise<void> {
@@ -46,7 +49,17 @@ export class DockerLifecycleService implements OnModuleDestroy {
     this.exec(`docker restart ${containerName}`);
   }
 
-  async stop(containerName: string): Promise<void> {
+  /**
+   * Start a stopped container — the blue-green fast rollback's move: the
+   * drained predecessor was `docker stop`ped, not removed, so bringing it
+   * back is a start, not a re-run. `--restart unless-stopped` keeps a
+   * daemon restart from ever resurrecting it on its own.
+   */
+  async start(containerName: string): Promise<void> {
+    this.exec(`docker start ${containerName}`);
+  }
+
+  async stop(containerName: string, timeoutSeconds?: number): Promise<void> {
     // Stopping is a desired state, not an event: when the container is
     // already gone (torn down, crashed without restart, deleted project),
     // the desired state is achieved and the stop is a no-op, not an error.
@@ -60,7 +73,52 @@ export class DockerLifecycleService implements OnModuleDestroy {
       return;
     }
     // `docker stop` on an exited container is a harmless no-op.
-    this.exec(`docker stop ${containerName}`);
+    if (timeoutSeconds) {
+      // A drain stop may legitimately outlast the default 60 s exec cap:
+      // the cap is on the command's wait, and the drain is the point.
+      this.execWithTimeout(
+        `docker stop -t ${timeoutSeconds} ${containerName}`,
+        Math.max(60_000, timeoutSeconds * 1000 + 15_000),
+      );
+    } else {
+      this.exec(`docker stop ${containerName}`);
+    }
+  }
+
+  /**
+   * Blue-green drain: stop the predecessor gracefully — in-flight
+   * connections get `timeoutSeconds` to finish, then the container is
+   * stopped but NEVER removed by anything except the explicit sweep.
+   *
+   * Note: the container CANNOT be tagged with a label after creation —
+   * `docker update` has no `--label` flag, and labels are fixed at
+   * `docker run`. What the sweepers can read is the DB: the deployment
+   * row's `retiredAt` is the retirement record, and the GC's blanket
+   * prune is given an `until` that covers every still-retained
+   * predecessor (see retentionWindows()). Inside the window, a rollback
+   * is `docker start`, not a rebuild.
+   */
+  async drain(containerName: string, timeoutSeconds: number): Promise<void> {
+    await this.stop(containerName, timeoutSeconds);
+  }
+
+  /**
+   * Remove the containers of deployments whose rollback window has
+   * actually expired — the GC's explicit pass over the drained
+   * predecessors. Plain `docker rm` (they are stopped; -f is the
+   * idempotent no-op guard against a race with a rollback that is
+   * starting them).
+   */
+  async removeRetired(containerNames: string[]): Promise<number> {
+    let removed = 0;
+    for (const name of containerNames) {
+      try {
+        this.exec(`docker rm -f ${name} 2>/dev/null || true`);
+        removed++;
+      } catch { /* already gone */ }
+    }
+    if (removed > 0) this.logger.log(`GC: removed ${removed} expired retired container(s)`);
+    return removed;
   }
 
   ensureNetwork(): void {
@@ -79,9 +137,12 @@ export class DockerLifecycleService implements OnModuleDestroy {
    *     by any running container (keeps the active deployment's image).
    *  2. Prune dangling images (untagged layers from failed builds).
    *  3. Prune BuildKit cache older than the retention window.
-   *  4. Prune stopped containers older than 1 hour (orphans from failed deploys).
+   *  4. Prune stopped containers older than `untilMinutes` (orphans from
+   *     failed deploys). The caller passes an `until` that also covers
+   *     every still-retained blue-green predecessor, so a rolled-back
+   *     version is not swept out from under its own rollback window.
    */
-  gc(keepImages: string[] = [], pruneBuildCache = true): { imagesFreed: number; cacheFreedMB: number } {
+  gc(keepImages: string[] = [], pruneBuildCache = true, untilMinutes = 60): { imagesFreed: number; cacheFreedMB: number } {
     let imagesFreed = 0;
     let cacheFreedMB = 0;
 
@@ -115,12 +176,22 @@ export class DockerLifecycleService implements OnModuleDestroy {
       this.execWithTimeout(`docker image prune -f 2>/dev/null || true`, 120_000);
     } catch { /* ignore */ }
 
-    // 3. Prune BuildKit cache (the biggest disk consumer — needs longer timeout)
+    // 3. Prune BuildKit cache, capped: keep up to BUILDX_CACHE_MAX_USED_GB
+    //    (default 4G) of the most-recently-used records so the next build
+    //    still gets its layer cache. On a containerd-backed host the daemon
+    //    marks the live-referenced part of the cache 0B reclaimable, so a
+    //    plain `--all` sweeps nothing anyway; capping by max-used-space is
+    //    what actually evicts the oldest records, and it can never take a
+    //    running site down — worst case, the next build re-runs some steps.
     if (pruneBuildCache) {
       try {
         const before = this.getBuildCacheSizeMB();
+        const capGib = Number(this.config.get('BUILDX_CACHE_MAX_USED_GB') ?? 4) || 4;
         // Use a 5-minute timeout for cache pruning (can be slow with 25+ GB)
-        this.execWithTimeout(`docker builder prune -f --all 2>/dev/null || true`, 300_000);
+        this.execWithTimeout(
+          `docker buildx prune -f --max-used-space ${capGib}G 2>/dev/null || true`,
+          300_000,
+        );
         const after = this.getBuildCacheSizeMB();
         cacheFreedMB = Math.max(0, before - after);
       } catch (e) {
@@ -128,9 +199,26 @@ export class DockerLifecycleService implements OnModuleDestroy {
       }
     }
 
-    // 4. Prune stopped containers older than 1 hour (orphans from failed deploys)
+    // 4. Prune stopped deployment orphans older than `untilMinutes`.
+    //
+    // The label filter is the safety rule: every app deployment container
+    // is created with `fidscript.deployment=true` (docker-build-args.service
+    // tags it in buildRunArgs), and nothing the platform itself runs —
+    // NATS, Stalwart, Grafana, ... — ever carries that label. So a stopped
+    // infra container is left alone; only dead app deployments are swept.
+    // A plain `container prune` without the filter is what took
+    // NATS/Stalwart/Loki down during a daemon restart.
+    //
+    // `until` is the blue-green protection: a drained predecessor cannot
+    // be tagged after creation (docker update has no --label flag), so the
+    // blanket sweep keeps every stopped deployment container younger than
+    // the oldest STILL-RETAINED retirement — the GC's explicit pass
+    // (removeRetired) is the only thing that ever takes one.
     try {
-      this.execWithTimeout(`docker container prune -f --filter "until=1h" 2>/dev/null || true`, 60_000);
+      this.execWithTimeout(
+        `docker container prune -f --filter "until=${untilMinutes}m" --filter "label=fidscript.deployment" 2>/dev/null || true`,
+        60_000,
+      );
     } catch { /* ignore */ }
 
     if (imagesFreed > 0 || cacheFreedMB > 0) {

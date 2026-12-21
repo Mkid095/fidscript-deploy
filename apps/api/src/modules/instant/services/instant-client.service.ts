@@ -1,7 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { readFileSync } from 'fs';
-import { instantRequest, isRecordNotFound } from './instant-api.request';
+import {
+  instantRequest,
+  isRecordNotFound,
+  InstantApiError,
+  errorMessage,
+  safeParse,
+} from './instant-api.request';
 
 /** The Instant app, as the dash API returns it. */
 export interface InstantApp {
@@ -124,6 +130,119 @@ export class InstantClientService {
       if (isRecordNotFound(err, 'app')) return null;
       throw err;
     }
+  }
+
+  /**
+   * Replace the app's admin token set — the old token stops working the
+   * moment this returns. `POST /dash/apps/:id/tokens` deletes and inserts in
+   * one transaction (`app-admin-token-model/recreate!`), so there is never a
+   * window with two valid tokens.
+   */
+  async recreateAdminToken(
+    appId: string,
+    currentAdminToken: string,
+    newAdminToken: string,
+  ): Promise<{ token: string }> {
+    const body = await instantRequest<{ token?: string; admin_token?: string }>(
+      this.apiHost,
+      'POST',
+      `/dash/apps/${appId}/tokens`,
+      currentAdminToken,
+      { 'admin-token': newAdminToken },
+    );
+    const token = body.token ?? body.admin_token;
+    if (!token) return { token: newAdminToken };
+    return { token: String(token) };
+  }
+
+  /**
+   * The app's schema and attribute table, as the dashboard's "pull" shows
+   * them — the shape of the data plane, without its data.
+   */
+  async schemaPull(appId: string, adminToken: string) {
+    return instantRequest<{ schema?: unknown; attrs?: unknown }>(
+      this.apiHost,
+      'GET',
+      `/dash/apps/${appId}/schema/pull`,
+      adminToken,
+    );
+  }
+
+  /** The app's permission rules, as ECL code — the dashboard's "perms pull". */
+  async permsPull(appId: string, adminToken: string) {
+    return instantRequest<{ perms?: unknown }>(
+      this.apiHost,
+      'GET',
+      `/dash/apps/${appId}/perms/pull`,
+      adminToken,
+    );
+  }
+
+  /**
+   * A bulk write: transact a batch of steps against the app, as its admin.
+   *
+   * The app id rides in a header, not the URL — Instant's admin API reads
+   * it from `app-id`, and the permission check resolves the app from the
+   * admin token.
+   */
+  async transact(
+    appId: string,
+    adminToken: string,
+    steps: unknown[],
+  ): Promise<{ txId: string }> {
+    const res = await fetch(`${this.apiHost}/admin/transact`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'app-id': appId,
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ steps }),
+    });
+    const text = await res.text();
+    const payload = text ? (safeParse(text) as Record<string, unknown>) : {};
+    if (!res.ok) {
+      throw new InstantApiError(
+        res.status,
+        errorMessage(payload, res.statusText),
+        typeof payload.type === 'string' ? payload.type : undefined,
+      );
+    }
+    return {
+      txId: String(
+        (payload as { 'tx-id'?: number | string; txId?: string; tx_id?: string })['tx-id'] ??
+          (payload as { txId?: string }).txId ??
+          (payload as { tx_id?: string }).tx_id ??
+          '',
+      ),
+    };
+  }
+
+  /**
+   * An admin query. The body is `{ query, … }` — `query` is the read, the
+   * same shape the Instant SDK's `db.query` speaks; the app id and the
+   * admin token ride in the headers.
+   */
+  async query(appId: string, adminToken: string, read: unknown, extra?: Record<string, unknown>): Promise<unknown> {
+    const res = await fetch(`${this.apiHost}/admin/query`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'app-id': appId,
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ query: read, ...(extra ?? {}) }),
+    });
+    const text = await res.text();
+    const payload = text ? (safeParse(text) as Record<string, unknown>) : {};
+    if (!res.ok) {
+      throw new InstantApiError(
+        res.status,
+        errorMessage(payload, res.statusText),
+        typeof payload.type === 'string' ? payload.type : undefined,
+      );
+    }
+    return payload;
   }
 
   /**

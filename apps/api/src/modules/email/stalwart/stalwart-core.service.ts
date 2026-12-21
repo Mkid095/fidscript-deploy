@@ -49,8 +49,12 @@ export class StalwartJmapService {
     // whose recovery admin is the JMAP user, not "admin". When only the
     // token is present it may carry the pair itself ("user:pass"), so the
     // password half is what authenticates.
-    const user = this.configService.get('STALWART_JMAP_USER', 'kennedygithinjioffice@gmail.com');
-    let pass = this.configService.get('STALWART_JMAP_PASSWORD', '');
+    // Credentials are read-only. A committed default user/password would
+    // outlive a rotation, so both come from env or a mounted secrets file.
+    const user = this.configService.get('STALWART_JMAP_USER', '');
+    let pass =
+      this.configService.get('STALWART_JMAP_PASSWORD', '') ||
+      this.readSecretFile('STALWART_JMAP_PASSWORD_FILE');
     if (!pass) {
       const raw = this.configService.get('STALWART_ADMIN_TOKEN', '');
       pass = raw.includes(':') ? raw.split(':').slice(1).join(':') : raw;
@@ -72,6 +76,18 @@ export class StalwartJmapService {
       },
       timeout: 15000,
     });
+  }
+
+  /** Read a mounted secrets file (path in the named env var), trimmed. */
+  private readSecretFile(envName: string): string {
+    const path = process.env[envName];
+    if (!path) return '';
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      return require('fs').readFileSync(path, 'utf8').trim();
+    } catch {
+      return '';
+    }
   }
 
   /**

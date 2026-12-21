@@ -1,4 +1,5 @@
 import { Controller, Get, Post, Body, Param, UseGuards } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { ApiKeyOrJwtGuard } from '@/modules/auth/guards/api-key-or-jwt.guard';
 import { ProjectMemberGuard } from '@/modules/auth/guards/project-member.guard';
 import { InfrastructureService } from '@/modules/infrastructure/infrastructure.service';
@@ -23,7 +24,18 @@ export class EmailStatusController {
     private infra: InfrastructureService,
     private mailDns: MailDnsService,
     private emailDomain: EmailDomainService,
+    private config: ConfigService,
   ) {}
+
+  /**
+   * The company sender the platform falls back to — the From every project
+   * mail rides on until its own domain is live (or as the standing default
+   * for a project that has none). Read from the environment, so the screen
+   * says who the mail is actually from, not what the code would guess.
+   */
+  private infraPlatformSender(): string {
+    return this.config.get<string>('SMTP_FROM', 'noreply@fidscript.com');
+  }
 
   @Get('status')
   async status(@Param('projectId') projectId: string) {
@@ -52,10 +64,17 @@ export class EmailStatusController {
           spf: false,
           dmarc: false,
           mx: false,
+          bimi: false,
           mxActualHost: null,
           dkimNames: [] as string[],
           unverifiable: true,
         };
+
+    // The domain's brand settings — the policy the zone carries and the
+    // logo it points at. These live on the email domain row, which is what
+    // the brand card edits, whether or not the infrastructure record also
+    // names an email host.
+    const brandDomain = await this.emailDomain.firstEmailDomain(projectId);
 
     return {
       projectId,
@@ -69,7 +88,17 @@ export class EmailStatusController {
         verified: liveChecks.dkim,
       },
       spf: { verified: liveChecks.spf },
-      dmarc: { verified: liveChecks.dmarc },
+      dmarc: {
+        verified: liveChecks.dmarc,
+        // The enforcement level the domain publishes (the default stands
+        // until it is set: quarantine).
+        policy: brandDomain?.dmarcPolicy ?? 'quarantine',
+      },
+      bimi: {
+        configured: (brandDomain?.bimiLogoUrl ?? null) !== null,
+        logoUrl: brandDomain?.bimiLogoUrl ?? null,
+        inZone: liveChecks.bimi,
+      },
       mx: {
         verified: liveChecks.mx,
         host: email ? `mail.${email.domain}` : null,
@@ -83,6 +112,22 @@ export class EmailStatusController {
       cloudflare: {
         connected: infra.cloudflare.connected,
         zoneId: infra.cloudflare.zoneId,
+      },
+      // The auto-integration, as the screen shows it: what the project's
+      // codes are riding on right now. An ACTIVE mail domain means they
+      // send from the project's own name; anything less means the platform
+      // company sender is the fallback in force — the honest state, not a
+      // silent default.
+      // Based on the registered EmailDomain row (the one the auto-integration
+      // drives, always fetched independent of the infra record): its status
+      // string is authoritative. `brandDomain` is null when the project has
+      // linked no mail domain at all — then the company sender is the whole
+      // story.
+      autoIntegration: {
+        domain: brandDomain?.domain ?? null,
+        domainStatus: brandDomain?.status ?? 'NOT_CONFIGURED',
+        fallbackInEffect: brandDomain?.status !== 'ACTIVE',
+        fallbackSender: this.infraPlatformSender(),
       },
       status: email?.status ?? 'NOT_CONFIGURED',
       smtpHost: (email as { smtpHost?: string } | null)?.smtpHost ?? null,

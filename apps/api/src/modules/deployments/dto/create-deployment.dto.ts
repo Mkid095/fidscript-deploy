@@ -23,6 +23,11 @@ export class GitSourceDto {
   @IsOptional()
   branch?: string;
 
+  @ApiPropertyOptional({ description: 'Exact commit SHA to build. When set, the build checks out that commit instead of the branch tip; CI can rebuild any known commit.' })
+  @IsString()
+  @IsOptional()
+  sha?: string;
+
   @ApiPropertyOptional({ description: 'Path to Dockerfile (relative to repo root). Overrides auto-detection.' })
   @IsString()
   @IsOptional()
@@ -93,7 +98,7 @@ export class CreateDeploymentDto {
 
   @ApiPropertyOptional({
     description:
-      'Subdomain under {slug}.apps.{platformDomain} to serve this deployment from. ' +
+      'Subdomain under {slug}.{platformDomain} to serve this deployment from. ' +
       'The matching Domain record is created and pointed at the deployment.',
   })
   @IsString()
@@ -106,4 +111,21 @@ export class CreateDeploymentDto {
   @IsString()
   @IsOptional()
   domainId?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Where this deployment came from: the queue records it on the row. ' +
+      "'git-push' — a GitHub push; 'retry' — a re-run of a failed deployment; 'manual' — anything else.",
+  })
+  @IsString()
+  @IsOptional()
+  triggerSource?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'The deployment id a retry re-runs: its failed build. Recorded on the row as retriedFrom.',
+  })
+  @IsString()
+  @IsOptional()
+  retriedFrom?: string;
 }

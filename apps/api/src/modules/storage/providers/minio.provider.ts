@@ -129,4 +129,57 @@ export class MinioProvider implements StorageProvider, OnModuleInit {
     const ext = this.externalEndpoint.replace(/^https?:\/\//, '');
     return `https://${ext}/${this.buckets.buildBucketName(projectSlug, bucketDisplayName)}/${key}`;
   }
+
+  /**
+   * The URL of an object in a *platform-level* raw bucket (one not
+   * `proj-…`-prefixed), e.g. the BIMI logo bucket. BIMI requires the logo
+   * to be fetchable over HTTPS with no credentials, so this is the stable
+   * public address a `_bimi` record points at.
+   */
+  publicUrl(key: string, rawBucket: string): string {
+    const ext = this.externalEndpoint.replace(/^https?:\/\//, '');
+    return `https://${ext}/${rawBucket}/${key}`;
+  }
+
+  /**
+   * Make sure a raw bucket exists and is readable without credentials.
+   * The policy is idempotent: re-asserting the same anonymous-read grant is
+   * a no-op, so this is safe to run on every upload. Some object stores
+   * (the platform's RustFS) do not answer policy calls — the bucket itself
+   * is created and the grant is then reported as not set, not fatal: the
+   * logo is uploaded either way, and the URL is checked by the caller.
+   */
+  async ensurePublicReadBucket(rawBucket: string): Promise<{ bucketReady: boolean; policySet: boolean }> {
+    await this.ensureClient();
+    try {
+      await this.client.makeBucket(rawBucket, '');
+      this.logger.log(`Bucket created: ${rawBucket}`);
+    } catch (err: any) {
+      if (err.message?.includes('bucket already exists') || err.message?.includes('already own it')) {
+        /* already there */
+      } else {
+        throw err;
+      }
+    }
+    let policySet = false;
+    try {
+      const policy = JSON.stringify({
+        Version: '2012-10-17',
+        Statement: [
+          {
+            Effect: 'Allow',
+            Principal: { AWS: ['*'] },
+            Action: ['s3:GetObject'],
+            Resource: [`arn:aws:s3:::${rawBucket}/*`],
+          },
+        ],
+      });
+      await this.client.setBucketPolicy(rawBucket, policy);
+      policySet = true;
+    } catch (err: any) {
+      // Not every store answers policy calls; the URL may still be open.
+      this.logger.warn(`Bucket policy for ${rawBucket} not set: ${err.message ?? err}`);
+    }
+    return { bucketReady: true, policySet };
+  }
 }

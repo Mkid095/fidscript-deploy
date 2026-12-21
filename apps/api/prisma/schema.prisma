@@ -249,6 +249,54 @@ model ApiKey {
   @@schema("identity")
 }
 
+/// The device link: a browser sign-in waiting to hand a key to a terminal.
+///
+/// `fidscript login` → "use website login" opens the platform's sign-in in
+/// the browser. The person signs in, picks the permission (all of it, or a
+/// set of scopes), and the approval mints an ordinary revocable key and
+/// holds it here, encrypted, until the terminal that opened the link
+/// collects it. The row is the meeting place, not the credential: created
+/// PENDING with no key, filled in at approval (user, minted key, scopes),
+/// delivered to the terminal exactly once, then wiped.
+model DeviceLink {
+  id     String   @id @default(uuid())
+  // Whose machine opened the link — the approval is refused when the
+  // signed-in account is not this one. Empty for the terminal-opened flow:
+  // the code is the credential, and the account is the one that signs in
+  // on the other side.
+  email  String   @map("email") @db.VarChar(255)
+  // The short-lived link itself: opaque, unique, the whole of the link's
+  // authority. The terminal holds it; the approval page is addressed by
+  // it (…/device-link?key=flk_…), the poll waits on it.
+  linkKey String  @unique @map("link_key") @db.VarChar(64)
+  // The human-typed code, Vercel style: eight unambiguous characters,
+  // displayed XXYY-ZZZZ, the terminal's way of naming the request. The
+  // linkKey is what the machine holds; this is what the person types.
+  userCode String? @unique @map("user_code") @db.VarChar(24)
+  // The requesting machine, shown on the approval screen so the person
+  // confirms *this* device before granting it anything.
+  deviceInfo Json  @default("{}") @map("device_info")
+  // The permission choice, carried to the key it mints. Empty = all of it.
+  scopes Json     @default("[]")
+  // PENDING (opened, no key yet) → APPROVED (key minted, awaiting the
+  // terminal) → REDEEMED (handed over, wiped) | EXPIRED (window lapsed)
+  // | DENIED (the person cancelled on the screen).
+  status String   @default("PENDING") @db.VarChar(16)
+  // Filled in at approval, by the signed-in approver.
+  userId String?  @map("user_id") @db.VarChar(64)
+  keyId  String?  @map("key_id") @db.VarChar(64)
+  // The minted key's one-shot plaintext, encrypted at rest. Delivered to
+  // the waiting terminal exactly once, then wiped from the row — the
+  // platform's normal contract for a key, just held for a moment.
+  keyEnc String?  @map("key_enc") @db.Text
+  redeemedAt DateTime? @map("redeemed_at") @db.Timestamptz
+  expiresAt  DateTime @map("expires_at") @db.Timestamptz
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@map("device_links")
+  @@schema("identity")
+}
+
 /// The package registry's own account, linked to a platform user so that one
 /// login reaches both. The registry (Verdaccio) is a separate identity, so the
 /// platform keeps the registry password it generated, encrypted. The registry
@@ -411,6 +459,7 @@ model Project {
   domains              Domain[]
   appUsers             AppUser[]
   emailDomains         EmailDomain[]
+  emailActivationRuns  EmailActivationRun[]
   emailMessages        EmailMessage[]
   emailApiKeys         EmailApiKey[]
   emailApiUsages       EmailApiUsage[]
@@ -428,6 +477,7 @@ model Project {
   emailTemplates       EmailTemplate[]
   aiConversations      AIConversation[]
   envVars              ProjectEnv[]
+  buildEnvVars         BuildEnv[]
   invitations          ProjectInvitation[]
   apiKeys              ProjectApiKey[]
   credentials          Credential[]
@@ -453,6 +503,29 @@ model ProjectEnv {
 
   @@unique([projectId, key])
   @@map("env_vars")
+  @@schema("projects")
+}
+
+/// The BUILD-TIME pool: variables the build step itself can see, so a
+/// framework like Vite/Next inlines them into the shipped bundle (VITE_*
+/// and friends). The runtime pool (`env_vars`) reaches the running
+/// container via `docker run -e` and is NOT visible to the build — the
+/// gap a push-build that shipped with VITE_* undefined. Same encryption
+/// and member rules; the build engine exports the pool into the build
+/// stage's process env via a BuildKit secret. Values here must be
+/// build-safe: a bundler can embed whatever its own prefix matches.
+model BuildEnv {
+  id        String   @id @default(uuid())
+  projectId String   @map("project_id")
+  key       String   @db.VarChar(255)
+  value     String   @db.Text // AES-256-GCM ciphertext: iv:authTag:ct
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, key])
+  @@map("build_env_vars")
   @@schema("projects")
 }
 
@@ -627,12 +700,14 @@ model RegistryScopeAccess {
 /// never inferred from what the account can publish.
 model RegistryAccount {
   id            String  @id @default(uuid())
-  /// The registry username (an npm legal name — the email with @ read as a
-  /// dot when the platform generates one).
+  /// The registry username (an npm legal name — the registry signs in on
+  /// it; when the platform generates one it derives it from the email's
+  /// @ read as a dot).
   name          String  @unique @db.VarChar(255)
-  /// The account's email — where update notices go, and the seed of a
-  /// generated username.
-  email         String  @db.VarChar(255)
+  /// The account's email — where update notices go, not a credential.
+  /// The registry signs in on the username; the email is a recipient, and
+  /// it is empty when the owner connected by username alone.
+  email         String? @db.VarChar(255)
   source        RegistryAccountSource @default(GENERATED)
   /// The registry credential, encrypted with the platform's crypto key:
   /// the generated registry password (GENERATED) or the owner's password
@@ -904,6 +979,13 @@ model ProjectSettings {
   projectId          String   @unique @map("project_id")
   settings           Json     @default("{}")
   activeDeploymentId String?  @unique @map("active_deployment_id") // prevents concurrent deployments
+  // The execution lease: when the process that owns the lane will next renew
+  // it, and which driver took it ('queue'|'watchdog'|'boot'|'promote'). A
+  // lease that has passed without renewal means the driver died — the row it
+  // held is an orphan to be re-driven, not a blocker to defer to. This is the
+  // worker-crash recovery: the queue never sits behind a dead holder.
+  laneLeaseUntil   DateTime?  @map("lane_lease_until") @db.Timestamptz
+  laneDriver       String?    @map("lane_driver") @db.VarChar(32)
   writableMounts     Json     @default("[]") @map("writable_mounts")
   createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz
@@ -997,6 +1079,15 @@ model Release {
   // variable values survive into here — they never left the validator's
   // own snapshot. Null on releases from before the gate existed.
   envValidation       Json?    @map("env_validation")
+  // The image's own durability, in the platform's own words: did the built
+  // image reach the registry (pushed), was there no registry to push to
+  // (skipped — the add-on is not installed), or did the push fail
+  // (failed — the deployment is not deployable-durable, and the row says
+  // why). A SUCCESS that never stored its image is not indistinguishable
+  // from one that did: this is the difference, readable on the row.
+  registryPushStatus  String?  @map("registry_push_status")
+  registryPushTag     String?  @map("registry_push_tag")
+  registryPushReason  String?  @map("registry_push_reason")
   createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   project          Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
@@ -1021,6 +1112,48 @@ model Deployment {
   // Build artifact data lives in Release.releaseId (see above)
   createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz
   completedAt    DateTime?        @map("completed_at") @db.Timestamptz
+  // Diagnostics: a status without a reason is a status a person cannot act
+  // on. Written by the queue on every transition, so even a deployment
+  // that never builds explains itself.
+  failureReason  String?          @map("failure_reason") @db.Text
+  triggerSource  String?          @map("trigger_source")
+  supersededById String?         @map("superseded_by")
+  retriedFromId  String?          @map("retried_from")
+  // The stage a deployment was last in — the runner writes it on every
+  // transition, so a crash mid-build still says where it died.
+  stage          String?
+  // Every stage transition, in order: { stage, at } — the timeline a
+  // person reads. The runner appends; the UI never guesses a stage's start.
+  stageLog       Json?          @map("stage_log")
+  // Blue-green: when this deployment's container was DRAINED (gracefully
+  // stopped, not removed) to make room for its successor. Set on the
+  // predecessor at promotion; the GC keeps the stopped container and its
+  // image until the project's rollback window from this timestamp expires,
+  // so a rollback is a `docker start`, not a rebuild. Null = never retired.
+  retiredAt      DateTime?      @map("retired_at") @db.Timestamptz
+  // Which kind of thing went wrong, when it failed: build, env_validation,
+  // resource, docker, health, routing, promotion, worker_interrupted, or
+  // unknown. The free-text failureReason says WHAT; this says WHICH, so a
+  // person (or a retry policy) can tell a resource exhaustion from a broken
+  // build without parsing prose.
+  failureClass   String?        @map("failure_class") @db.VarChar(30)
+  // Same-row retry count. A retry re-queues this exact row (it does not
+  // spawn a new one), bumping this; the platform caps it so a broken build
+  // cannot loop forever.
+  attempt        Int            @default(1)
+  // Set when a person cancels a BUILDING deployment: the build runs to the
+  // next safe stage boundary and stops there. A null means "not asked to
+  // cancel"; the flag is read at each boundary and cleared if the build
+  // passes the boundary uncancelled.
+  cancelRequestedAt DateTime?   @map("cancel_requested_at") @db.Timestamptz
+  // Build-time observability (C6): which env-var NAMES this build actually
+  // received, so `deployments get` / `git-status` can confirm VITE_*
+  // inlining without disassembling the shipped bundle. Names only — the
+  // values never land on the row. buildEnvKeys = the build-time pool +
+  // ad-hoc --env overrides that reached the build stage; runtimeEnvKeys =
+  // the runtime pool that reaches the container via `docker run -e`.
+  buildEnvKeys   String[]       @default([]) @map("build_env_keys")
+  runtimeEnvKeys String[]       @default([]) @map("runtime_env_keys")
 
   project      Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
   release      Release?         @relation(fields: [releaseId], references: [id])
@@ -1043,6 +1176,10 @@ enum DeploymentStatus {
   STOPPED
   BLOCKED
   ROLLED_BACK
+  // Waiting-for-the-lane is QUEUED. These two are terminal outcomes of the
+  // queue, not of the build:
+  SUPERSEDED
+  CANCELLED
 
   @@schema("public")
 }
@@ -1155,6 +1292,69 @@ model BuildConfig {
   /// The container's CPU ceiling, in millicpus (1000 = one core). Null means
   /// the platform default (1000).
   cpuLimitMillicpu      Int? @map("cpu_limit_millicpu")
+  /// How this project's versions replace each other in production:
+  ///   recreate   — the current behavior: the new version starts, then the
+  ///                old container is torn down. Downtime is expected.
+  ///   blue_green — the new version starts UNROUTED alongside production,
+  ///                is verified in isolation, then traffic flips to it in
+  ///                one atomic step while the old version is drained and
+  ///                kept for the rollback window. Production never stops.
+  /// The value is read at deployment time; switching it never touches the
+  /// running container.
+  strategy                String  @default("recreate")
+  ///
+  /// The expand-phase command (blue-green only): runs inside the CANDIDATE
+  /// container, before the health gate, through `docker exec` against the
+  /// shared database. Expand-and-contract doctrine: add, never drop. A
+  /// non-zero exit blocks the promotion — production is untouched — and a
+  /// rollback of the application NEVER rolls this back; contract is a
+  /// later, deliberate deployment. Null = no migration step.
+  migrateCommand          String? @map("migrate_command") @db.VarChar(500)
+  ///
+  /// The optional smoke test (blue-green only): a command run inside the
+  /// candidate through `docker exec` after it is healthy — "the critical
+  /// routes work". A non-zero exit blocks the promotion with its output on
+  /// the timeline. Null = readiness alone is the gate.
+  verifyCommand           String? @map("verify_command") @db.VarChar(500)
+  ///
+  /// Blue-green: promote as soon as verification passes, without a person
+  /// pressing anything. Off = the verified candidate holds at
+  /// "awaiting promotion" and the dashboard's Promote button moves it.
+  /// (A process restart still auto-completes a verified candidate: the
+  /// flip is the only crash-safe exit.)
+  autoPromote             Boolean @default(true) @map("auto_promote")
+  ///
+  /// Blue-green: how long in-flight connections on the DRAINED predecessor
+  /// get to finish before it is stopped, in seconds.
+  drainSeconds            Int     @default(30) @map("drain_seconds")
+  ///
+  /// How long a drained predecessor's container AND image are retained for
+  /// a fast rollback, in minutes. Inside the window a rollback is
+  /// `docker start` of the stopped container; after it the GC removes both
+  /// and a rollback re-deploys the stored image.
+  rollbackWindowMinutes   Int     @default(30) @map("rollback_window_minutes")
+  ///
+  /// After a blue-green promotion, watch the new version for the verification
+  /// window and roll back automatically when it breaks.
+  autoRollback            Boolean @default(true) @map("auto_rollback")
+  ///
+  /// The post-promotion watch window, in seconds.
+  verificationWindowSeconds Int   @default(600) @map("verification_window_seconds")
+  ///
+  /// The 5xx share of the live host's requests above which the monitor
+  /// calls the new version broken, in percent.
+  verificationErrorRatePct Float  @default(10) @map("verification_error_rate_pct")
+  ///
+  /// The minimum number of requests the 5xx-share verdict needs before it
+  /// may fire: a version that served five requests, four of them 5xx, is a
+  /// verdict the monitor cannot make yet.
+  verificationMinSamples  Int     @default(20) @map("verification_min_samples")
+  ///
+  /// What host resource pressure does to a queued candidate: 'wait' (the
+  /// default) holds the deployment and retries on the next queue tick once
+  /// the host recovers; 'fail' records the deployment as failed naming the
+  /// pressure, so a person sees the reason instead of a silent hold.
+  resourceGuard           String  @default("wait") @map("resource_guard")
   createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt             DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
@@ -1402,6 +1602,39 @@ model DomainChangeSet {
   @@schema("projects")
 }
 
+// Append-only, record-level history of every DNS change the engine makes.
+// DomainChangeSet is the batch unit; this is the audit the spec requires —
+// "record X changed from Y to Z, by service S, for project P, at time T,
+// with result R". One row per record per operation; never mutated, only
+// appended. `before`/`after` carry the full record (type/name/value/ttl/
+// priority/proxied) so a change is reversible and auditable.
+model DnsChangeLog {
+  id          String   @id @default(uuid())
+  projectId   String   @map("project_id") @db.VarChar(36)
+  domainId    String?  @map("domain_id")
+  // Which service drove the change: website | fidscript-email | verification | system
+  service     String   @db.VarChar(30)
+  // create | update | delete | restore
+  operation   String   @db.VarChar(12)
+  recordType  String   @map("record_type") @db.VarChar(10)
+  recordName  String   @map("record_name") @db.VarChar(255)
+  before      Json?
+  after       Json?
+  // The provider record id the operation acted on, when known.
+  providerRecordId String? @map("provider_record_id") @db.VarChar(255)
+  // success | failed
+  result      String   @default("success") @db.VarChar(10)
+  error       String?  @db.Text
+  initiatedBy String?  @map("initiated_by") @db.VarChar(255) // user id or 'system'
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([projectId, createdAt])
+  @@index([domainId, createdAt])
+  @@index([service, createdAt])
+  @@map("dns_change_log")
+  @@schema("projects")
+}
+
 // Tracks operational history of every domain check.
 // Written by the background health monitor every 10 minutes.
 model DomainHealthCheck {
@@ -1644,6 +1877,12 @@ model EmailDomain {
   verifiedAt     DateTime?         @map("verified_at") @db.Timestamptz
   createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz
 
+  // Brand identity: the DMARC policy the zone carries, and the BIMI logo
+  // (object key + the public URL it is served at) that inboxes may show.
+  dmarcPolicy   String?           @map("dmarc_policy") @db.VarChar(16) // none | quarantine | reject
+  bimiLogoKey   String?           @map("bimi_logo_key") @db.VarChar(512)
+  bimiLogoUrl   String?           @map("bimi_logo_url") @db.VarChar(512)
+
   project          Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
   mailboxes        EmailMailbox[]
   aliases          EmailAlias[]
@@ -1652,6 +1891,7 @@ model EmailDomain {
   suppressions     EmailSuppression[]
   reputation       EmailDomainReputation?
   warmup           EmailWarmup?
+  activationRuns   EmailActivationRun[]
 
   @@unique([projectId, domain])
   @@map("domains")
@@ -1665,6 +1905,47 @@ enum EmailDomainStatus {
   FAILED // Verification failed permanently
 
   @@schema("public")
+}
+
+// One run of the self-hosted webmail activation workflow for an email domain.
+// Mirrors ProjectDeletionTask: a persisted state machine that survives page
+// refresh, browser close and API/worker restarts. The in-flight state lives
+// here; the settled end-state (EmailDomain.status) stays on the domain row.
+model EmailActivationRun {
+  id             String   @id @default(uuid())
+  domainId       String   @map("domain_id")
+  projectId      String   @map("project_id")
+  // DISCOVERING | AWAITING_CONFIRMATION | CONFIGURING_DNS | WAITING_FOR_PROPAGATION
+  // | VERIFYING_DNS | VERIFYING_MAIL_SERVICES | PROVISIONING_TEST_MAILBOX
+  // | SENDING_VERIFICATION | AWAITING_USER_CONFIRMATION | ACTIVE | FAILED | ACTION_REQUIRED
+  state          String   @db.VarChar(30)
+  lastStep       String?  @map("last_step") @db.VarChar(40)
+  // Per-step working state: record expectations, testMailboxId,
+  // verificationMessageId, attempt counts. Each step is idempotent so a
+  // resume after a restart continues from where it stopped.
+  resources      Json     @default("{}")
+  lastError      String?  @map("last_error") @db.Text
+  // When the next propagation/service re-check is due. Drives the
+  // TTL-aware backoff loop (Nats-Delay caps at a week, so long waits ride
+  // on this + the boot sweeper, not on a delayed publish).
+  nextCheckAt    DateTime? @map("next_check_at") @db.Timestamptz
+  attempts       Int      @default(0) @map("attempts")
+  // The acting user's verified personal email the verification mail went to.
+  targetUserEmail String? @map("target_user_email") @db.VarChar(255)
+  // submitted | accepted | delivered | bounced | deferred | unknown
+  deliveryStatus String?  @map("delivery_status") @db.VarChar(20)
+  deliveredAt    DateTime? @map("delivered_at") @db.Timestamptz
+  startedAt      DateTime @default(now()) @map("started_at") @db.Timestamptz
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  domain         EmailDomain @relation(fields: [domainId], references: [id], onDelete: Cascade)
+  project        Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([domainId, state])
+  @@index([projectId, state])
+  @@index([state, nextCheckAt])
+  @@map("email_activation_runs")
+  @@schema("email")
 }
 
 // Real mailbox accounts on Stalwart (IMAP/SMTP access).
@@ -1687,6 +1968,10 @@ model EmailMailbox {
   /// the login test against the provider after creation or a reset. A
   /// created mailbox without this is provisioned, not verified.
   authVerifiedAt    DateTime? @map("auth_verified_at") @db.Timestamptz
+  /// What this mailbox is for. `'user'` is a mailbox a person made;
+  /// `'verification'` is the system test mailbox the activation wizard
+  /// provisions (it is never user-deletable and is cleaned up on teardown).
+  purpose           String    @default("user") @db.VarChar(20)
   createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
@@ -1754,6 +2039,15 @@ model EmailApiKey {
   keyHash    String    @map("key_hash") @db.VarChar(255)
   // String scopes: email.send | email.domains.read | email.mailboxes.read | email.messages.read | email.identities.read
   scopes     String[]  @default(["email.send"])
+  // The platform's auto-provisioned project key. Set by the email
+  // auto-integration when a project links its domain, so the install/setup
+  // system can hand the project its working key later. null for keys a
+  // person created by hand (those stay show-once secrets).
+  isDefault  Boolean   @default(false) @map("is_default")
+  // The default key's plaintext, AES-256-GCM under the platform
+  // ENCRYPTION_KEY. Present only on isDefault keys — it is what lets the
+  // setup system read the key back without re-minting it.
+  keyCipher  String?   @map("key_cipher") @db.Text
   lastUsedAt DateTime? @map("last_used_at") @db.Timestamptz
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
   rateLimitPlanId String? @map("rate_limit_plan_id")
@@ -2067,9 +2361,48 @@ model EmailIpPool {
   id        String   @id @default(uuid())
   name      String   @db.VarChar(100)
   isDefault Boolean  @default(false)
-  createdAt DateTime @default(now()) @db.Timestamptz
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   @@map("ip_pools")
+  @@schema("email")
+}
+
+// One sample of an outbound-IP blocklist / reputation probe, persisted by the
+// recurring sweep so the dashboard IP panel shows a trend, not just "now".
+model EmailIpReputation {
+  id         String   @id @default(uuid())
+  ipAddress  String   @map("ip_address") @db.VarChar(45)
+  blocklist  String   @db.VarChar(120)
+  listed     Boolean  @default(false)
+  // The DNSBL answer (e.g. 127.0.0.4 = listed) or an error tag when the
+  // lookup itself failed — a lookup failure is "unknown", never "clean".
+  response   String?  @db.VarChar(64)
+  checkedAt  DateTime  @default(now()) @map("checked_at") @db.Timestamptz
+
+  @@index([ipAddress, blocklist, checkedAt])
+  @@map("ip_reputation_samples")
+  @@schema("email")
+}
+
+// A DKIM selector the platform has published for a domain, and its lifecycle.
+// Stalwart rotates selectors over time; the rotation-reliability service tracks
+// each generation so a NEW selector is published (and confirmed in public DNS)
+// before it is relied on, the OLD one is retained through the signing-overlap
+// window, and obsolete selectors are retired only once that is safe.
+model EmailDkimSelector {
+  id                String   @id @default(uuid())
+  domainId          String   @map("domain_id")
+  // Full owner name, e.g. `v1-ed25519-20261130._domainkey.nextmavens.com`.
+  name              String   @db.VarChar(255)
+  state             String   @default("active") @db.VarChar(16) // active | retired
+  publishedAt       DateTime @default(now()) @map("published_at") @db.Timestamptz
+  publicConfirmedAt DateTime? @map("public_confirmed_at") @db.Timestamptz
+  retiredAt         DateTime? @map("retired_at") @db.Timestamptz
+  deletedAt         DateTime? @map("deleted_at") @db.Timestamptz
+
+  @@unique([domainId, name])
+  @@index([domainId, state])
+  @@map("dkim_selectors")
   @@schema("email")
 }
 
@@ -2426,6 +2759,14 @@ model Function {
   settings       Json     @default("{}")
   currentVersion String?  @map("current_version") @db.VarChar(100)
   status         String   @default("created") @db.VarChar(50)
+  // Public HTTP access: when true, the function is reachable at
+  // /api/v1/public/functions/<slug> with a bearer token (publicToken) —
+  // browser/mobile call it directly and the function verifies its own user
+  // token from the passed-through Authorization header. publicCors is the
+  // comma-separated origin list the public route echoes in CORS headers.
+  isPublic       Boolean  @default(false) @map("is_public")
+  publicToken    String?  @unique @map("public_token") @db.VarChar(128)
+  publicCors     String?  @map("public_cors") @db.VarChar(512)
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
@@ -2433,6 +2774,7 @@ model Function {
   logs    FunctionLog[]
 
   @@unique([projectId, name])
+  @@index([projectId, isPublic])
   @@map("instances")
   @@schema("functions")
 }
@@ -2515,6 +2857,12 @@ model CronJob {
   cronExpression    String    @db.VarChar(100)
   timezone          String    @default("UTC") @db.VarChar(50)
   endpoint          String?   @db.VarChar(500)
+  /// HTTP verb the http action fires with. Defaults to POST when unset.
+  httpMethod        String?   @map("http_method") @db.VarChar(10)
+  /// Extra headers the http action attaches on each fire — how a job proves
+  /// itself to the target (a CRON_SECRET bearer, for instance). Stored as
+  /// `{ key, value }[]`, merged over the scheduler's built-in headers.
+  httpHeaders       Json?     @map("http_headers")
   functionId        String?   @map("function_id") @db.VarChar(255)
   /// Target type — inferred from endpoint/functionId/emailConfig/queueConfig if not set explicitly.
   /// http | function | email | queue

@@ -67,9 +67,15 @@ export class ProjectRegistryService {
     return internal || this.registryUrl();
   }
 
-  /** The registry username an email maps to: @ read as a dot. */
-  private toName(email: string, explicit?: string): string {
-    const raw = (explicit ?? email).trim().toLowerCase();
+  /**
+   * The registry username, resolved from what was given. The registry is a
+   * username-and-password world: the name is what signs in. When it is not
+   * typed, it falls back to the email's mapping (@ read as a dot). Neither
+   * given, there is nothing to sign in as.
+   */
+  private resolveName(email: string | null, explicit?: string): string | null {
+    const raw = (explicit ?? email ?? '').trim().toLowerCase();
+    if (!raw) return null;
     // npm usernames may not carry @: the platform's convention is the dot.
     return raw.replace(/[^a-z0-9._-]/g, '.');
   }
@@ -89,26 +95,32 @@ export class ProjectRegistryService {
   /**
    * Connect a registry account to the project, the two ways there are.
    *
-   * `generate` — the platform makes the registry user, holds the password,
-   * and mints the first token. The name is the email mapped to a legal
-   * npm username; when the registry already knows that name and the
-   * platform does not manage it, the answer is a 409 with the way out,
-   * never a guess.
+   * The registry is a username-and-password world: the account's identity
+   * is the *name* it signs in as, and the email — when given — is a
+   * notice recipient, never a credential.
    *
-   * `connect` — the owner's existing account: the credentials are checked
-   * against the registry, and only a sign-in the registry accepted counts.
-   * A 401 means the password does not open that account; a 503 means the
-   * registry did not answer. Neither is a connection.
+   * `generate` — the platform makes the registry user, holds the password,
+   * and mints the first token. The name is typed, or derived from the
+   * email's mapping when only an email is given; when the registry already
+   * knows that name and the platform does not manage it, the answer is a
+   * 409 with the way out, never a guess.
+   *
+   * `connect` — the owner's existing account: the username and password are
+   * checked against the registry, and only a sign-in the registry accepted
+   * counts. A 401 means the password does not open that account; a 503
+   * means the registry did not answer. Neither is a connection.
    *
    * Both return the token: the one secret the machine should keep, as the
    * project's FIDSCRIPT_REGISTRY_TOKEN.
    */
   async connect(projectId: string, dto: ConnectRegistryDto, actorId?: string) {
-    const email = dto.email.trim();
-    if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
-      throw new BadRequestException('The account needs an email address');
+    const email = dto.email?.trim() || null;
+    const name = this.resolveName(email, dto.name);
+    if (!name) {
+      throw new BadRequestException(
+        'A registry username is needed — the registry signs in on it. Give the username, or an email to map one from.',
+      );
     }
-    const name = this.toName(email, dto.name);
 
     if (dto.mode === 'generate') {
       return this.connectGenerated(projectId, email, name, actorId);
@@ -120,7 +132,7 @@ export class ProjectRegistryService {
   }
 
   /** Generate: the platform makes the account and keeps the password. */
-  private async connectGenerated(projectId: string, email: string, name: string, actorId?: string) {
+  private async connectGenerated(projectId: string, email: string | null, name: string, actorId?: string) {
     const held = await this.prisma.registryAccount.findUnique({ where: { name } });
     if (held) {
       // The platform already manages this name: the credentials it holds
@@ -166,7 +178,7 @@ export class ProjectRegistryService {
   }
 
   /** Connect: the owner's account, verified against the registry. */
-  private async connectExisting(projectId: string, email: string, name: string, password: string, actorId?: string) {
+  private async connectExisting(projectId: string, email: string | null, name: string, password: string, actorId?: string) {
     const result = await this.provider.provision(name, password, true);
     if (result.rejected) {
       throw new UnauthorizedException(
@@ -178,18 +190,25 @@ export class ProjectRegistryService {
     }
 
     // One platform row per registry user, whatever the project: two
-    // projects may connect the same account, independently.
+    // projects may connect the same account, independently. The email,
+    // when given, is the notice recipient on the account row; a re-connect
+    // without one does not wipe a recipient an earlier connect recorded.
     let account = await this.prisma.registryAccount.findUnique({ where: { name } });
     if (account) {
       account = await this.prisma.registryAccount.update({
         where: { id: account.id },
-        data: { source: 'CONNECTED', credentialEnc: this.crypto.encrypt(password), verifiedAt: new Date(), email },
+        data: {
+          source: 'CONNECTED',
+          credentialEnc: this.crypto.encrypt(password),
+          verifiedAt: new Date(),
+          ...(email ? { email } : {}),
+        },
       });
     } else {
       account = await this.prisma.registryAccount.create({
         data: {
           name,
-          email,
+          email: email ?? null,
           source: 'CONNECTED',
           credentialEnc: this.crypto.encrypt(password),
           verifiedAt: new Date(),
@@ -675,7 +694,7 @@ export class ProjectRegistryService {
       account: {
         id: string;
         name: string;
-        email: string;
+        email: string | null;
         source: string;
         verifiedAt: Date | null;
       };

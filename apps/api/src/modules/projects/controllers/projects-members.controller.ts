@@ -103,6 +103,36 @@ export class ProjectsMembersController {
     return this.projects.deleteEnvVar(user.userId, id, key, user.projectId);
   }
 
+  /**
+   * The build-time env pool (C1) — same shapes and rules as the runtime
+   * pool above, different consumer: these vars are exported into the
+   * build stage's process environment, so a bundler can inline them
+   * (VITE_*, NEXT_PUBLIC_*). Values ride the same masking: names for
+   * members, plaintext only for owner/admin.
+   */
+  @Get(':id/build-env')
+  @RequireScope('envvars:read')
+  async getBuildEnvVars(@Req() req: Request, @Param('id') id: string) {
+    const user = req.user as { userId: string; projectId?: string };
+    return this.projects.getBuildEnvVars(user.userId, id, user.projectId);
+  }
+
+  @Put(':id/build-env')
+  @RequireScope('envvars:write')
+  @HttpCode(HttpStatus.OK)
+  async updateBuildEnvVars(@Req() req: Request, @Param('id') id: string, @Body() dto: UpdateEnvVarsDto) {
+    const user = req.user as { userId: string; projectId?: string };
+    return this.projects.updateBuildEnvVars(user.userId, id, dto, user.projectId);
+  }
+
+  @Delete(':id/build-env/:key')
+  @RequireScope('envvars:write')
+  @HttpCode(HttpStatus.OK)
+  async deleteBuildEnvVar(@Req() req: Request, @Param('id') id: string, @Param('key') key: string) {
+    const user = req.user as { userId: string; projectId?: string };
+    return this.projects.deleteBuildEnvVar(user.userId, id, key, user.projectId);
+  }
+
   @Get(':id/api-keys')
   async listProjectApiKeys(@Req() req: Request, @Param('id') id: string) {
     const user = req.user as { userId: string; projectId?: string };

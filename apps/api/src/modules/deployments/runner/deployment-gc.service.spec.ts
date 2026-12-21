@@ -28,12 +28,23 @@ describe('the GC’s disk watermark', () => {
     // Keep the heavy GC steps from touching the real world in tests.
     const lifecycle = {
       gc: jest.fn(() => ({ imagesFreed: 0, cacheFreedMB: 0 })),
+      removeRetired: jest.fn(async () => 0),
     } as never;
     const prisma = {
       project: { findMany: jest.fn().mockResolvedValue([]) },
       $executeRaw: jest.fn().mockResolvedValue(0),
     } as never;
-    const service = new DeploymentGcService(lifecycle, prisma, configWith(config));
+    const service = new DeploymentGcService(
+      lifecycle,
+      prisma,
+      configWith(config),
+      {
+        retentionWindows: jest.fn(async () => ({ protectedImages: [], expiredContainers: [] })),
+      } as never,
+      {
+        reclaimStaleBuilds: jest.fn(async () => ({ skipped: true, deletedTags: 0, blobsGced: false })),
+      } as never,
+    );
     return { service };
   }
 

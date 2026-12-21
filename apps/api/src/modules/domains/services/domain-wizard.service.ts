@@ -105,7 +105,7 @@ export class DomainWizardService {
         name: domainName.startsWith('www.') ? 'www' : domainName.split('.')[0],
         value: isApex
           ? this.config.get<string>('SERVER_IP', '')
-          : `${projectSlug ?? domainName.split('.')[0]}.apps.${this.config.get<string>('PLATFORM_DOMAIN', 'apps.local')}`,
+          : `${projectSlug ?? domainName.split('.')[0]}.${this.config.get<string>('PLATFORM_DOMAIN', 'apps.local')}`,
         ttl: 300,
         category: 'deployment',
       });

@@ -23,7 +23,7 @@
  * Endpoint: `STALWART_JMAP_URL` (the HTTP listener root, NOT the `/jmap` path —
  * the SDK appends `/jmap` itself). Defaults to `http://fidscript_stalwart:8080/`.
  */
-import { Injectable, Logger, InternalServerErrorException } from '@nestjs/common';
+import { Injectable, Logger, InternalServerErrorException, ConflictException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AxiosInstance } from 'axios';
 import { SecretsService } from '@/modules/infrastructure/secrets/secrets.service';
@@ -119,14 +119,30 @@ export class StalwartEmailProvider implements IEmailProvider {
     // 1. Secret table
     const fromSecret = await this.secrets.tryGet(null, 'STALWART_JMAP_PASSWORD');
     if (fromSecret) return fromSecret;
-    // 2. env var
+    // 2. A mounted secrets file — the operator's rotated credential, kept out
+    //    of git (STALWART_JMAP_PASSWORD_FILE points at the file path).
+    const fromFile = this.readSecretFile('STALWART_JMAP_PASSWORD_FILE');
+    if (fromFile) return fromFile;
+    // 3. env var
     if (process.env.STALWART_JMAP_PASSWORD) return process.env.STALWART_JMAP_PASSWORD;
-    // 3. raw admin token (the actual secret, not the SHA256)
+    // 4. raw admin token (the actual secret, not the SHA256)
     if (process.env.STALWART_ADMIN_TOKEN) return process.env.STALWART_ADMIN_TOKEN;
-    // 4. env var containing the SHA256 hash (from docker-compose STALWART_RECOVERY_ADMIN)
+    // 5. env var containing the SHA256 hash (from docker-compose STALWART_RECOVERY_ADMIN)
     if (process.env.STALWART_RECOVERY_ADMIN_HASH) return process.env.STALWART_RECOVERY_ADMIN_HASH;
-    // 5. dev fallback — the SHA-256 hash of 'FidscriptAdmin2024!'
-    return '7230f0d00120951ccadfa869b54fb642a3f97fd10da166a6cb8ff892e63275a4';
+    // Fail closed. No hardcoded default password — one would outlive a rotation
+    // and defeat the credential it was supposed to replace.
+    return '';
+  }
+
+  /** Read a mounted secrets file (path in the named env var), trimmed. */
+  private readSecretFile(envName: string): string {
+    const path = process.env[envName];
+    if (!path) return '';
+    try {
+      return require('fs').readFileSync(path, 'utf8').trim();
+    } catch {
+      return '';
+    }
   }
 
   /**
@@ -259,19 +275,41 @@ export class StalwartEmailProvider implements IEmailProvider {
     // sending it makes the whole create fail with "invalidPatch: Invalid key
     // for object property [quotas]". Quota is tracked as platform metadata
     // (EmailMailbox.quota), not pushed to the mail server.
-    const result = await this.call<{ created: Record<string, string> }>('x:Account/set', {
+    const result = await this.call<{
+      created?: Record<string, unknown>;
+      notCreated?: Record<string, { type?: string; objectId?: { object?: string; id?: string } }>;
+    }>('x:Account/set', {
       create: { newAccount: value },
     });
     const id = createdId(result.created, 'newAccount');
-    if (!id) throw new InternalServerErrorException('Stalwart did not return an account id');
-    return {
-      id,
-      name: input.name,
-      email: `${input.name}@${await this.domainNameOf(input.domainId)}`,
-      domainId: input.domainId,
-      isEnabled: true,
-      quotaBytes: input.quotaBytes ?? null,
-    };
+    if (id) {
+      return {
+        id,
+        name: input.name,
+        email: `${input.name}@${await this.domainNameOf(input.domainId)}`,
+        domainId: input.domainId,
+        isEnabled: true,
+        quotaBytes: input.quotaBytes ?? null,
+      };
+    }
+    // The address already exists on the server. A Stalwart create of an
+    // existing email does NOT return an error envelope — it answers 200 with
+    // the key moved into `notCreated` as a primaryKeyViolation. That is a
+    // collision, not a server fault: the mail server keeps ONE account per
+    // address. Say so, specifically, and let the caller decide (reset the
+    // password, or delete the existing mailbox); the platform never silently
+    // shares one account across two mailbox rows.
+    const not = result.notCreated?.newAccount;
+    if (not?.type === 'primaryKeyViolation' || not?.type === 'uniqueKeyViolation') {
+      const existingId = not.objectId?.id;
+      const domainName = await this.domainNameOf(input.domainId);
+      throw new ConflictException(
+        `Mailbox ${input.name}@${domainName} already exists on the mail server` +
+          (existingId ? ` (account ${existingId})` : '') +
+          '; it cannot be re-created. Reset its password, or delete the existing mailbox first.',
+      );
+    }
+    throw new InternalServerErrorException('Stalwart did not return an account id');
   }
 
   async getMailbox(id: string): Promise<ProviderMailbox | null> {

@@ -36,6 +36,18 @@ const RETRY_DELAYS: Record<number, number> = {
   5: 24 * 60 * 60, // 24 hours
 };
 
+export interface EmailSendJobAttachment {
+  filename: string;
+  /** Encoded bytes (`contentEncoding`), when attaching inline. */
+  content?: string;
+  contentEncoding?: 'base64' | 'utf8' | 'binary';
+  /** Attach by URL instead of bytes — the delivery worker fetches it. */
+  contentUrl?: string;
+  contentType?: string;
+  /** Present → inline; the HTML body references it as `cid:<contentId>`. */
+  contentId?: string;
+}
+
 export interface EmailSendJob {
   messageId: string; // EmailMessage.id
   projectId: string;
@@ -45,6 +57,16 @@ export interface EmailSendJob {
   text?: string;
   html?: string;
   replyTo?: string;
+  // Outbound attachments (spec, not bytes — the worker resolves contentUrl
+  // and decodes content at delivery time).
+  attachments?: EmailSendJobAttachment[];
+  // Pinned envelope MAIL FROM (Return-Path). When set, bounces + DNSBL
+  // reputation land on this (platform) domain, not the visible From domain.
+  returnPath?: string;
+  // The owned EmailDomain this send was attributed to (the From's domain).
+  // Feeds delivery outcomes into that domain's reputation; undefined when the
+  // send used the platform default sender (no tenant domain).
+  senderDomainId?: string;
   apiKeyId?: string;
   attempt: number;
 }

@@ -1,6 +1,6 @@
 import { Controller, Get, Delete, Param, Query, UseGuards, HttpCode, HttpStatus } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
-import { JwtAuthGuard } from '@/modules/auth/jwt-auth.guard';
+import { ApiKeyOrJwtGuard } from '@/modules/auth/guards/api-key-or-jwt.guard';
 import { CurrentUser, AuthUser } from '@/modules/auth/current-user.decorator';
 import { UserGithubService } from '../services/user-github.service';
 
@@ -10,6 +10,11 @@ import { UserGithubService } from '../services/user-github.service';
  *
  * Separate from the sign-in controller, because reading the account is a
  * different thing from changing who is connected.
+ *
+ * ApiKeyOrJwtGuard, not JwtAuthGuard: the CLI drives these with an
+ * account key (`fidscript github status | repos`), and the dashboard drives
+ * them with its session JWT. A project key resolves to no connection —
+ * `status` answers `connected: false` and nothing more.
  */
 @ApiTags('github')
 @Controller('users/me/github')
@@ -24,7 +29,7 @@ export class UserGithubReposController {
    * work.
    */
   @Get('oauth')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(ApiKeyOrJwtGuard)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Whether GitHub OAuth sign-in is configured on this deployment' })
   oauthStatus() {
@@ -32,7 +37,7 @@ export class UserGithubReposController {
   }
 
   @Get('status')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(ApiKeyOrJwtGuard)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Return the current GitHub connection status for this user' })
   async status(@CurrentUser() user: AuthUser) {
@@ -47,7 +52,7 @@ export class UserGithubReposController {
   }
 
   @Delete('disconnect')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(ApiKeyOrJwtGuard)
   @ApiBearerAuth()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Remove the GitHub connection for this user' })
@@ -57,7 +62,7 @@ export class UserGithubReposController {
   }
 
   @Get('repos')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(ApiKeyOrJwtGuard)
   @ApiBearerAuth()
   @ApiOperation({ summary: "List the authenticated user's GitHub repositories" })
   async listRepos(
@@ -73,7 +78,7 @@ export class UserGithubReposController {
   }
 
   @Get('repos/:owner/:repo/branches')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(ApiKeyOrJwtGuard)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'List branches for a GitHub repository' })
   async listBranches(

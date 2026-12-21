@@ -36,10 +36,13 @@ describe('a success behind a newer success', () => {
       },
     };
 
-    const prisma = {
+    const prisma: any = {
       deployment: {
         findUnique: jest.fn(async () => deployment),
         update: jest.fn(async () => ({})),
+        // The waker's read of the waiting rows: none here.
+        findMany: jest.fn(async () => []),
+        count: jest.fn(async () => 0),
         findFirst: jest.fn(async (args: Record<string, unknown>) => {
           // The cleanup query carries an orderBy; the supersede check does
           // not. Two different findFirsts, told apart the way the service
@@ -57,6 +60,9 @@ describe('a success behind a newer success', () => {
         updateMany: jest.fn(async () => ({ count: 0 })),
       },
       projectEnv: { findMany: jest.fn(async () => []) },
+      // The settle path wakes the queue, which reads the waiting rows —
+      // none here.
+      queue: {},
       buildConfig: { findUnique: jest.fn(async () => null) },
       release: {
         update: jest.fn(async () => ({})),
@@ -82,6 +88,11 @@ describe('a success behind a newer success', () => {
     };
     const routes = { sync: jest.fn(async () => undefined) };
     const domainVerification = { enqueue: jest.fn(async () => undefined) };
+    const dockerCommand = {
+      containerRunning: jest.fn(() => false),
+      probeOnce: jest.fn(() => ({ running: false, healthy: false })),
+    };
+    const hostnames = { defaultHost: jest.fn((slug: string) => `${slug}.fidscript.com`) };
 
     const service = new DeploymentStateService(
       eventService as never,
@@ -95,6 +106,18 @@ describe('a success behind a newer success', () => {
       { acquire: jest.fn(() => jest.fn()) } as never,
       { environmentFor: jest.fn(async () => null) } as never,
       domainVerification as never,
+      dockerCommand as never,
+      hostnames as never,
+      {
+        candidateGates: jest.fn(() => ({
+          beforeHealth: jest.fn(async () => undefined),
+          afterHealth: jest.fn(async () => undefined),
+        })),
+      } as never,
+      { drainPredecessor: jest.fn(async () => undefined) } as never,
+      { arm: jest.fn(() => undefined), reArm: jest.fn(async () => undefined) } as never,
+      { evaluate: jest.fn(async () => ({ ok: true, freeMemMb: 1024, needMb: 512 })) } as never,
+      { decryptedPool: jest.fn(async () => []), poolKeys: jest.fn(async () => []) } as never,
     );
 
     return { service, prisma, routes, domainVerification, buildRunner };
@@ -117,6 +140,18 @@ describe('a success behind a newer success', () => {
       where: { projectId: 'project-1', deploymentId: { not: 'deployment-1' } },
       data: { deploymentId: 'deployment-1' },
     });
+    // …and the settle clears the reason: a row that was once "waiting for
+    // X to finish" must not keep showing that line on a SUCCESS — the
+    // success write nulls failureReason.
+    expect(prisma.deployment.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'deployment-1' },
+        data: expect.objectContaining({
+          status: 'SUCCESS',
+          failureReason: null,
+        }),
+      }),
+    );
     // …the routes are published after the names moved…
     expect(routes.sync).toHaveBeenCalled();
     // …production's commit is the one it now runs…

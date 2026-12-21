@@ -81,6 +81,11 @@ export class DeploymentRollbackService {
         releaseId: rollbackRelease.id,
         status: 'PENDING',
         rolledBackToId: target.id,
+        // The rollback is the queue's own record of who started it: a
+        // deliberate version change, not a push, and the row says which
+        // deployment it moved back from.
+        triggerSource: 'rollback',
+        retriedFromId: target.id,
       },
     });
 
@@ -100,6 +105,15 @@ export class DeploymentRollbackService {
     await this.prisma.deployment.update({
       where: { id: rollbackDeployment.id },
       data: { status: deployResult.success ? 'SUCCESS' : 'FAILED', deploymentUrl: deployResult.deploymentUrl, completedAt: new Date() },
+    });
+
+    // What the redeploy said: it is the record a person reads for this
+    // deployment, and it was sitting in a local array the whole time —
+    // rollback deployments went out with empty logs, which is why the
+    // detail page said "no log yet" for a build that had run.
+    await this.prisma.release.update({
+      where: { id: rollbackRelease.id },
+      data: { buildLogs: logs.join('\n') },
     });
 
     // The rollback is a deliberate version change: when it succeeded, the

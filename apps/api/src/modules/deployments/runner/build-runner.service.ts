@@ -13,14 +13,26 @@ import type { EnvEnvironment, EnvGateMode, EnvRequirement, EnvValidationResult }
 import { envFailureSummary, envReportLines } from '../env/types';
 export { RuntimeEnv } from '../types/deployment-profile';
 
+/**
+ * The error string a boundary-cancelled pipeline returns. The state service
+ * recognises it and settles the row as CANCELLED — a deliberate stop —
+ * instead of FAILED, which is what a real failure reads as.
+ */
+export const CANCELLED_AT_BOUNDARY = 'CANCELLED_AT_BOUNDARY';
+
 export interface BuildAndDeployOptions {
   deploymentId: string;
   releaseId: string;
   projectId: string;
   projectSlug: string;
   projectType: string;
-  source: { type: 'git' | 'archive'; url?: string; branch?: string; credentials?: string; dockerfilePath?: string; archiveBucketId?: string; archiveObjectKey?: string };
+  source: { type: 'git' | 'archive'; url?: string; branch?: string; credentials?: string; dockerfilePath?: string; sha?: string; archiveBucketId?: string; archiveObjectKey?: string };
   envVars: RuntimeEnv[];
+  /**
+   * The project's build-time pool (C1), decrypted by the caller: exported
+   * into the build stage's process environment so a bundler can inline it.
+   */
+  buildEnvVars?: RuntimeEnv[];
   startupTimeoutSeconds: number;
   /** Monorepo app root (e.g. "apps/web") — passed to NodeBuildpackProvider for turbo monorepos */
   buildTarget?: string;
@@ -66,6 +78,22 @@ export interface BuildAndDeployOptions {
   configRevision?: string;
   /** The environment the check runs for. */
   environment?: EnvEnvironment;
+  /**
+   * Blue-green: start the candidate INVISIBLE to the edge — no router
+   * labels, so it runs next to production without a second router on the
+   * same host. The cutover's flip, not the start, is what routes it.
+   */
+  exposeRoute?: boolean;
+  /** Blue-green: the container's role label. */
+  containerRole?: 'candidate' | 'production';
+  /**
+   * Blue-green verification gates: the expand phase (and the crash-loop
+   * call) run between the container's start and its health wait; the smoke
+   * test runs once it is healthy. A throwing gate fails the deployment and
+   * production is untouched.
+   */
+  beforeHealth?: (containerName: string, onLog: (line: string) => void) => Promise<void>;
+  afterHealth?: (containerName: string, onLog: (line: string) => void) => Promise<void>;
 
   onLog: (line: string) => void;
   /**
@@ -76,6 +104,18 @@ export interface BuildAndDeployOptions {
    * SUCCESS or FAILED.
    */
   onDeploy?: () => Promise<void>;
+  /**
+   * In-build cancellation, at stage boundaries: the state service passes
+   * a checker over the row's `cancel_requested_at`. The runner asks it at
+   * two points — after the source is fetched, before the heavy work, and
+   * after the image is exported, before the container starts — and when it
+   * answers `cancelled` the pipeline stops AT that boundary: nothing
+   * behind it runs, the workspace cleans up in the existing finally, and
+   * production is untouched. The error it returns is the sentinel the
+   * state service recognises and settles as a cancellation, not a
+   * failure.
+   */
+  cancelCheck?: () => Promise<'cancelled' | null>;
 }
 
 @Injectable()
@@ -100,7 +140,7 @@ export class BuildRunnerService {
     /** The environment gate's report, when the gate ran. */
     envValidation?: EnvValidationResult;
   }> {
-    const { deploymentId, releaseId, projectSlug, projectType, source, envVars, startupTimeoutSeconds, onLog } = opts;
+    const { deploymentId, releaseId, projectSlug, projectType, source, envVars, buildEnvVars, startupTimeoutSeconds, onLog } = opts;
 
     const { PrismaService } = await import('../../../prisma/prisma.service');
     const prisma = new PrismaService();
@@ -127,6 +167,12 @@ export class BuildRunnerService {
         buildTarget: opts.buildTarget,
         onLog: (line) => this.log(onLog, line),
       });
+
+      // The first cancel boundary: the source is in and the gate will run,
+      // but the heavy work — validate, build, push — has not started. A
+      // cancel that lands here costs nothing but the fetch.
+      const cancelledEarly = await this.cancelAtBoundary(opts, null);
+      if (cancelledEarly) return cancelledEarly;
 
       // ── The environment gate ─────────────────────────────────────────────
       // The check runs on the same configuration the build will run on: one
@@ -158,7 +204,7 @@ export class BuildRunnerService {
       await provider.validate({
         deploymentId, releaseId, projectId: opts.projectId, projectSlug, projectType, releaseVersion,
         source, ...this.overridesFor(opts), buildTarget: opts.buildTarget,
-        envVars, onLog, workspace: ws,
+        envVars, buildEnvVars: buildEnvVars ?? [], onLog, workspace: ws,
       });
 
       // Build
@@ -166,7 +212,7 @@ export class BuildRunnerService {
       const buildResult = await provider.build({
         deploymentId, releaseId, projectId: opts.projectId, projectSlug, projectType, releaseVersion,
         source, ...this.overridesFor(opts), buildTarget: opts.buildTarget,
-        envVars, onLog, workspace: ws,
+        envVars, buildEnvVars: buildEnvVars ?? [], onLog, workspace: ws,
       });
 
       if (!buildResult.success) {
@@ -186,20 +232,52 @@ export class BuildRunnerService {
         }
       }
 
-      // Store the image durably. A built image lives in the host's Docker
-      // daemon and nowhere else — if that storage is pruned, the image is
-      // gone and the deployment cannot be rolled back to it. The registry
-      // is optional: without one, the deployment behaves exactly as before.
-      try {
-        const pushed = await this.registry.publish(buildResult.imageTag);
-        if (pushed) this.log(onLog, `[runner] Pushed ${pushed}`);
-      } catch (err) {
-        // The image is built and the deployment can still run. A failed
-        // push is a durability problem, not a deployment failure.
-        const msg = err instanceof Error ? err.message : String(err);
-        this.log(onLog, `[runner] Could not push the image to the registry: ${msg}`);
-        this.logger.warn(`[runner] Registry push failed: ${msg}`);
+      // Store the image durably, and say what happened — the outcome is
+      // recorded on the release row, so a success that never stored its
+      // image is no longer indistinguishable from one that did.
+      //
+      // A built image lives in the host's Docker daemon and nowhere else;
+      // if that storage is pruned, a rollback or a second node pulls a tag
+      // that exists nowhere. The registry is optional, but once one is
+      // REACHABLE, a failed push is not a warning: the deployment cannot
+      // claim to be durable, and it is not the platform's job to guess
+      // that it may. It fails, loudly, with the reason on the row.
+      const pushResult = await this.registry.publish(buildResult.imageTag);
+      if (pushResult.status === 'pushed') {
+        this.log(onLog, `[runner] Pushed ${pushResult.tag}`);
+      } else if (pushResult.status === 'skipped') {
+        this.log(onLog, `[runner] Registry push skipped — ${pushResult.reason}`);
+      } else {
+        // A registry is there and the image is not in it. The container
+        // that would run is not what a person would deploy: it would have
+        // to be rebuilt on another node, or survive a daemon prune.
+        this.log(onLog, `[runner] Registry push failed — ${pushResult.reason}`);
       }
+      await prisma.release
+        .update({
+          where: { id: releaseId },
+          data: {
+            registryPushStatus: pushResult.status,
+            registryPushTag: pushResult.tag ?? null,
+            registryPushReason: pushResult.reason ?? null,
+          },
+        })
+        .catch((err) => this.logger.warn(`[runner] Could not record the registry push outcome: ${(err as Error).message}`));
+
+      if (pushResult.status === 'failed') {
+        return {
+          buildResult: { ...buildResult, success: false, error: `The built image could not be pushed to the registry: ${pushResult.reason}` },
+          deployResult: { containerId: '', deploymentUrl: '', deployDurationMs: 0, success: false, error: pushResult.reason },
+          envValidation,
+        };
+      }
+
+      // The second cancel boundary: the image exists (and, when a registry
+      // is there, is in it), but no container has started and production
+      // is exactly as it was a moment ago. Stopping here keeps the
+      // expensive result and spends none of the rest.
+      const cancelledLate = await this.cancelAtBoundary(opts, envValidation);
+      if (cancelledLate) return cancelledLate;
 
       // Deploy
       if (opts.onDeploy) await opts.onDeploy();
@@ -211,6 +289,12 @@ export class BuildRunnerService {
         // The project's own ceilings, when set; otherwise the platform's.
         memoryLimitMb: opts.buildOverrides?.memoryLimitMb,
         cpuLimitMillicpu: opts.buildOverrides?.cpuLimitMillicpu,
+        // Blue-green: the candidate starts unrouted and gated; the recreate
+        // path carries none of these and is byte-identical to before.
+        exposeRoute: opts.exposeRoute,
+        role: opts.containerRole,
+        beforeHealth: opts.beforeHealth,
+        afterHealth: opts.afterHealth,
       });
 
       return { buildResult, deployResult, envValidation };
@@ -317,6 +401,7 @@ export class BuildRunnerService {
         branch: source.branch || 'main',
         credentials: source.credentials,
         workspace,
+        commitSha: source.sha,
       });
       return;
     }
@@ -340,6 +425,31 @@ export class BuildRunnerService {
   }
 
   async teardown(containerName: string) { return this.dockerRun.teardown(containerName); }
+
+  /**
+   * Ask the cancel checker, and — when it says stop — build the early
+   * return the caller is waiting for. The shape is the pipeline's own
+   * failure shape carrying the sentinel error, so a stop at either
+   * boundary reads the same way to the state service: no container,
+   * production untouched, the row settles as a cancellation.
+   */
+  private async cancelAtBoundary(
+    opts: BuildAndDeployOptions,
+    envValidation: EnvValidationResult | null,
+  ): Promise<
+    | { buildResult: BuildResult; deployResult: { containerId: string; deploymentUrl: string; deployDurationMs: number; success: boolean; error?: string }; envValidation?: EnvValidationResult }
+    | undefined
+  > {
+    if (!opts.cancelCheck) return undefined;
+    if ((await opts.cancelCheck()) !== 'cancelled') return undefined;
+    const error = CANCELLED_AT_BOUNDARY;
+    this.log(opts.onLog, `[runner] ${error} — the cancel request takes effect at this boundary; production is untouched`);
+    return {
+      buildResult: { imageTag: '', buildDurationMs: 0, buildLogs: '', success: false, error },
+      deployResult: { containerId: '', deploymentUrl: '', deployDurationMs: 0, success: false, error },
+      ...(envValidation ? { envValidation } : {}),
+    };
+  }
   async restart(containerName: string) { return this.dockerRun.restart(containerName); }
   async stop(containerName: string) { return this.dockerRun.stop(containerName); }
 

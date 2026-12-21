@@ -13,6 +13,7 @@ import {
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { Request } from 'express';
 import { ApiKeyOrJwtGuard } from '@/modules/auth/guards/api-key-or-jwt.guard';
+import { assertEmailKeyAccess } from '@/modules/email/guards/email-key-access';
 import { ScopeGuard } from '@/modules/auth/guards/scope-guard';
 import { RequireScope } from '@/modules/auth/decorators/require-scope.decorator';
 import { ProjectMemberGuard } from '@/modules/auth/guards/project-member.guard';
@@ -44,7 +45,7 @@ export class EmailMessageController {
   ) {
     this.assertCanAccessProject(req, projectId);
 
-    const payload = { to: dto.to, from: dto.from, subject: dto.subject, text: dto.text, html: dto.html };
+    const payload = { to: dto.to, from: dto.from, subject: dto.subject, text: dto.text, html: dto.html, attachments: dto.attachments?.map((a) => ({ filename: a.filename, contentUrl: a.contentUrl, contentId: a.contentId, contentType: a.contentType, contentEncoding: a.contentEncoding })) };
 
     if (idempotencyKey) {
       const { action, token, cachedResponse } = await this.idempotency.checkOrWait(
@@ -108,11 +109,6 @@ export class EmailMessageController {
   }
 
   private assertCanAccessProject(req: Request, projectId: string): void {
-    const user = req.user as { isApiKey?: boolean; projectId?: string } | undefined;
-    if (user?.isApiKey) {
-      if (!user.projectId || user.projectId !== projectId) {
-        throw new ForbiddenException('API key does not have access to this project');
-      }
-    }
+    assertEmailKeyAccess(req, projectId);
   }
 }

@@ -31,9 +31,12 @@ export class AuthAccountController {
   constructor(private readonly authService: AuthService) {}
 
   @Get('me')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(ApiKeyOrJwtGuard)
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Get current user profile' })
+  @ApiOperation({
+    summary:
+      'Get the current user profile — the signed-in session, or the account an API key acts as (a key sees its own profile, and only it).',
+  })
   async me(@CurrentUser('userId') userId: string) {
     return this.authService.getProfile(userId);
   }
@@ -148,10 +151,13 @@ export class AuthAccountController {
   }
 
   @Delete('api-keys/:id')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(ApiKeyOrJwtGuard)
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Revoke an API key' })
+  @ApiOperation({
+    summary:
+      'Revoke an API key — the session revokes any of the account\'s keys, and an account key (fsk_) can revoke itself, which is how a CLI that minted the key at a device login lets it go.',
+  })
   async revokeApiKey(
     @CurrentUser('userId') userId: string,
     @Param('id') keyId: string,

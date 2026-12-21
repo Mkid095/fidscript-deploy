@@ -13,9 +13,13 @@ import * as cron from 'cron';
 export class CronJobQueryService {
   constructor(private prisma: PrismaService) {}
 
-  async getCronJobRuns(projectId: string, jobId: string, limit = 50, cursor?: string, status?: string) {
+  async getCronJobRuns(projectId: string, jobId: string, limit?: number | string, cursor?: string, status?: string) {
     const job = await this.prisma.cronJob.findFirst({ where: { id: jobId, projectId } });
     if (!job) throw new NotFoundException('Cron job not found');
+
+    // Query params arrive as strings; Prisma's `take` rejects "11"-style
+    // string math, so coerce here (the default of 50 comes from the SDK).
+    const pageLimit = Math.max(1, parseInt(String(limit ?? 50), 10) || 50);
 
     const where: any = { cronJobId: jobId };
     if (status) where.status = status;
@@ -23,11 +27,11 @@ export class CronJobQueryService {
     const runs = await this.prisma.cronJobRun.findMany({
       where,
       orderBy: { createdAt: 'desc' },
-      take: limit + 1,
+      take: pageLimit + 1,
       ...(cursor && { cursor: { id: cursor }, skip: 1 }),
     });
 
-    const hasMore = runs.length > limit;
+    const hasMore = runs.length > pageLimit;
     const page = hasMore ? runs.slice(0, -1) : runs;
     const chronological = (page.reverse() as any[]).map((r: any) => ({
       ...r,

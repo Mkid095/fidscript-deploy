@@ -1,5 +1,6 @@
 import { ProjectRegistryService } from './project-registry.service';
 import {
+  BadRequestException,
   ConflictException,
   NotFoundException,
   UnauthorizedException,
@@ -213,6 +214,42 @@ describe('ProjectRegistryService', () => {
       await expect(
         service.connect('p1', { mode: 'generate', email: 'owner@example.com' }),
       ).rejects.toBeInstanceOf(ConflictException);
+    });
+
+    it('connects on a username alone — the registry signs in on the name, the email is optional', async () => {
+      const { service, prisma } = makeService();
+      await service.connect(
+        'p1',
+        { mode: 'connect', name: 'mkid095', password: 'the-registry-password' },
+        'actor1',
+      );
+      // The account row is the username; no email is recorded (the owner gave none).
+      expect(prisma.registryAccount.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ name: 'mkid095', email: null, source: 'CONNECTED' }),
+        }),
+      );
+    });
+
+    it('a typed username wins over the email mapping when both are given', async () => {
+      const { service, prisma } = makeService();
+      await service.connect(
+        'p1',
+        { mode: 'connect', name: 'publisher', email: 'owner@example.com', password: 'pw' },
+        'actor1',
+      );
+      expect(prisma.registryAccount.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ name: 'publisher', email: 'owner@example.com' }),
+        }),
+      );
+    });
+
+    it('nothing to sign in as: a username and an email are both required, in one form or the other', async () => {
+      const { service } = makeService();
+      await expect(
+        service.connect('p1', { mode: 'connect', password: 'pw' }),
+      ).rejects.toBeInstanceOf(BadRequestException);
     });
   });
 

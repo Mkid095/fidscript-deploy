@@ -82,14 +82,14 @@ export async function instantRequest<T = unknown>(
 }
 
 /** Instant reports errors under several keys; take whichever is present. */
-function errorMessage(payload: unknown, fallback: string): string {
+export function errorMessage(payload: unknown, fallback: string): string {
   if (!payload || typeof payload !== 'object') return fallback;
   const record = payload as Record<string, unknown>;
   const message = record.error ?? record.message ?? record.detail;
   return typeof message === 'string' && message ? message : fallback;
 }
 
-function safeParse(text: string): unknown {
+export function safeParse(text: string): unknown {
   try {
     return JSON.parse(text);
   } catch {

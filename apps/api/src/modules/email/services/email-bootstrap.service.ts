@@ -85,6 +85,11 @@ export class EmailBootstrapService implements OnApplicationBootstrap {
         { name: 'alert', description: 'System Alerts' },
         { name: 'noreply', description: 'No Reply (transactional)' },
         { name: 'postmaster', description: 'Postmaster (RFC 5321)' },
+        // The DMARC aggregate-report mailbox. When DMARC_RUA_MAILBOX points at
+        // this platform address, rua=mailto:dmarc@<PLATFORM_DOMAIN> has somewhere
+        // to land instead of bouncing — which is what makes report ingestion
+        // possible in the first place.
+        { name: 'dmarc', description: 'DMARC aggregate reports' },
       ];
       for (const t of targets) {
         const existing = (await this.email.listMailboxes(d.id)).find(

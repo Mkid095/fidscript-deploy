@@ -86,6 +86,20 @@ export class ApplicationCatalogueService {
     }
 
     for (const manifest of manifests) {
+      // A core application that also ships a package (the email platform,
+      // today): one entry, not two. The core row keeps its kind, its
+      // console, and its "always installed" truth; the package contributes
+      // the installability and the richer text.
+      if (manifest.id in CORE_APPLICATIONS) {
+        const existing = applications.find((a) => a.id === manifest.id);
+        if (existing) {
+          existing.title = manifest.title;
+          existing.summary = manifest.summary;
+          existing.installable = true;
+          existing.requires = manifest.requires;
+        }
+        continue;
+      }
       const presentation = ADDON_APPLICATIONS[manifest.id];
       applications.push({
         id: manifest.id,

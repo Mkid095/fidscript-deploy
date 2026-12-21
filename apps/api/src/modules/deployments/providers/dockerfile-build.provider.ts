@@ -40,7 +40,7 @@ export class DockerfileBuildProvider implements BuildProvider {
   }
 
   async build(context: BuildContext): Promise<BuildResult> {
-    const { source, envVars, onLog, workspace: ws } = context;
+    const { source, envVars, buildEnvVars = [], onLog, workspace: ws } = context;
     const startTime = Date.now();
     const logs: string[] = [];
 
@@ -59,25 +59,39 @@ export class DockerfileBuildProvider implements BuildProvider {
 
       addLog(`[DockerfileBuildProvider] Building with Dockerfile: ${dockerfilePath}`);
 
-      if (envVars.length > 0) {
+      // The customer's own Dockerfile consumes the `envfile` secret
+      // (`COPY --secret ...` + `--env-file` at runtime). C1: the build-time
+      // pool rides in the SAME secret — a Dockerfile that wants its build
+      // stage to inline variables (VITE_*) mounts the secret there and
+      // sources it; the raw K=V shape is kept because `--env-file` is the
+      // other consumer of the file. On a name clash the build pool wins.
+      const mergedForFile = new Map<string, string>();
+      for (const e of envVars) mergedForFile.set(e.key, e.value);
+      for (const e of buildEnvVars) mergedForFile.set(e.key, e.value);
+      if (mergedForFile.size > 0) {
         const envFilePath = join(ws, '.fidscript.env');
-        const envFileContent = envVars.map(e => `${e.key}=${e.value}`).join('\n');
+        const envFileContent = Array.from(mergedForFile, ([k, v]) => `${k}=${v}`).join('\n');
         writeFileSync(envFilePath, envFileContent, { mode: 0o600 });
-        addLog(`[DockerfileBuildProvider] Wrote ${envVars.length} env vars to .fidscript.env (secret)`);
+        addLog(
+          `[DockerfileBuildProvider] Wrote ${mergedForFile.size} env vars to .fidscript.env (secret)` +
+            (buildEnvVars.length ? ` — ${buildEnvVars.length} from the build-time pool; mount the secret in your build stage to inline them` : ''),
+        );
       }
 
       const imageTag = `fidscript/${context.projectSlug}:${context.releaseVersion}`;
       let buildCmd = `docker build -t "${imageTag}" -f "${dockerfilePath}" "${ws}"`;
 
-      if (envVars.length > 0) {
+      if (mergedForFile.size > 0) {
         buildCmd += ` --secret id=envfile,src="${join(ws, '.fidscript.env')}"`;
       }
 
       addLog(`[DockerfileBuildProvider] docker build ${imageTag}`);
-      // Asynchronous and streaming: a build can run for ten minutes, and
-      // blocking the api for that long stops every other request — including
-      // the one watching this build.
-      await this.shell.runStreaming(buildCmd, addLog, { timeout: 600_000 });
+      // Asynchronous and streaming: a build can run for fifteen minutes
+      // (a cold cache takes a while), and blocking the api for that long
+      // stops every other request — including the one watching this build.
+      // Overridable with BUILD_TIMEOUT_MS.
+      const buildTimeoutMs = Number(process.env.BUILD_TIMEOUT_MS) || 900_000;
+      await this.shell.runStreaming(buildCmd, addLog, { timeout: buildTimeoutMs });
 
       return {
         imageTag,
