@@ -19,25 +19,29 @@ export type { CliContext };
 export function registerDomainsCommands(program: Command, ctx: CliContext): void {
   const domainsCmd = new Command('domains');
   const cfg = ctx.loadConfig();
-  const output = (program.opts().output as string) ?? cfg.outputFormat ?? 'table';
+  // Per-subcommand -o wins; the root -o (read before the subcommand) is the fallback.
+  const resolveOutput = (o: { output?: string }): string =>
+    o.output ?? (program.opts().output as string | undefined) ?? cfg.outputFormat ?? 'table';
 
   domainsCmd
     .command('list')
     .description('List domains in a project')
     .option('-p, --project <id>', 'Project ID', cfg.currentProject ?? '')
-    .action(async (opts: { project?: string }) => {
+    .option('-o, --output <fmt>', 'Output format: table | json | raw')
+    .action(async (opts: { project?: string; output?: string }) => {
       const sdk = await loadSdk(ctx);
       const projectId = opts.project ?? die('No project ID (--project)');
       try {
         const list = await sdk.domains.list(projectId);
         const rows = (list as unknown as Array<Record<string, unknown>>).map((d) => ({
+          id: String(d.id ?? ''),
           domain: String(d.domain ?? ''),
           type: Array.isArray(d.type) ? d.type.join(',') : (d.type ? String(d.type) : '—'),
           status: d.sslStatus ? String(d.sslStatus) : '—',
           registered: d.dnsStatus ? String(d.dnsStatus) : '—',
           expires: d.sslExpiresAt ? new Date(String(d.sslExpiresAt)).toLocaleDateString() : '—',
         }));
-        await printTable(rows, output);
+        await printTable(rows, resolveOutput(opts));
       } catch (e) { die(`List failed: ${(e as Error).message}`); }
     });
 
@@ -67,7 +71,7 @@ export function registerDomainsCommands(program: Command, ctx: CliContext): void
     .command('create <domain>')
     .description('Add a domain to a project')
     .option('-p, --project <id>', 'Project ID', cfg.currentProject ?? '')
-    .option('--type <type>', 'Domain type (DEPLOYMENT, EMAIL, API, BOTH)')
+    .option('--type <type>', 'Domain type (DEPLOYMENT, EMAIL, API — "BOTH" is not one of them and the API 400s on it)')
     .action(async (domain: string, opts: { project?: string; type?: string }) => {
       const sdk = await loadSdk(ctx);
       const projectId = opts.project ?? die('No project ID (--project)');
@@ -85,7 +89,8 @@ export function registerDomainsCommands(program: Command, ctx: CliContext): void
     .command('get-dns-records <domainId>')
     .description('List required DNS records for a domain')
     .option('-p, --project <id>', 'Project ID', cfg.currentProject ?? '')
-    .action(async (domainId: string, opts: { project?: string }) => {
+    .option('-o, --output <fmt>', 'Output format: table | json | raw')
+    .action(async (domainId: string, opts: { project?: string; output?: string }) => {
       const sdk = await loadSdk(ctx);
       const projectId = opts.project ?? die('No project ID (--project)');
       try {
@@ -97,8 +102,25 @@ export function registerDomainsCommands(program: Command, ctx: CliContext): void
           ttl: r.ttl ? String(r.ttl) : '—',
           category: String(r.category ?? ''),
         }));
-        await printTable(rows, output);
+        await printTable(rows, resolveOutput(opts));
       } catch (e) { die(`DNS records failed: ${(e as Error).message}`); }
+    });
+
+  domainsCmd
+    .command('verify <domainId>')
+    .description('Run the proof flow now (DNS resolution + HTTP routing) and show the result')
+    .option('-p, --project <id>', 'Project ID', cfg.currentProject ?? '')
+    .action(async (domainId: string, opts: { project?: string }) => {
+      const sdk = await loadSdk(ctx);
+      const projectId = opts.project ?? die('No project ID (--project)');
+      try {
+        const d = (await sdk.domains.verify(projectId, domainId)) as unknown as Record<string, unknown>;
+        console.log(`✓ Verified ${String(d.domain ?? domainId)}`);
+        for (const [k, v] of Object.entries(d)) {
+          if (k === 'domain' || v == null || typeof v === 'object') continue;
+          console.log(`${k.replace(/([A-Z])/g, ' $1').toLowerCase()}: ${String(v)}`);
+        }
+      } catch (e) { die(`Verify failed: ${(e as Error).message}`); }
     });
 
   domainsCmd

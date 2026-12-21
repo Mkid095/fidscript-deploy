@@ -81,6 +81,26 @@ export function registerRegistryAccountCommands(registry: Command, ctx: CliConte
     });
 
   registry
+    .command('token rotate')
+    .description('Re-mint the registry token (the old one is revoked by the platform)')
+    .action(async () => {
+      const apiKey = ctx.getApiKey() ?? die('Not logged in — run `fidscript login` first');
+      if (!ctx.apiUrl) die('No API URL configured — run `fidscript configure`');
+      const client = new FidscriptClient({ apiKey, baseURL: ctx.apiUrl });
+      const linked = await client
+        .post<Linked>('/api/v1/auth/registry/link')
+        .catch((e) => die(`Token rotation failed: ${(e as Error).message}`));
+      saveRegistryCredential({
+        token: linked.registryToken,
+        username: linked.registryUser,
+        registryUrl: linked.registryUrl,
+      });
+      configureNpmrc(linked.registryUrl, linked.registryToken);
+      console.log(`Registry token rotated for ${linked.registryUser}.`);
+      console.log('The previous token is no longer accepted by the registry.');
+    });
+
+  registry
     .command('status')
     .description('Is a registry token stored here, and is the platform link active?')
     .action(async () => {

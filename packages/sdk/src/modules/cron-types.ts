@@ -38,6 +38,10 @@ export interface CronJob {
   targetType?: string;
   actionType?: CronJobActionType;
   endpoint?: string;
+  /** HTTP verb the http action fires with (defaults to POST). */
+  httpMethod?: string;
+  /** Extra headers the http action sends, e.g. a CRON_SECRET bearer. */
+  httpHeaders?: { key: string; value: string }[];
   functionId?: string;
   emailConfig?: CronJobEmailConfig;
   queueConfig?: CronJobQueueConfig;

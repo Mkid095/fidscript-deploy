@@ -24,6 +24,7 @@ import { FidscriptClient, FidscriptClientOptions } from './client';
 import { AuthModule } from './modules/auth';
 import { ProjectsModule } from './modules/projects';
 import { DeploymentsModule } from './modules/deployments';
+import { ObservabilityModule } from './modules/observability';
 import { StorageModule } from './modules/storage';
 import { DatabasesModule, DatabaseProvider } from './modules/databases';
 export { DatabaseProvider };
@@ -72,7 +73,8 @@ import {
 export { FidscriptClient, FidscriptClientOptions };
 export { FidscriptError, AuthError, NotFoundError, ValidationError, RateLimitError };
 export type { PlatformOverview, OverviewProject, OverviewDeployment, OverviewAlert, OverviewActivity } from './modules/overview';
-export { AuthModule, ProjectsModule, DeploymentsModule, StorageModule, DatabasesModule, DomainsModule, EmailModule, FunctionsModule, QueuesModule, CronModule, RealtimeModule, MonitoringModule, LoggingModule, TemplatesModule, GithubModule, InstallationModule, NotificationsModule, InstantModule, ApplicationsModule, OverviewModule, WhatsappModule, RegistryModule };
+export { AuthModule, ProjectsModule, DeploymentsModule, ObservabilityModule, StorageModule, DatabasesModule, DomainsModule, EmailModule, FunctionsModule, QueuesModule, CronModule, RealtimeModule, MonitoringModule, LoggingModule, TemplatesModule, GithubModule, InstallationModule, NotificationsModule, InstantModule, ApplicationsModule, OverviewModule, WhatsappModule, RegistryModule };
+export type { RequestEvent, RequestRouteStat, RequestsOverview, RequestEventsResult, AppLogLine, AppLogsResult } from './modules/observability';
 export type { Application, InstallJob } from './modules/applications';
 export type { ProjectRegistryOverview, RegistryConnectionView, CataloguePackage, CatalogueResult, RegistryConfiguration } from './modules/registry';
 export type { InstantAppStatus, InstantClientConfig } from './modules/instant';
@@ -112,6 +114,12 @@ export interface FidscriptSDK {
   whatsapp: WhatsappModule;
   /** The registry, at project level: the project's slice of the platform's. */
   registry: RegistryModule;
+  /**
+   * The machine's own records, read per project: the edge's request log and
+   * the app's container logs. This is where a debugger reads what the app
+   * was asked, which of it failed, and what the app itself said.
+   */
+  observability: ObservabilityModule;
 }
 
 export function createFidscript(options: {
@@ -146,5 +154,6 @@ export function createFidscript(options: {
     overview: new OverviewModule(client),
     whatsapp: new WhatsappModule(client),
     registry: new RegistryModule(client),
+    observability: new ObservabilityModule(client),
   };
 }

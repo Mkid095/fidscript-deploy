@@ -1,6 +1,7 @@
 import axios, { AxiosInstance, AxiosError, AxiosHeaders } from 'axios';
 import { FidscriptError } from './modules/errors';
 import { mapError, withRetry } from './client-errors';
+import { SDK_VERSION } from './version';
 
 // No hardcoded default — the caller (createFidscript) must pass a baseURL.
 // This is an open source SDK: every consumer picks their own API host.
@@ -83,7 +84,13 @@ export class FidscriptClient {
     this.credential = normalizeCredential(options.apiKey);
     this.maxRetries = options.maxRetries ?? 3;
 
-    const baseHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+    const baseHeaders: Record<string, string> = {
+      'Content-Type': 'application/json',
+      // The API's own major can be compared against this on every answer —
+      // when a route has moved past this client, the 4xx comes back with
+      // an X-Api-Version-Mismatch header instead of failing in silence.
+      'X-Client-Version': SDK_VERSION,
+    };
     if (this.credential) Object.assign(baseHeaders, credentialHeaders(this.credential));
 
     this.http = axios.create({

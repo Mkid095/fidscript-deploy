@@ -14,9 +14,9 @@ import { print } from '../utils/output';
 import { registryUrl, readRegistryToken } from './registry-auth';
 import {
   getPackument,
+  listLocalPackages,
   listMyPackages,
   listVersions,
-  searchPackages,
   whoami,
   type RegistryClient,
 } from './registry-client';
@@ -41,6 +41,16 @@ export function registryClient(): RegistryClient {
     );
   }
   return { registryUrl: registryUrl(), token };
+}
+
+/**
+ * A client that reads without a token. The registry's public scopes allow
+ * anonymous reads, so `browse` and `search` work without a login; publishing
+ * still demands one.
+ */
+function anonymousClient(): RegistryClient {
+  const token = readRegistryToken();
+  return { registryUrl: registryUrl(), token: token };
 }
 
 export function registerRegistryCommands(program: Command, ctx: RegistryCliContext): void {
@@ -85,13 +95,35 @@ export function registerRegistryCommands(program: Command, ctx: RegistryCliConte
       }
     });
 
+  // The registry's own scopes — the packages that live in its store. The
+  // public ones are readable without a login.
+  const LOCAL_SCOPES = ['@fidscript-deploy', '@fidscript', '@viventure', '@nextmavens', '@soostori'];
+
+  registry.command('browse')
+    .description('Browse the packages the registry stores (its own scopes, anonymous read)')
+    .option('--all', 'Include the private scopes (a token is needed for the ones that refuse)')
+    .action(async (opts: { all?: boolean }) => {
+      try {
+        const client = opts.all ? registryClient() : anonymousClient();
+        const packages = await listLocalPackages(client, LOCAL_SCOPES);
+        print(packages, format(), ['name', 'latest', 'description']);
+      } catch (e) {
+        die((e as Error).message);
+      }
+    });
+
   registry.command('search <query>')
-    .description('Search the registry')
+    .description('Search the registry’s own packages (not the npmjs proxy)')
     .option('--limit <n>', 'How many results to show', '20')
     .action(async (query: string, opts: { limit: string }) => {
       try {
-        const results = await searchPackages(registryClient(), query, parseInt(opts.limit, 10) || 20);
-        print(results, format(), ['name', 'version', 'description']);
+        const client = anonymousClient();
+        const all = await listLocalPackages(client, LOCAL_SCOPES);
+        const needle = query.toLowerCase();
+        const results = all
+          .filter((p) => p.name.toLowerCase().includes(needle) || (p.description ?? '').toLowerCase().includes(needle))
+          .slice(0, parseInt(opts.limit, 10) || 20);
+        print(results, format(), ['name', 'latest', 'description']);
       } catch (e) {
         die((e as Error).message);
       }

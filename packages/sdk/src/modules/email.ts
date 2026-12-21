@@ -22,11 +22,16 @@ import {
 import {
   applyMailboxesMethods,
   type EmailMailboxesHost,
+  type EmailAttachment,
+  type SendEmailsData,
+  type SendEmailsResult,
 } from './email-mailboxes';
 import { applyDomainMethods } from './email-domains';
+import { EmailKeysModule } from './email-keys';
 import {
   applyEmailTemplatesMethods,
   type EmailTemplatesHost,
+  type EmailWebhookTestResult,
 } from './email-templates';
 
 interface EmailModuleHost extends EmailMailboxesHost, EmailTemplatesHost {}
@@ -39,9 +44,13 @@ export class EmailModule implements EmailMailboxesHost, EmailTemplatesHost {
   readonly attachmentConfig: AdminAttachmentConfigModule;
   /** Platform-admin operations: Stalwart IMAP/SMTP connection details. */
   readonly connection: AdminMailConnectionModule;
+  /** Email API keys (ek_): mint/revoke the send key that backs the REST
+      email path — C4, the dashboard's key panel as a CLI. */
+  readonly keys: EmailKeysModule;
 
   // EmailMailboxesHost
-  send!: (projectId: string, data: { to: string; from?: string; subject: string; text?: string; html?: string; replyTo?: string; apiKeyId?: string }) => Promise<{ messageId: string; accepted: string[]; status: string; error?: string }>;
+  send!: (projectId: string, data: { to: string; from?: string; subject: string; text?: string; html?: string; replyTo?: string; apiKeyId?: string; attachments?: EmailAttachment[] }) => Promise<{ messageId: string; accepted: string[]; status: string; error?: string }>;
+  sendEmails!: (projectId: string, data: SendEmailsData) => Promise<SendEmailsResult>;
   listMailboxes!: (projectId: string) => Promise<import('@fidscript-deploy/types').Mailbox[]>;
   createMailbox!: (projectId: string, data: { domain: string; localPart: string; password: string; name?: string; quotaMb?: number }) => Promise<import('@fidscript-deploy/types').Mailbox>;
   deleteMailbox!: (projectId: string, mailboxId: string) => Promise<unknown>;
@@ -83,7 +92,7 @@ export class EmailModule implements EmailMailboxesHost, EmailTemplatesHost {
   createWebhook!: (projectId: string, data: { url: string; events: string[] }) => Promise<import('@fidscript-deploy/types').EmailWebhookSubscription>;
   updateWebhook!: (projectId: string, id: string, data: Partial<{ url: string; events: string[]; isActive: boolean }>) => Promise<void>;
   deleteWebhook!: (projectId: string, id: string) => Promise<void>;
-  testWebhook!: (projectId: string, id: string) => Promise<void>;
+  testWebhook!: (projectId: string, id: string) => Promise<EmailWebhookTestResult>;
 
   constructor(client: FidscriptClient) {
     this.client = client;
@@ -93,6 +102,7 @@ export class EmailModule implements EmailMailboxesHost, EmailTemplatesHost {
     this.admin = new AdminMailboxModule(client);
     this.attachmentConfig = new AdminAttachmentConfigModule(client);
     this.connection = new AdminMailConnectionModule(client);
+    this.keys = new EmailKeysModule(client);
   }
 }
 

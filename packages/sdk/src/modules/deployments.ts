@@ -6,6 +6,8 @@ import {
   BuildPlan,
   CreateDeploymentInput,
   DetectInput,
+  WebhookDelivery,
+  WebhookDeliveriesResult,
 } from './deployments-types';
 
 export type {
@@ -15,6 +17,8 @@ export type {
   BuildPlan,
   CreateDeploymentInput,
   DetectInput,
+  WebhookDelivery,
+  WebhookDeliveriesResult,
 };
 
 export class DeploymentsModule {
@@ -98,11 +102,81 @@ export class DeploymentsModule {
     );
   }
 
+  /**
+   * Cancel a deployment that has not reached production: a queued one
+   * becomes CANCELLED and the queue behind it moves; a stuck cutover is
+   * finished when the new container is healthy, torn down when it is not
+   * — the previous version keeps serving.
+   */
+  async cancel(projectId: string, deploymentId: string) {
+    return this.client.post<Deployment>(
+      `/api/v1/projects/${projectId}/deployments/${deploymentId}/cancel`,
+    );
+  }
+
+  /**
+   * Finish a cutover the row is stuck in: the new container is probed, and
+   * when it answers, the flip completes and the lane releases.
+   */
+  async finalize(projectId: string, deploymentId: string) {
+    return this.client.post<Deployment>(
+      `/api/v1/projects/${projectId}/deployments/${deploymentId}/finalize`,
+    );
+  }
+
   async getBuildConfig(projectId: string) {
     return this.client.get<BuildConfig>(`/api/v1/projects/${projectId}/build-config`);
   }
 
   async updateBuildConfig(projectId: string, data: Partial<BuildConfig>) {
     return this.client.patch<BuildConfig>(`/api/v1/projects/${projectId}/build-config`, data);
+  }
+
+  /**
+   * The project's GitHub webhook delivery record, newest first.
+   *
+   * Every push the edge saw — accepted and built, or dropped by the gate
+   * (a duplicate, a wrong branch, auto-deploy off) — and, for the accepted
+   * ones, the deployment it started and how that build ended. This is what
+   * turns "the site is still on an old build" from a guess into a lookup:
+   * a dropped delivery shows up here, with its outcome and reason.
+   */
+  async webhookDeliveries(projectId: string, options?: { limit?: number }) {
+    const params: Record<string, string> = {};
+    if (options?.limit) params.limit = String(options.limit);
+    return this.client.get<WebhookDeliveriesResult>(
+      `/api/v1/projects/${projectId}/webhooks/deliveries`,
+      params,
+    );
+  }
+
+  /**
+   * The project's Git integration status — the push-to-deploy pipeline as
+   * one read: is a GitHub account connected, is the webhook registered, is
+   * auto-deploy on, and what commit is live.
+   */
+  async gitStatus(projectId: string) {
+    return this.client.get<Record<string, unknown>>(
+      `/api/v1/projects/${projectId}/git-integration`,
+    );
+  }
+
+  /** Turn push-to-deploy on or off for the project's deploy branch. */
+  async setAutoDeploy(projectId: string, enabled: boolean) {
+    return this.client.patch<{ autoDeploy: boolean }>(
+      `/api/v1/projects/${projectId}/auto-deploy`,
+      { enabled },
+    );
+  }
+
+  /**
+   * Register the GitHub push webhook again — for when GitHub lost it (the
+   * owner cleaned up their hooks, the repo was transferred, the token was
+   * replaced). Idempotent: it drops the old registration and re-creates it.
+   */
+  async reconnectWebhook(projectId: string) {
+    return this.client.post<{ hookId: number; repository: string }>(
+      `/api/v1/projects/${projectId}/git-integration/webhook/reconnect`,
+    );
   }
 }

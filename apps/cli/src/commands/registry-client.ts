@@ -136,6 +136,32 @@ export async function searchPackages(
   });
 }
 
+/** The packages that live in the registry's own store — the local,
+ *  scoped ones — not the npmjs proxy. `/-/all` is the catalogue: a
+ *  dictionary of package-name → packument (it also carries the
+ *  mirrored public packages, so the local scopes are filtered out of it
+ *  rather than assumed). */
+export async function listLocalPackages(
+  client: RegistryClient,
+  scopes: string[],
+): Promise<Array<{ name: string; latest?: string; description?: string }>> {
+  const res = await request(client, 'GET', '/-/all');
+  if (res.status !== 200) throw new Error(`The registry answered ${res.status}: ${res.text}`);
+  const body = res.json as Record<string, unknown> | null;
+  const wanted = scopes.map((s) => s.replace(/[^a-z0-9@.-]/gi, '').toLowerCase());
+  return Object.values(body ?? {})
+    .filter((raw): raw is Record<string, unknown> => Boolean(raw) && typeof raw === 'object')
+    .map((packument) => ({
+      name: String(packument.name ?? ''),
+      latest: packument['dist-tags']
+        ? String((packument['dist-tags'] as Record<string, string>).latest ?? '') || undefined
+        : undefined,
+      description: packument.description ? String(packument.description) : undefined,
+    }))
+    .filter((p) => p.name && wanted.some((scope) => p.name === scope || p.name.startsWith(scope + '/')))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
 /** A package name with its scope kept readable: `@scope/name` → `@scope%2fname`. */
 export function encodeName(name: string): string {
   return name.startsWith('@') ? name.replace('/', '%2f') : encodeURIComponent(name);

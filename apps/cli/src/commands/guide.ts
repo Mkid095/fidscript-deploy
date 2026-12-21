@@ -20,6 +20,9 @@ GETTING STARTED (a fresh machine)
                                 # registry account links to the same login — npm
                                 # itself gets pointed at the registry (~/.npmrc)
   fidscript whoami              # who am I, and what can I see
+  fidscript update              # check the platform registry for a newer CLI
+                                # and upgrade the global install in place
+                                # (--check to only report)
 
 HOW CREDENTIALS WORK
   One login reaches everything:
@@ -39,25 +42,101 @@ HOW CREDENTIALS WORK
 MANAGING A PROJECT
   fidscript projects list | create <name> | get <id>
   fidscript deployments list | get <id> | logs <id>
-  fidscript functions list | create <n> | invoke <id> | logs <id>
+  fidscript deployments deploy [--branch main] [--ref <sha>] [--watch]
+                                  # manual trigger (CI shape): build from a
+                                  # ref or an exact commit, stream the log
+  fidscript deployments create | stop <id> | restart <id> | rollback <id> | destroy <id> | build-config
+  fidscript deployments deliveries   # the webhook record: what the edge saw,
+                                  # and whether a dropped push built or not
+
+GITHUB + PUSH-TO-DEPLOY (no manual deploy needed)
+  fidscript github status             # is a GitHub account connected to this login?
+  fidscript github connect            # store a PAT (repo scope) — or the dashboard's
+                                  # OAuth popup at Settings → Integrations
+  fidscript github repos | branches <owner/repo>
+  fidscript deployments deploy --watch    # the first deploy from a github.com repo
+                                  # auto-registers the push webhook
+  fidscript deployments git-status  # the pipeline in one read: connected? webhook
+                                  # registered? auto-deploy on? which commit is live?
+  fidscript deployments auto-deploy on|off   # the gate: on = every push to the branch
+                                  # builds and ships — commit + push is all that is needed
+  fidscript deployments reconnect-webhook    # repair when GitHub lost the hook
+  - auto-deploy is ON by default: link GitHub, deploy once, then every push to the
+    branch deploys by itself. Check the result with \`deployments git-status\` and
+    \`deployments deliveries\`.
+  fidscript functions list | create <n> | get <id> | invoke <id> | logs <id>
+  fidscript functions deploy <n> --file handler.ts   # or --dir <dir> [--entry f] [--minify]
+  fidscript functions public <n> [--cors a.com,b.com]  # or --off: a stable public URL
   fidscript databases list | create <n> | get <id> | delete <id>
   fidscript storage list-buckets | upload <b> <k> <path> | delete-bucket <n>
   fidscript queues list | create <n> | publish <id> <msg> | purge <id>
   fidscript cron list | create <n> <schedule> | trigger <id> | delete <id>
   fidscript domains list | create <d> | get-dns-records <id> | check-health <id>
   fidscript env list | pull | push
-  fidscript email send -t <to> -s <subj> | inbox | status <id> | templates
+  fidscript email send -t <to> -s <subj> [--attach file.pdf --attach logo.png:logo] | inbox | status <id> | templates
+                                  # --attach repeats; the :contentId marks it inline
+
+FUNCTIONS — THE RUNTIME, THE CONTRACT, THE LIMITS
+  Runtimes: node (Node 20, image node:20-alpine) and python (Python 3.11).
+    Deno is NOT a runtime here — a Deno edge function ports to Node. The
+    supported runtimes and their versions are the ones above, and only those.
+  Handler: the file exports \`handler\`, called as \`handler(event)\`.
+    - via the public URL, \`event\` is { body, authorization, headers,
+      content-type } (+ bodyBase64 for binary/multipart bodies).
+    - via \`functions invoke\`, \`event\` is the payload you passed.
+    Web APIs (fetch, Response, FormData, web crypto) and Buffer are available.
+  Return: a value → 200 + JSON body. A web \`Response\`, or
+    { statusCode, headers, body }, → that status + headers go back. A thrown
+    error → a 5xx with the message. Set your own status/headers this way.
+  Email side-effect: return { …, email: { to, subject, text | html,
+    from? | fromAliasId?, replyTo? } } and the platform sends it IN-PROCESS
+    (no sandbox network, no self-call). You get emailResult back in your
+    JSON body + x-fidscript-email-message-id / -status headers; messageId is
+    the same id the email webhooks report on bounced/delivered.
+  Limits (defaults, all publishable): memory 256 MB per call (max 1024),
+    timeout 30 s (max 300), code up to 10 MB, request body up to 10 MB,
+    response up to 10 MB. A call that outgrows its timeout is a 504, not a hang.
+    \`functions create -r node --memory 512 --timeout 300\` raises them.
+    Network: a call is isolated by default (no outbound). The host operator
+    can enable egress (FUNCTIONS_SANDBOX_NETWORK), which lets a function
+    fetch its own backends; every other cap above still applies.
+
+READING THE MACHINE
+  fidscript observability requests | failures | logs | containers   # per-project
+  fidscript monitoring metrics <name> | alerts list | rules list | channels test <id>
 
 THE BACKEND + CHANNELS
-  fidscript instant status | provision | config | delete     # the data plane
-  fidscript whatsapp state | connect | identity | disconnect  # the WhatsApp platform
+  fidscript instant status | health | provision | config | delete  # the data plane
+  fidscript instant credentials            # the app admin token, shown once
+                                  # (owner/admin) — the CLI + bulk import run on it
+  fidscript instant rotate-token [--grace <min>]     # replace it; the old one keeps
+                                  # answering on this platform for the grace window
+  fidscript instant export-schema [-o f]   # schema + attrs + permission rules, for a
+                                  # far side to recreate the app from
+  fidscript instant import <rows.jsonl> [--batch 200] [--pause 500] [--from-line N]
+                                  # bulk import, resumable: a stopped run writes
+                                  # <file>.resume with the exact next command
+  fidscript instant count <entity>         # the target number an import is checked against
+  fidscript instant handoff                                   # where schema/InstaQL work lives
+  fidscript whatsapp state | connect | identity | disconnect  # the WhatsApp connection
+  fidscript whatsapp handoff                                  # where messaging work lives
+
+WHEN A TASK BELONGS TO A SIBLING TOOL
+  - InstantDB data-model work (schema, InstaQL, app users)  → the \`instantself\` CLI
+  - WhatsApp messaging (sessions, sending, contacts)         → the \`viventure\` CLI
+  \`fidscript instant handoff\` / \`fidscript whatsapp handoff\` print the tool's
+  summary and — when it is not installed — the install command.
+
+THE PLATFORM'S APPLICATIONS
+  fidscript applications list | install <id> | status [id]   # install + watch the apps
 
 PUBLISHING TO THE REGISTRY
   fidscript registry link                 # link the account AND point npm at the
                                           # registry: ~/.npmrc gets the scope routing
                                           # (@fidscript-deploy, @fidscript) + the token
-  fidscript registry whoami | list | search <q> | info <pkg>
+  fidscript registry whoami | list | search <q> | browse | info <pkg>
   fidscript registry publish [dir] [--tag latest]   # publishes to registry.fidscript.com
+  fidscript registry token rotate   # re-mint the token without a full re-link
   fidscript registry unlink               # revokes the tokens, clears the local copy,
                                           # and drops the token line from ~/.npmrc
   fidscript registry guide [tool]         # per-tool install/publish recipes
@@ -76,9 +155,10 @@ WHEN SOMETHING FAILS
                                 one in the dashboard, then fidscript login <key>
   - a stopped deployment is not an error; \`deployments get\` shows its real state
 
-The dashboard (Settings → API keys & MCP) is where tokens are created, scoped,
-and revoked, and where the registry link is shown. The CLI is the same
-platform, from the terminal.
+The dashboard (Settings → Integrations) is where tokens are created, scoped,
+and revoked, where the registry link is shown, and where the MCP server's
+setup — install line, client configuration and the key it runs on — lives.
+The CLI is the same platform, from the terminal.
 `.trim();
 
 export function addGuideCommand(program: Command): void {

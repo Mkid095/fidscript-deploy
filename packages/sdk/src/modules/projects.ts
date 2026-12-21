@@ -92,6 +92,25 @@ export class ProjectsModule {
     return this.client.delete(`/api/v1/projects/${projectId}/env-vars/${encodeURIComponent(key)}`);
   }
 
+  // Build-time env pool (C1): what the BUILD step inlines into the
+  // bundle (VITE_* and friends). Same shapes as the runtime pool, one
+  // different consumer — the build stage, not the running container.
+  async getBuildEnvVars(projectId: string) {
+    const res = await this.client.get<{ envVars: EnvVar[] }>(`/api/v1/projects/${projectId}/build-env`);
+    return res.envVars;
+  }
+
+  /** Upsert build-time env vars (same {key, value} item shape). */
+  async setBuildEnvVars(projectId: string, envVars: Record<string, string>) {
+    const items = Object.entries(envVars).map(([key, value]) => ({ key, value }));
+    return this.client.put(`/api/v1/projects/${projectId}/build-env`, { envVars: items });
+  }
+
+  /** Delete a single build-time env var by key. */
+  async deleteBuildEnvVar(projectId: string, key: string) {
+    return this.client.delete(`/api/v1/projects/${projectId}/build-env/${encodeURIComponent(key)}`);
+  }
+
   // API Keys
   async listApiKeys(projectId: string) {
     const res = await this.client.get<{ apiKeys: Array<{ id: string; name: string; createdAt: string }> }>(

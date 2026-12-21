@@ -107,6 +107,16 @@ The platform also exposes these tools over MCP for a compatible client. A
 companion \`mcp.json\` is written next to this skill when the account's token is
 MCP-enabled; the skill's commands and the MCP tools are the same operations.
 
+## Email delivery
+- \`email send\` (or the \`email_send\` tool) queues mail on the project's own
+  domain. Emails from a fresh domain may land in the recipient's **spam folder**
+  at first.
+- Whenever you build or review user-facing flows around email (login emails,
+  notifications, anything a person waits for), your product copy MUST tell the
+  end user to check their spam folder and mark the message "Not spam" — that is
+  what trains delivery to move into the inbox. Do not skip this notice to keep
+  the copy short.
+
 ## Safety
 - Read before you write: list/get before create/delete.
 - Destructive operations (\`delete\`, \`purge\`, \`disconnect\`, \`unlink\`,

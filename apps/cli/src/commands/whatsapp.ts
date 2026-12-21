@@ -5,15 +5,30 @@
  * connect it to a key, give it its own instance, or let the platform go.
  * The credential stored is the project's — encrypted by the platform, like
  * every other credential it holds — not a second identity for the operator.
+ *
+ * The messaging work (sessions, sending, contacts) belongs to the `viventure`
+ * CLI — this command family only manages the platform's connection.
+ * `fidscript whatsapp handoff` says so and hands the operator to the right
+ * tool, with an install command when `viventure` is missing.
  */
 import { Command } from 'commander';
 import { print } from '../utils/output';
 import { die, loadSdk, CliContext } from './cli-runtime-helpers';
+import { findHandoff, printHandoff } from './handoff-guides';
 
 export function registerWhatsappCommands(program: Command, ctx: CliContext): void {
   const whatsapp = new Command('whatsapp');
-  whatsapp.description('The platform’s WhatsApp, per project');
+  whatsapp.description("The platform's WhatsApp, per project — connection only; messaging work lives in `viventure`");
   const cfg = ctx.loadConfig();
+
+  whatsapp
+    .command('handoff')
+    .description('Point at the tool that owns WhatsApp messaging work, and how to install it')
+    .action(() => {
+      const guide = findHandoff('viventure');
+      if (Array.isArray(guide)) die('No handoff for "viventure" yet');
+      printHandoff(guide);
+    });
 
   const project = (opts: { project?: string }): string =>
     opts.project ?? cfg.currentProject ?? die('No project — pass --project <id> or set a current one');

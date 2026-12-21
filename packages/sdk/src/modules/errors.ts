@@ -19,8 +19,20 @@ export class AuthError extends FidscriptError {
 }
 
 export class NotFoundError extends FidscriptError {
-  constructor(resource: string, id: string) {
-    super(`${resource} '${id}' not found`, 404, 'NOT_FOUND');
+  /**
+   * @param resource the URL the request hit
+   * @param serverMessage what the server answered, when it said anything —
+   *   the cause (a truncated id, a route that moved, a key the project may
+   *   not reach) lives here, not in the status line.
+   */
+  constructor(resource: string, serverMessage?: string) {
+    super(
+      serverMessage
+        ? `Resource '${resource}' not found — ${serverMessage}`
+        : `Resource '${resource}' not found`,
+      404,
+      'NOT_FOUND',
+    );
     this.name = 'NotFoundError';
   }
 }

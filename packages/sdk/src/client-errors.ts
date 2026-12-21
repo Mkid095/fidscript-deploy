@@ -12,12 +12,27 @@ export function mapError(err: unknown): never {
     const message =
       typeof data?.message === 'string'
         ? data.message
-        : typeof data?.error === 'string'
-          ? data.error
-          : err.message;
+        : Array.isArray(data?.message)
+          // Nest's ValidationPipe answers a failed DTO with an ARRAY of
+          // reasons (one per violated rule). Joining is the difference
+          // between a bare "Bad Request" and the actual reasons ("type
+          // must be one of DEPLOYMENT, EMAIL, ...").
+          ? (data.message as unknown[]).join(' ').trim()
+          : typeof data?.error === 'string'
+            ? data.error
+            : err.message;
 
     if (status === 401) throw new AuthError(message);
-    if (status === 404) throw new NotFoundError('Resource', err.config?.url ?? 'unknown');
+    // 404 keeps BOTH the URL (what was asked for) and the server's own
+    // reason (what it answered with). An opaque "Resource … not found"
+    // hides the cause — a truncated id, a route that moved, a project the
+    // key may not reach — and an operator debugging from the CLI should
+    // read the server's answer, not a guess about it.
+    if (status === 404)
+      throw new NotFoundError(
+        `Resource '${err.config?.url ?? 'unknown'}' not found`,
+        message,
+      );
     if (status === 422) throw new ValidationError(message);
     if (status === 429) {
       const retryAfter = err.response?.headers?.['retry-after'] as string | undefined;

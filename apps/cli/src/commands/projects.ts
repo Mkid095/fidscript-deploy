@@ -46,13 +46,25 @@ export function registerProjectsCommands(program: Command, ctx: CliContext): voi
 
   projects.command('create <name>')
     .description('Create a new project')
-    .option('--type <type>', 'Project type', 'frontend')
+    .option('--type <type>', 'Project type: frontend | backend | worker | cron | docker | static', 'frontend')
     .action(async (name: string, opts: { type?: string }) => {
       const sdk = await loadSdk(ctx);
       try {
         const p: any = await sdk.projects.create({ name, type: opts.type ?? 'frontend' });
-        console.log(`Created project ${p.id}: ${p.name}`);
+        console.log(`Created project ${p.id}: ${p.name} (${p.type ?? opts.type ?? 'frontend'})`);
       } catch (e) { die(`Create failed: ${(e as Error).message}`); }
+    });
+
+  projects.command('set-type <projectId> <type>')
+    .description('Change a project’s type (frontend | backend | worker | cron | docker | static)')
+    .action(async (projectId: string, type: string) => {
+      const valid = ['frontend', 'backend', 'worker', 'cron', 'docker', 'static'];
+      if (!valid.includes(type)) die(`Type must be one of: ${valid.join(', ')}`);
+      const sdk = await loadSdk(ctx);
+      try {
+        const p: any = await (sdk.projects as any).update(projectId, { type });
+        console.log(`Project ${projectId} is now type "${p.type ?? type}".`);
+      } catch (e) { die(`Set type failed: ${(e as Error).message}`); }
     });
 
   projects.command('get <projectId>')
@@ -74,29 +86,23 @@ export function registerProjectsCommands(program: Command, ctx: CliContext): voi
         if (p.lastDeployAt) console.log(`Last deploy:  ${p.lastDeployAt}`);
         if (p.description) console.log(`Description:  ${p.description}`);
 
-        // Service status summary — best-effort; missing modules don't fail the whole get
+        // Service status summary — best-effort; missing modules don't fail the whole get.
+        // A service with zero resources is "none", not "degraded".
         const services: Array<{ name: string; status: string; count?: number }> = [];
+        const noneOr = (count: number, healthy: boolean) =>
+          count === 0 ? 'none' : healthy ? 'healthy' : 'degraded';
         try {
           const dbs: any[] = await sdk.databases.list(projectId);
-          services.push({
-            name: 'databases', status: dbs.some(d => d.status === 'available') ? 'healthy' : 'degraded',
-            count: dbs.length,
-          });
+          services.push({ name: 'databases', status: noneOr(dbs.length, dbs.some(d => d.status === 'available')), count: dbs.length });
         } catch { services.push({ name: 'databases', status: 'unknown' }); }
         try {
           const fns: any[] = await sdk.functions.list(projectId);
-          services.push({
-            name: 'functions', status: fns.some(f => f.status === 'active') ? 'healthy' : 'degraded',
-            count: fns.length,
-          });
+          services.push({ name: 'functions', status: noneOr(fns.length, fns.some(f => f.status === 'active')), count: fns.length });
         } catch { services.push({ name: 'functions', status: 'unknown' }); }
         try {
           const depRes: any = await sdk.deployments.list(projectId);
           const deps: any[] = depRes?.deployments ?? [];
-          services.push({
-            name: 'deployments', status: deps.some(d => d.status === 'live') ? 'healthy' : 'degraded',
-            count: deps.length,
-          });
+          services.push({ name: 'deployments', status: noneOr(deps.length, deps.some(d => d.status === 'live')), count: deps.length });
         } catch { services.push({ name: 'deployments', status: 'unknown' }); }
 
         console.log(`\nServices:`);

@@ -1,7 +1,7 @@
 {
   "name": "@fidscript-deploy/cli",
-  "version": "1.2.2",
-  "description": "FIDScript Deploy CLI \u2014 manage projects, deployments, functions, and more from the terminal",
+  "version": "1.7.5",
+  "description": "FIDScript Deploy CLI — manage projects, deployments, functions, and more from the terminal",
   "type": "module",
   "bin": {
     "fidscript": "./dist/bin/fidscript.js"
@@ -28,7 +28,8 @@
   },
   "dependencies": {
     "@fidscript-deploy/sdk": "workspace:^",
-    "commander": "^12.0.0"
+    "commander": "^12.0.0",
+    "esbuild": "^0.24.2"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",

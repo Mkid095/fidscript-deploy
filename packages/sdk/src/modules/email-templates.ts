@@ -16,6 +16,14 @@ import type {
   EmailWebhookSubscription,
 } from '@fidscript-deploy/types';
 
+/** Outcome of a `testWebhook` delivery (from the dispatch service). */
+export interface EmailWebhookTestResult {
+  delivered: boolean;
+  statusCode?: number;
+  attempts: number;
+  url?: string;
+}
+
 export interface EmailTemplatesHost {
   readonly client: FidscriptClient;
   createTemplate(projectId: string, data: {
@@ -58,7 +66,7 @@ export interface EmailTemplatesHost {
   createWebhook(projectId: string, data: { url: string; events: string[] }): Promise<EmailWebhookSubscription>;
   updateWebhook(projectId: string, id: string, data: Partial<{ url: string; events: string[]; isActive: boolean }>): Promise<void>;
   deleteWebhook(projectId: string, id: string): Promise<void>;
-  testWebhook(projectId: string, id: string): Promise<void>;
+  testWebhook(projectId: string, id: string): Promise<EmailWebhookTestResult>;
 }
 
 export function applyEmailTemplatesMethods(host: EmailTemplatesHost): void {
@@ -122,5 +130,5 @@ export function applyEmailTemplatesMethods(host: EmailTemplatesHost): void {
     client.delete(`/api/v1/projects/${projectId}/email/webhooks/${id}`);
 
   host.testWebhook = (projectId, id) =>
-    client.post(`/api/v1/projects/${projectId}/email/webhooks/${id}/test`, {});
+    client.post<EmailWebhookTestResult>(`/api/v1/projects/${projectId}/email/webhooks/${id}/test`, {});
 }

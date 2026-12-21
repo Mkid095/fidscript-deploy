@@ -1,6 +1,6 @@
 {
   "name": "@fidscript-deploy/sdk",
-  "version": "1.0.5",
+  "version": "1.4.2",
   "description": "Official FIDScript Deploy TypeScript SDK \u2014 all platform modules, typed errors, async iterators, realtime",
   "type": "module",
   "main": "./dist/sdk/src/index.js",

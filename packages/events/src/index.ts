@@ -24,6 +24,10 @@ export type EventType =
   | 'identity.token.refreshed'
   | 'identity.api_key.created'
   | 'identity.api_key.revoked'
+  | 'identity.device_link.created'
+  | 'identity.device_link.approved'
+  | 'identity.device_link.denied'
+  | 'identity.device_link.redeemed'
   | 'identity.user.email_verification_sent'
   | 'identity.user.email_verified'
   | 'identity.user.password_reset_requested'
@@ -90,6 +94,8 @@ export type EventType =
   | 'projects.api_key.revoked'
   | 'projects.env_var.updated'
   | 'projects.env_var.deleted'
+  | 'projects.build_env_var.updated'
+  | 'projects.build_env_var.deleted'
   | 'projects.project.purge_verification_sent'
   | 'projects.project.purged'
   | 'users.github_connected'
@@ -113,6 +119,22 @@ export type EventType =
   | 'deployments.deployment.blocked'
   | 'deployments.deployment.rolled_back'
   | 'deployments.deployment.log'
+  // The queue's own vocabulary: a lane-busy deployment cancelled by a
+  // person, an out-dated commit the queue coalesced past, and the waker's
+  // call to move the queue that settles behind it.
+  | 'deployments.deployment.cancelled'
+  | 'deployments.deployment.superseded'
+  | 'deployments.deployment.queue-resume'
+  // Blue-green: a candidate that passed its gates, and the traffic flip
+  // itself when a person pressed it.
+  | 'deployments.deployment.verified'
+  | 'deployments.deployment.promoted'
+  // Queue hardening: a crash-orphan lane holder re-driven by the waker,
+  // a same-row retry back in the queue, and a cancel request armed on a
+  // build still running (it takes effect at the next stage boundary).
+  | 'deployments.deployment.recovered'
+  | 'deployments.deployment.retried'
+  | 'deployments.deployment.cancel-requested'
   // Legacy aliases (backwards-compat)
   | 'deployment.started'
   | 'deployment.building'
@@ -134,12 +156,34 @@ export type EventType =
   | 'instant.app.provisioned'
   | 'instant.app.linked'
   | 'instant.app.deleted'
+  | 'instant.app.admin_token_revealed'
+  | 'instant.app.admin_token_rotated'
+  | 'instant.app.rows_imported'
+  // The data plane itself (platform-level, no project scope): the health
+  // probe's down/up transitions and its bounded auto-restart.
+  | 'instant.data_plane_down'
+  | 'instant.data_plane_up'
+  | 'instant.data_plane_restarted'
   // Domain events
   | 'domain.added'
   | 'domain.verified'
   | 'domain.failed'
   | 'domain.deleted'
   | 'domain.taken_over'
+  | 'domain.created'
+  | 'domain.updated'
+  | 'domain.pending_ownership'
+  | 'domain.tls_pending'
+  | 'domain.reconciliation'
+  | 'domain.repair'
+  // The ACTIVE transitions the health checks + reconciliation worker settle
+  // a deployment domain to (plural `domains.` namespace, distinct from the
+  // singular lifecycle verbs above). These are what the email
+  // auto-integration listens on.
+  | 'domains.verified'
+  | 'domains.recovered'
+  | 'domains.ssl_issued'
+  | 'domains.health_changed'
   // Function events
   | 'function.created'
   | 'function.deployed'
@@ -147,6 +191,7 @@ export type EventType =
   | 'function.error'
   | 'function.deleted'
   | 'function.dead_lettered'
+  | 'function.public_changed'
   // Queue events
   | 'queue.created'
   | 'queue.message_published'
@@ -207,11 +252,19 @@ export type EventType =
   | 'email.domain_recovery_started'
   | 'email.alias_created'
   | 'email.alias_deleted'
+  | 'email.dmarc_policy_set'
+  | 'email.bimi_logo_set'
+  | 'email.bimi_logo_removed'
   | 'email.alias_forwarded'
   | 'email.identity_created'
   | 'email.identity_deleted'
   | 'email.api_key_created'
   | 'email.api_key_deleted'
+  // The auto-integration: a project's mail domain being wired on its own
+  // name, and the default key it mints along the way.
+  | 'email.auto_integration'
+  | 'email.default_key_minted'
+  | 'email.activated'
   | 'email.webhook_triggered'
   | 'email.catchall.forward_pending'
   | 'email.template_created'
@@ -240,6 +293,14 @@ export type EventType =
   | 'email.reputation.throttled'
   | 'email.reputation.suspended'
   | 'email.abuse.detected'
+  // Phase 4 — IP reputation (blocklist sweep) + reputation control
+  | 'email.ip.blocklisted'
+  | 'email.ip.delisted'
+  | 'email.reputation.emergency_stop'
+  | 'email.reputation.sending_paused'
+  | 'email.warmup_started'
+  | 'email.warmup_advanced'
+  | 'email.dkim_rotation_alert'
   // Phase 4 — retention + legal hold
   | 'email.message.archived'
   | 'email.message.purged'

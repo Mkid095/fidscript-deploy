@@ -10,6 +10,34 @@ import type {
   EmailDomain,
 } from '@fidscript-deploy/types';
 
+/** An outbound attachment: inline bytes (`content`) or a URL the platform fetches. */
+export interface EmailAttachment {
+  filename: string;
+  content?: string;
+  contentEncoding?: 'base64' | 'utf8' | 'binary';
+  contentUrl?: string;
+  contentType?: string;
+  /** Present → inline; reference it from `html` as `<img src="cid:<contentId>">`. */
+  contentId?: string;
+}
+
+export interface SendEmailsData {
+  to: string[];
+  cc?: string[];
+  bcc?: string[];
+  from?: string;
+  reply_to?: string;
+  subject: string;
+  html?: string;
+  text?: string;
+  attachments?: EmailAttachment[];
+}
+
+export interface SendEmailsResult {
+  data: Array<{ id: string; to: string; from?: string; subject: string; queuedAt: string }>;
+  rejected?: Array<{ to: string; reason: string }>;
+}
+
 export interface EmailMailboxesHost {
   readonly client: FidscriptClient;
   send(projectId: string, data: {
@@ -20,7 +48,10 @@ export interface EmailMailboxesHost {
     html?: string;
     replyTo?: string;
     apiKeyId?: string;
+    attachments?: EmailAttachment[];
   }): Promise<{ messageId: string; accepted: string[]; status: string; error?: string }>;
+  /** Resend-shaped multi-recipient send (`POST /email/emails`). */
+  sendEmails(projectId: string, data: SendEmailsData): Promise<SendEmailsResult>;
   listMailboxes(projectId: string): Promise<Mailbox[]>;
   createMailbox(projectId: string, data: {
     domain: string;
@@ -69,6 +100,9 @@ export function applyMailboxesMethods(host: EmailMailboxesHost): void {
 
   host.send = (projectId, data) =>
     client.post<{ messageId: string; accepted: string[]; status: string; error?: string }>(`/api/v1/projects/${projectId}/email/send`, data);
+
+  host.sendEmails = (projectId, data) =>
+    client.post<SendEmailsResult>(`/api/v1/projects/${projectId}/email/emails`, data);
 
   /**
    * The project's mailboxes.

@@ -83,6 +83,7 @@ export function registerDatabasesCommands(program: Command, ctx: CliContext): vo
     .option('-p, --project <id>', 'Project ID', cfg.currentProject ?? '')
     .option('-y, --yes', 'Skip confirmation prompt')
     .action(async (databaseId: string, opts: { project?: string; yes?: boolean }) => {
+      const projectId = opts.project ?? die('No project ID (--project)');
       if (!opts.yes) {
         const answer = await new Promise<string>((resolve) => {
           process.stdout.write(`Delete database ${databaseId}? This drops all data. [y/N] `);
@@ -92,7 +93,7 @@ export function registerDatabasesCommands(program: Command, ctx: CliContext): vo
       }
       const sdk = await loadSdk(ctx);
       try {
-        await sdk.databases.delete(databaseId);
+        await sdk.databases.delete(projectId, databaseId);
         console.log(`Deleted database ${databaseId}`);
       } catch (e) { die(`Delete failed: ${(e as Error).message}`); }
     });

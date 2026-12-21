@@ -14,7 +14,25 @@ npm install --registry=https://registry.fidscript.com -g @fidscript-deploy/cli
 ## Use
 
 ```bash
-fidscript login <your API key>
+fidscript login
+#  1. Add a key         — paste a key minted in the dashboard (Settings → API keys)
+#  2. Use website login — sign in in the browser, choose the permission,
+#                          and the key lands here
+```
+
+`fidscript login` is the way in: a short menu, two paths. The website path
+opens a short-lived approval link in your browser — sign in (that is the
+credential), choose the permission (all of it, or the specific scopes), and
+the terminal receives its revocable key the moment the approval lands. On a
+machine with no credentials at all, that is the whole of the setup.
+
+Store a raw key straight away, skipping the menu:
+
+```bash
+fidscript login <fsk_…>
+```
+
+```bash
 fidscript projects list
 fidscript deployments list
 fidscript functions logs my-function

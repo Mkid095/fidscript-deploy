@@ -23,6 +23,13 @@ export interface CliCredentials {
    * dashboard. `activeKey` selects which one the commands use.
    */
   keys?: Record<string, string>;
+  /**
+   * The id of each key the platform minted, when it said so at delivery
+   * (the device-login face carries it back). A key with an id here is one
+   * `fidscript logout` can revoke server-side; a raw key pasted by hand
+   * has no id, and its revocation stays a dashboard act.
+   */
+  keyIds?: Record<string, string>;
   activeKey?: string;
   /**
    * v1 — a raw key pasted with `fidscript login <key>`. Kept so an existing
@@ -104,11 +111,16 @@ export function getApiKey(): string | undefined {
   return resolveApiKey(loadCredentials());
 }
 
-/** Store a named account key and make it the active one. */
-export function addKey(name: string, key: string): void {
+/** Store a named account key and make it active. `keyId`, when the platform
+ *  minted it (the device-login delivery carries it), is remembered so that
+ *  `fidscript logout` can revoke it server-side. */
+export function addKey(name: string, key: string, keyId?: string): void {
   const creds = loadCredentials();
   creds.keys = { ...(creds.keys ?? {}), [name]: key };
   creds.activeKey = name;
+  if (keyId) {
+    creds.keyIds = { ...(creds.keyIds ?? {}), [name]: keyId };
+  }
   saveCredentials(creds);
 }
 

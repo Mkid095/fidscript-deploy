@@ -8,6 +8,8 @@ import { Command } from 'commander';
 import { CliContext } from './email-helpers';
 import { addEmailSendCommands } from './email-send';
 import { addEmailListCommands } from './email-list';
+import { addEmailWebhookCommands } from './email-webhook';
+import { addEmailKeyCommands } from './email-keys';
 
 export type { CliContext };
 
@@ -18,6 +20,8 @@ export function registerEmailCommands(program: Command, ctx: CliContext): void {
 
   addEmailSendCommands(emailCmd, ctx);
   addEmailListCommands(emailCmd, ctx, output);
+  addEmailWebhookCommands(emailCmd, ctx, output);
+  addEmailKeyCommands(emailCmd, ctx, output);
 
   program.addCommand(emailCmd);
 }

@@ -40,12 +40,25 @@ export class FunctionsModule {
     return this.client.get<Function_>(`/api/v1/projects/${projectId}/functions/${functionId}`);
   }
 
-  async create(projectId: string, data: { name: string; runtime: string; memoryMb?: number; timeoutSeconds?: number }) {
+  async create(projectId: string, data: { name: string; runtime: string; memoryMb?: number; timeoutSeconds?: number; entryPoint?: string; envVars?: Record<string, string> }) {
     return this.client.post<Function_>(`/api/v1/projects/${projectId}/functions`, data);
   }
 
-  async update(projectId: string, functionId: string, data: { memoryMb?: number; timeoutSeconds?: number; currentVersion?: string; envVars?: Record<string, string> }) {
+  async update(projectId: string, functionId: string, data: { memoryMb?: number; timeoutSeconds?: number; currentVersion?: string; entryPoint?: string; envVars?: Record<string, string> }) {
     return this.client.patch<Function_>(`/api/v1/projects/${projectId}/functions/${functionId}`, data);
+  }
+
+  /**
+   * Toggle the public HTTP surface (B4). `isPublic: true` mints `publicToken`
+   * (or reuses `publicToken` when supplied); the function then answers at
+   * `/api/v1/public/functions/<publicToken>` with the caller's own
+   * Authorization passed through. `publicCors` is the origin list.
+   */
+  async setPublicAccess(projectId: string, functionId: string, data: { isPublic: boolean; publicToken?: string; publicCors?: string }) {
+    return this.client.post<Function_ & { isPublic: boolean; publicToken: string | null; publicCors: string | null }>(
+      `/api/v1/projects/${projectId}/functions/${functionId}/public-access`,
+      data,
+    );
   }
 
   async deploy(projectId: string, functionId: string, code: string, version?: string) {

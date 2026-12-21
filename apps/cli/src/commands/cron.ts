@@ -20,6 +20,26 @@ import {
 export { die, loadSdk };
 export type { CliContext };
 
+/**
+ * Collect a repeatable option (commander passes the accumulated array in).
+ */
+function collect(val: string, prev: string[]): string[] {
+  return prev.concat([val]);
+}
+
+/**
+ * Parse `--header K=V` values into the `{ key, value }[]` shape the API
+ * stores. A token with no `=` is a header with an empty value.
+ */
+function parseHeaders(raw: string[] | undefined): { key: string; value: string }[] | undefined {
+  if (!raw || raw.length === 0) return undefined;
+  return raw.map((entry) => {
+    const idx = entry.indexOf('=');
+    if (idx === -1) return { key: entry, value: '' };
+    return { key: entry.slice(0, idx), value: entry.slice(idx + 1) };
+  });
+}
+
 export function registerCronCommands(program: Command, ctx: CliContext): void {
   const cronCmd = new Command('cron');
   const cfg = ctx.loadConfig();
@@ -58,7 +78,11 @@ export function registerCronCommands(program: Command, ctx: CliContext): void {
         const fields: Array<[string, unknown]> = [
           ['Name', j.name], ['ID', j.id], ['Schedule', j.cronExpression],
           ['Timezone', j.timezone], ['Enabled', j.enabled ? '✓' : '✗'], ['State', j.state],
-          ['Endpoint', j.endpoint ?? '—'], ['Function ID', j.functionId ?? '—'],
+          ['Endpoint', j.endpoint ?? '—'], ['Method', j.httpMethod ?? 'POST'],
+          ['Headers', Array.isArray(j.httpHeaders) && j.httpHeaders.length
+            ? (j.httpHeaders as Array<{ key: string; value: string }>).map((h) => `${h.key}=***`).join(', ')
+            : '—'],
+          ['Function ID', j.functionId ?? '—'],
           ['Last run', j.lastRunAt ?? '—'], ['Next run', j.nextRunAt ?? '—'],
         ];
         for (const [k, v] of fields) console.log(`${k.padEnd(12)} ${String(v ?? '')}`);
@@ -70,21 +94,27 @@ export function registerCronCommands(program: Command, ctx: CliContext): void {
     .description('Create a cron job')
     .option('-p, --project <id>', 'Project ID', cfg.currentProject ?? '')
     .option('--url <url>', 'HTTP endpoint to invoke')
+    .option('-H, --header <K=V>', 'Header to send on each fire (repeatable, e.g. -H "CRON_SECRET=x")', collect, [])
+    .option('--method <verb>', 'HTTP method for the endpoint (default POST)')
     .option('--enabled', 'Enable the job immediately')
-    .action(async (name: string, schedule: string, opts: { project?: string; url?: string; enabled?: boolean }) => {
+    .action(async (name: string, schedule: string, opts: { project?: string; url?: string; header?: string[]; method?: string; enabled?: boolean }) => {
       const sdk = await loadSdk(ctx);
       const projectId = opts.project ?? die('No project ID (--project)');
       const parsed = parseCronSchedule(schedule);
       const validatedName = validateCronName(name);
       const endpoint = validateOptionalUrl(opts.url);
+      const httpHeaders = parseHeaders(opts.header);
       try {
         const j = (await sdk.cron.create(projectId, {
           name: validatedName,
           cronExpression: parsed.raw,
           endpoint,
+          ...(httpHeaders ? { httpHeaders } : {}),
+          ...(opts.method ? { httpMethod: opts.method } : {}),
           enabled: !!opts.enabled,
         })) as unknown as Record<string, unknown>;
         console.log(`✓ Created cron job ${String(j.id ?? '')}: ${String(j.name ?? '')} (${String(j.cronExpression ?? '')})`);
+        if (httpHeaders) console.log(`  ${httpHeaders.length} header(s) will be sent on each fire`);
       } catch (e) { die(`Create failed: ${(e as Error).message}`); }
     });
 
@@ -94,18 +124,28 @@ export function registerCronCommands(program: Command, ctx: CliContext): void {
     .option('-p, --project <id>', 'Project ID', cfg.currentProject ?? '')
     .option('--name <name>', 'New name')
     .option('--schedule <schedule>', 'New cron expression')
+    .option('--url <url>', 'New HTTP endpoint to invoke')
+    .option('-H, --header <K=V>', 'Header to send on each fire (repeatable); replaces the stored set', collect, [])
+    .option('--method <verb>', 'HTTP method for the endpoint')
     .option('--enabled <true|false>', 'Enable/disable')
-    .action(async (jobId: string, opts: { project?: string; name?: string; schedule?: string; enabled?: string }) => {
+    .action(async (jobId: string, opts: { project?: string; name?: string; schedule?: string; url?: string; header?: string[]; method?: string; enabled?: string }) => {
       const sdk = await loadSdk(ctx);
       const projectId = opts.project ?? die('No project ID (--project)');
       const data: Record<string, unknown> = {};
       if (opts.name) data.name = validateCronName(opts.name);
       if (opts.schedule) data.cronExpression = parseCronSchedule(opts.schedule).raw;
+      if (opts.url) data.endpoint = validateOptionalUrl(opts.url);
+      if (opts.header) {
+        const headers = parseHeaders(opts.header);
+        if (headers) data.httpHeaders = headers;
+      }
+      if (opts.method) data.httpMethod = opts.method;
       const enabled = parseEnabledFlag(opts.enabled);
       if (enabled !== undefined) data.enabled = enabled;
       try {
         await sdk.cron.update(projectId, jobId, data);
         console.log(`✓ Updated cron job ${jobId}`);
+        if (opts.header?.length) console.log(`  ${opts.header.length} header(s) set for each fire`);
       } catch (e) { die(`Update failed: ${(e as Error).message}`); }
     });
 
