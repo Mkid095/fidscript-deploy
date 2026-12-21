@@ -1,0 +1,595 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+<title>Registry Access Token — FIDScript</title>
+<style>
+  /* High-contrast palette. Foreground/background ratios meet WCAG AA. */
+  :root {
+    --bg:          #ffffff;
+    --bg-subtle:   #f4f5f7;
+    --bg-elevated: #ffffff;
+    --border:      #d0d4dc;
+    --border-strong: #98a0b0;
+    --text:        #11161d;
+    --text-muted:  #4a5260;
+    --text-subtle: #6a7280;
+    --accent:      #0a4d8c;
+    --accent-hover:#073d70;
+    --accent-text: #ffffff;
+    --success-bg:  #e7f5ea;
+    --success-bd:  #2e7d32;
+    --success-fg:  #0e3a14;
+    --error-bg:    #fdecec;
+    --error-bd:    #c62828;
+    --error-fg:    #5e0d0d;
+    --code-bg:     #f4f5f7;
+    --code-fg:     #11161d;
+    --shadow-sm:   0 1px 2px rgba(15, 22, 35, 0.06);
+    --shadow-md:   0 4px 12px rgba(15, 22, 35, 0.08);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg:          #0d1117;
+      --bg-subtle:   #161b22;
+      --bg-elevated: #1c2128;
+      --border:      #30363d;
+      --border-strong:#586069;
+      --text:        #e6edf3;
+      --text-muted:  #c1c8cf;
+      --text-subtle: #9ba3ad;
+      --accent:      #4493f8;
+      --accent-hover:#58a6ff;
+      --accent-text: #ffffff;
+      --success-bg:  #102215;
+      --success-bd:  #2e7d32;
+      --success-fg:  #b6e8bf;
+      --error-bg:    #2a0e0e;
+      --error-bd:    #c62828;
+      --error-fg:    #ffb4b4;
+      --code-bg:     #161b22;
+      --code-fg:     #e6edf3;
+      --shadow-sm:   0 1px 2px rgba(0, 0, 0, 0.4);
+      --shadow-md:   0 4px 12px rgba(0, 0, 0, 0.5);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-size: 15px; line-height: 1.5; color: var(--text);
+    background: var(--bg-subtle);
+    min-height: 100vh;
+  }
+  .page { max-width: 880px; margin: 0 auto; padding: 40px 20px 80px; }
+  header { border-bottom: 1px solid var(--border); padding-bottom: 20px; margin-bottom: 32px; }
+  .brand { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+  .brand-mark {
+    width: 32px; height: 32px; border-radius: 6px;
+    background: var(--accent); color: var(--accent-text);
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 700; font-size: 14px; letter-spacing: -0.02em;
+  }
+  h1 { font-size: 22px; font-weight: 600; margin: 0; letter-spacing: -0.01em; }
+  .subtitle { color: var(--text-muted); font-size: 14px; margin: 4px 0 0 0; }
+  .subtitle a { color: var(--accent); text-decoration: none; }
+  .subtitle a:hover { text-decoration: underline; }
+
+  .card {
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    box-shadow: var(--shadow-sm);
+    padding: 28px;
+    margin-bottom: 20px;
+  }
+  .step-label {
+    display: inline-block;
+    background: var(--bg-subtle);
+    color: var(--text-muted);
+    font-size: 12px; font-weight: 600; letter-spacing: 0.04em;
+    text-transform: uppercase;
+    padding: 4px 10px; border-radius: 4px;
+    margin-bottom: 12px;
+  }
+  h2 { font-size: 17px; font-weight: 600; margin: 0 0 4px 0; }
+  .helper { color: var(--text-muted); font-size: 14px; margin: 0 0 18px 0; }
+  label { display: block; font-weight: 500; font-size: 14px; margin: 18px 0 6px 0; }
+  input[type="text"], input[type="password"] {
+    width: 100%; padding: 10px 12px;
+    border: 1px solid var(--border-strong); border-radius: 6px;
+    background: var(--bg); color: var(--text); font-size: 15px; font-family: inherit;
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  input[type="text"]:focus, input[type="password"]:focus {
+    outline: 0; border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(10, 77, 140, 0.2);
+  }
+  button {
+    font-family: inherit; font-size: 14px; font-weight: 600;
+    border: 0; border-radius: 6px; cursor: pointer;
+    padding: 10px 18px;
+    transition: background 0.15s, color 0.15s, border-color 0.15s;
+  }
+  button.primary { background: var(--accent); color: var(--accent-text); }
+  button.primary:hover { background: var(--accent-hover); }
+  button.primary:disabled { background: var(--border-strong); cursor: not-allowed; }
+  button.secondary {
+    background: var(--bg-elevated); color: var(--text);
+    border: 1px solid var(--border-strong);
+  }
+  button.secondary:hover { background: var(--bg-subtle); }
+
+  .alert { padding: 12px 16px; border-radius: 6px; font-size: 14px; margin: 16px 0; border: 1px solid; }
+  .alert.error { background: var(--error-bg); color: var(--error-fg); border-color: var(--error-bd); }
+  .alert.success { background: var(--success-bg); color: var(--success-fg); border-color: var(--success-bd); }
+  .alert strong { font-weight: 600; }
+
+  .token-display { display: flex; gap: 8px; align-items: stretch; margin: 12px 0 4px 0; }
+  .token-value {
+    flex: 1; padding: 14px 16px; min-width: 0;
+    background: var(--code-bg); color: var(--code-fg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 13px; line-height: 1.45;
+    word-break: break-all; user-select: all;
+    white-space: pre-wrap;
+  }
+  .copy-btn { white-space: nowrap; min-width: 88px; }
+
+  .status-pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 10px; border-radius: 12px; font-size: 12.5px; font-weight: 500;
+    border: 1px solid;
+  }
+  .status-pill.ok    { background: var(--success-bg); color: var(--success-fg); border-color: var(--success-bd); }
+  .status-pill.error { background: var(--error-bg);   color: var(--error-fg);   border-color: var(--error-bd); }
+
+  .meta { display: flex; gap: 16px; flex-wrap: wrap; color: var(--text-muted); font-size: 13px; margin-top: 4px; }
+  .meta strong { color: var(--text); font-weight: 500; }
+  .meta code { background: var(--code-bg); color: var(--code-fg); padding: 1px 6px; border-radius: 3px; font-size: 12.5px; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+
+  .tabs {
+    display: flex; flex-wrap: wrap; gap: 4px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 24px;
+  }
+  .tab {
+    background: transparent; border: 0;
+    padding: 10px 14px; margin-bottom: -1px;
+    font-size: 14px; font-weight: 500; color: var(--text-muted);
+    border-bottom: 2px solid transparent;
+    border-radius: 6px 6px 0 0;
+  }
+  .tab:hover:not(.active) { color: var(--text); background: var(--bg-subtle); }
+  .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; }
+
+  .panel-section { margin-bottom: 24px; }
+  .panel-section:last-child { margin-bottom: 0; }
+  .panel-section h3 { font-size: 14px; font-weight: 600; margin: 0 0 6px 0; color: var(--text); }
+  .panel-section p { margin: 0 0 10px 0; color: var(--text-muted); font-size: 14px; }
+
+  .snippet {
+    display: flex; gap: 8px; align-items: flex-start;
+    background: var(--code-bg); color: var(--code-fg);
+    border: 1px solid var(--border); border-radius: 6px;
+    padding: 12px 14px; margin: 0 0 8px 0;
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 12.5px; line-height: 1.55;
+    white-space: pre-wrap; word-break: break-all;
+  }
+  .snippet code { user-select: all; }
+  .snippet .copy-mini {
+    flex: none; align-self: flex-start;
+    background: transparent; border: 1px solid var(--border-strong);
+    color: var(--text-muted); font-size: 11px; font-weight: 500;
+    padding: 3px 8px; border-radius: 4px; cursor: pointer;
+    font-family: inherit;
+  }
+  .snippet .copy-mini:hover { color: var(--text); background: var(--bg-subtle); }
+
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--border); }
+
+  ol.steps { padding-left: 20px; margin: 8px 0; color: var(--text-muted); font-size: 14px; }
+  ol.steps li { margin-bottom: 6px; }
+  ol.steps code, .inline-code { background: var(--code-bg); color: var(--code-fg); padding: 1px 6px; border-radius: 3px; font-size: 12.5px; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+
+  .spinner {
+    display: inline-block; width: 14px; height: 14px;
+    border: 2px solid currentColor; border-top-color: transparent;
+    border-radius: 50%; animation: spin 0.8s linear infinite;
+    vertical-align: middle; margin-right: 6px;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  @media (max-width: 640px) { .two-col { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+
+<div class="page">
+
+<header>
+  <div class="brand">
+    <div class="brand-mark">FS</div>
+    <h1>Registry Access Token</h1>
+  </div>
+  <p class="subtitle">
+    FIDScript Private Registry
+    &nbsp;&middot;&nbsp;
+    <a href="/">Package list</a>
+    &nbsp;&middot;&nbsp;
+    <a href="/-/static/reset">Forgot password</a>
+  </p>
+</header>
+
+<!-- ============== STEP 1: LOGIN ============== -->
+<section class="card" id="login-card">
+  <span class="step-label">Step 1 of 2</span>
+  <h2>Sign in</h2>
+  <p class="helper">
+    Enter your registry username and password. The token is shown <strong>once</strong> —
+    copy it straight away. If you work on the platform, the dashboard does this for you:
+    Settings &rarr; Integrations &rarr; Registry &rarr; <em>Link registry</em>.
+  </p>
+
+  <form id="login-form" autocomplete="on" novalidate>
+    <label for="username">Username</label>
+    <input type="text" id="username" name="username" required autocomplete="username" autofocus spellcheck="false"
+      placeholder="the registry name for your account — your email, with @ read as a dot">
+
+    <label for="password">Password</label>
+    <input type="password" id="password" name="password" required autocomplete="current-password">
+
+    <div id="login-error" class="alert error" style="display:none" role="alert"></div>
+
+    <button type="submit" id="submit-btn" class="primary">Get my token</button>
+  </form>
+</section>
+
+<!-- ============== STEP 2: TOKEN + USAGE ============== -->
+<section class="card" id="token-card" style="display:none">
+  <span class="step-label">Step 2 of 2</span>
+  <h2>Your access token</h2>
+  <p class="helper">
+    Click the token to select it, then copy. <strong>It is shown only once.</strong>
+    Losing it is not losing access: return here any time for a fresh one.
+  </p>
+
+  <div class="token-display">
+    <div class="token-value" id="token-value" tabindex="0"></div>
+    <button id="copy-btn" class="primary copy-btn" type="button">Copy</button>
+  </div>
+
+  <div class="meta" style="margin-top:12px">
+    <span>Logged in as <strong id="token-user"></strong></span>
+    <span id="verify-result"></span>
+  </div>
+
+  <div class="actions">
+    <button class="secondary" id="new-btn" type="button">Get a new token</button>
+    <button class="secondary" id="logout-btn" type="button">Done — close this tab</button>
+  </div>
+
+  <hr style="border:0; border-top:1px solid var(--border); margin: 28px 0;">
+
+  <h2 style="font-size:15px; margin-bottom:6px;">How to use this token</h2>
+  <p class="helper" style="margin-bottom:18px">
+    It authenticates <code>npm</code> against this registry — installing the platform's
+    packages and publishing your own. The platform's API keys (<span class="inline-code">fsk_…</span>)
+    are a different credential and are minted on the dashboard's Integrations screen.
+  </p>
+
+  <div class="tabs" role="tablist" aria-label="Integration method">
+    <button class="tab active" data-tab="cli" role="tab" type="button" aria-selected="true">FIDScript CLI</button>
+    <button class="tab" data-tab="npmrc" role="tab" type="button" aria-selected="false">.npmrc (npm / pnpm)</button>
+    <button class="tab" data-tab="env" role="tab" type="button" aria-selected="false">CI / environment</button>
+    <button class="tab" data-tab="mcp" role="tab" type="button" aria-selected="false">MCP (agents)</button>
+  </div>
+
+  <!-- CLI tab -->
+  <div class="tab-panel active" data-panel="cli" role="tabpanel">
+    <div class="panel-section">
+      <h3>1. Install the CLI from this registry</h3>
+      <p>The current build lives on the platform registry; the copy on public npm is older.</p>
+      <div class="snippet" id="snippet-cli-install"><code></code><button class="copy-mini" type="button">copy</button></div>
+    </div>
+    <div class="panel-section">
+      <h3>2. Point it at your platform, then link the registry</h3>
+      <p>
+        <span class="inline-code">fidscript registry link</span> mints this token through the platform,
+        stores it, and writes the npm routing and auth line for you.
+        A manually pasted token works the same way with <span class="inline-code">fidscript registry login --token</span>.
+      </p>
+      <div class="snippet" id="snippet-cli-commands"><code></code><button class="copy-mini" type="button">copy</button></div>
+    </div>
+    <div class="panel-section">
+      <h3>3. Keep it current</h3>
+      <div class="snippet" id="snippet-cli-update"><code></code><button class="copy-mini" type="button">copy</button></div>
+    </div>
+  </div>
+
+  <!-- npmrc tab -->
+  <div class="tab-panel" data-panel="npmrc" role="tabpanel">
+    <div class="panel-section">
+      <h3>1. The auth line + scope routing in <code>~/.npmrc</code></h3>
+      <p>The routing is safe to commit to a project — the secret is only the auth line, which stays on the machine.</p>
+      <div class="snippet" id="snippet-npmrc"><code></code><button class="copy-mini" type="button">copy</button></div>
+    </div>
+    <div class="panel-section">
+      <h3>2. Install and publish through the registry</h3>
+      <div class="snippet" id="snippet-npmrc-use"><code></code><button class="copy-mini" type="button">copy</button></div>
+    </div>
+    <div class="panel-section">
+      <h3>3. Verify it works</h3>
+      <div class="snippet" id="snippet-npmrc-test"><code></code><button class="copy-mini" type="button">copy</button></div>
+    </div>
+  </div>
+
+  <!-- CI / env tab -->
+  <div class="tab-panel" data-panel="env" role="tabpanel">
+    <div class="panel-section">
+      <h3>Environment variable (recommended for CI and shared machines)</h3>
+      <div class="snippet" id="snippet-env-bash"><code></code><button class="copy-mini" type="button">copy</button></div>
+    </div>
+    <div class="panel-section">
+      <h3>Add this <code>.npmrc</code> to your repo root</h3>
+      <p>Commit it — it has no secrets; the token comes in through <code>NPM_TOKEN</code> in CI.</p>
+      <div class="snippet" id="snippet-ci-npmrc"><code></code><button class="copy-mini" type="button">copy</button></div>
+    </div>
+    <div class="panel-section">
+      <h3>Where to set it</h3>
+      <ol class="steps">
+        <li><strong>GitHub Actions</strong>: Settings &rarr; Secrets and variables &rarr; Actions &rarr; New repository secret</li>
+        <li><strong>GitLab CI</strong>: Settings &rarr; CI/CD &rarr; Variables</li>
+        <li><strong>Vercel / Netlify</strong>: the environment variables panel of the project settings</li>
+      </ol>
+    </div>
+  </div>
+
+  <!-- MCP tab -->
+  <div class="tab-panel" data-panel="mcp" role="tabpanel">
+    <div class="panel-section">
+      <h3>The platform's MCP server</h3>
+      <p>
+        Agents reach the platform (deployments, databases, functions, email, …) through
+        <span class="inline-code">@fidscript-deploy/mcp-server</span> with a <strong>platform API key</strong>,
+        not the registry token. The registry token is for publishing the packages that MCP itself is built from.
+      </p>
+      <div class="snippet" id="snippet-mcp-install"><code></code><button class="copy-mini" type="button">copy</button></div>
+    </div>
+    <div class="panel-section">
+      <h3>Client configuration (Claude Desktop, Cursor, …)</h3>
+      <p>
+        <span class="inline-code">FIDSCRIPT_API_KEY</span> is a platform key from the dashboard's
+        Integrations screen, with <em>Usable with the MCP server</em> enabled.
+        <span class="inline-code">FIDSCRIPT_API_URL</span> is your platform's API address.
+      </p>
+      <div class="snippet" id="snippet-mcp-config"><code></code><button class="copy-mini" type="button">copy</button></div>
+    </div>
+  </div>
+
+</section>
+
+</div>
+
+<script>
+'use strict';
+
+const REGISTRY = location.origin;
+const REGISTRY_HOST = location.host;
+
+// The platform host: this registry is the platform's own (registry.<platform>),
+// so the API address is derivable — and when it is not, the page says the
+// value comes from the dashboard instead of guessing a hostname.
+const PLATFORM_HOST = REGISTRY_HOST.startsWith('registry.')
+  ? REGISTRY_HOST.slice('registry.'.length)
+  : null;
+const PLATFORM_API_URL = PLATFORM_HOST ? `https://${PLATFORM_HOST}` : null;
+
+function $(id) { return document.getElementById(id); }
+function setText(el, t) { el.textContent = t; }
+function show(el) { el.style.display = ''; }
+function hide(el) { el.style.display = 'none'; }
+
+// ---------- Tabs ----------
+document.querySelectorAll('.tab').forEach((tab) => {
+  tab.addEventListener('click', () => {
+    const target = tab.dataset.tab;
+    document.querySelectorAll('.tab').forEach((t) => {
+      const active = t === tab;
+      t.classList.toggle('active', active);
+      t.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.dataset.panel === target));
+  });
+});
+
+// ---------- Snippets ----------
+function buildSnippets(token) {
+  const scopeRouting = `@fidscript-deploy:registry=${REGISTRY}\n@fidscript:registry=${REGISTRY}`;
+  const authLine = `//${REGISTRY_HOST}/:_authToken=${token}`;
+
+  // FIDScript CLI
+  setText($('snippet-cli-install').querySelector('code'),
+    `npm i -g @fidscript-deploy/cli --registry ${REGISTRY}`);
+  const cliCommands = [
+    'fidscript configure        # where the platform lives + the current project',
+    PLATFORM_HOST
+      ? `fidscript login            # or: fidscript login <key>  (the API is at ${PLATFORM_API_URL})`
+      : 'fidscript login            # then name the platform API address',
+    'fidscript registry link      # mints the token through the platform and writes ~/.npmrc',
+  ];
+  setText($('snippet-cli-commands').querySelector('code'), cliCommands.join('\n'));
+  setText($('snippet-cli-update').querySelector('code'), 'fidscript update');
+
+  // .npmrc
+  setText($('snippet-npmrc').querySelector('code'), `${scopeRouting}\n${authLine}`);
+  setText($('snippet-npmrc-use').querySelector('code'),
+    `npm install @fidscript-deploy/sdk --registry ${REGISTRY}\nnpm publish --registry ${REGISTRY}    # from a package's own directory`);
+  setText($('snippet-npmrc-test').querySelector('code'),
+    `curl -sf -H "Authorization: Bearer ${token}" ${REGISTRY}/-/ping\n# Expected output: {}`);
+
+  // CI / env
+  setText($('snippet-env-bash').querySelector('code'),
+    `export NPM_TOKEN='${token}'\nexport NPM_CONFIG_REGISTRY=${REGISTRY}`);
+  setText($('snippet-ci-npmrc').querySelector('code'),
+    `@fidscript-deploy:registry=${REGISTRY}\n@fidscript:registry=${REGISTRY}\n//${REGISTRY_HOST}/:_authToken=\${NPM_TOKEN}`);
+
+  // MCP
+  setText($('snippet-mcp-install').querySelector('code'),
+    `npm i -g @fidscript-deploy/mcp-server --registry ${REGISTRY}`);
+  setText($('snippet-mcp-config').querySelector('code'), JSON.stringify({
+    mcpServers: {
+      fidscript: {
+        command: 'fidscript-mcp',
+        env: {
+          FIDSCRIPT_API_KEY: '<your platform key — Integrations screen, MCP enabled>',
+          ...(PLATFORM_API_URL ? { FIDSCRIPT_API_URL: PLATFORM_API_URL } : { FIDSCRIPT_API_URL: '<your platform API address — the dashboard host>' }),
+        },
+      },
+    },
+  }, null, 2));
+}
+
+// ---------- Show token + verify ----------
+function showToken(username, token) {
+  hide($('login-card'));
+  show($('token-card'));
+  setText($('token-user'), username);
+  setText($('token-value'), token);
+  buildSnippets(token);
+
+  $('verify-result').innerHTML = '<span class="status-pill">Verifying token&hellip;</span>';
+  fetch(REGISTRY + '/-/whoami', { headers: { 'Authorization': 'Bearer ' + token } })
+    .then((r) => r.status === 200 ? r.json() : Promise.reject(new Error('HTTP ' + r.status)))
+    .then((data) => {
+      $('verify-result').innerHTML =
+        '<span class="status-pill ok">Verified &mdash; authenticated as ' + data.username + '</span>';
+    })
+    .catch(() => {
+      $('verify-result').innerHTML =
+        '<span class="status-pill error">Verification failed. Try again or contact the admin.</span>';
+    });
+}
+
+function showLogin() {
+  show($('login-card'));
+  hide($('token-card'));
+}
+
+// ---------- Login form ----------
+$('login-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const username = $('username').value.trim();
+  const password = $('password').value;
+  const errEl = $('login-error');
+  hide(errEl);
+  const btn = $('submit-btn');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span>Signing in&hellip;';
+
+  try {
+    if (!username || !password) {
+      throw new Error('Please enter both a username and a password.');
+    }
+    const userUrl = REGISTRY + '/-/user/org.couchdb.user:' + encodeURIComponent(username);
+    // HTTP Basic Auth makes Verdaccio treat this PUT as a login.
+    const basic = btoa(username + ':' + password);
+    const resp = await fetch(userUrl, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Basic ' + basic,
+      },
+      body: JSON.stringify({ name: username, password: password }),
+    });
+    let data = {};
+    try { data = await resp.json(); } catch (e) {}
+
+    if (data && data.token) {
+      showToken(username, data.token);
+      return;
+    }
+    if (resp.status === 401) throw new Error('Username or password is incorrect.');
+    if (resp.status === 0 || resp.status === 502 || resp.status === 504) {
+      throw new Error('Cannot reach the registry. Try again or contact the admin.');
+    }
+    const err = (data && data.error) ? String(data.error) : ('HTTP ' + resp.status);
+    throw new Error(err);
+  } catch (err) {
+    setText(errEl, err.message);
+    show(errEl);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Get my token';
+  }
+});
+
+// ---------- Copy the token ----------
+$('copy-btn').addEventListener('click', async () => {
+  const token = $('token-value').textContent;
+  try {
+    await navigator.clipboard.writeText(token);
+    const btn = $('copy-btn');
+    const orig = btn.textContent;
+    btn.textContent = 'Copied';
+    btn.style.background = 'var(--success-bd)';
+    setTimeout(() => { btn.textContent = orig; btn.style.background = ''; }, 1500);
+  } catch (e) {
+    const r = document.createRange();
+    r.selectNode($('token-value'));
+    window.getSelection().removeAllRanges();
+    window.getSelection().addRange(r);
+    document.execCommand('copy');
+  }
+});
+
+$('token-value').addEventListener('click', () => {
+  const r = document.createRange();
+  r.selectNodeContents($('token-value'));
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(r);
+});
+
+// ---------- Per-snippet copy buttons ----------
+document.querySelectorAll('.snippet .copy-mini').forEach((btn) => {
+  btn.addEventListener('click', async () => {
+    const text = btn.parentElement.querySelector('code').textContent;
+    try {
+      await navigator.clipboard.writeText(text);
+      const orig = btn.textContent;
+      btn.textContent = 'copied';
+      setTimeout(() => { btn.textContent = orig; }, 1200);
+    } catch (e) { /* the value stays selectable on the page */ }
+  });
+});
+
+// ---------- New token / logout ----------
+$('new-btn').addEventListener('click', () => {
+  if (!confirm('Get a new token? The new one replaces the old one for future logins.')) return;
+  $('password').value = '';
+  showLogin();
+  $('password').focus();
+});
+
+$('logout-btn').addEventListener('click', () => {
+  if (confirm('Close this tab? For security, your token is only shown on this page.')) {
+    window.close();
+    setTimeout(() => { window.location.href = '/'; }, 100);
+  }
+});
+</script>
+
+</body>
+</html>

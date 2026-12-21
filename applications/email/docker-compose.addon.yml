@@ -1,0 +1,114 @@
+# The Email platform package — the self-hosted Stalwart mail server.
+#
+# This fragment is merged in by the installer (`fidscript-addons enable email`)
+# after the core compose, so `docker compose -f core -f email ... up` brings
+# the mail server up on an install where it is not already in the core.
+#
+# On a deployment where the mail server IS the core (the shipped layout), this
+# file merges onto the identical core definition and is a no-op — the same
+# image pin, the same config mount, the same secrets. Keeping the two in sync
+# is the package's contract: when the core Stalwart block changes, this one
+# changes with it.
+#
+# The mail server is what "every project connects the domain and sends its
+# codes from it" rides on. The API's auto-integration wires each project's
+# domain onto this server (DNS + DKIM/SPF/DMARC/MX + per-domain TLS) and
+# mints the project's default sending key; transactional mail flows through
+# it, never through a third party.
+#
+# The volume and file-secrets below are declared in the fragment as well so
+# the package is self-contained on an install whose core does not carry them;
+# on the shipped layout they merge onto identical core declarations (a
+# no-op).
+
+volumes:
+  fidscript_stalwart:
+    name: fidscript_stalwart
+
+secrets:
+  stalwart_admin_token:
+    file: ./secrets/stalwart_admin_token.txt
+  stalwart_credentials:
+    file: ./secrets/stalwart_credentials.txt
+
+services:
+  stalwart:
+    # Pinned to a specific version via STALWART_VERSION in .env.
+    # New installations get the newest stable; existing deployments stay pinned
+    # for reproducible rollbacks. Update STALWART_VERSION in .env and re-pull
+    # to upgrade: docker compose up -d stalwart
+    # v0.16.x includes JMAP-based management (Principal/set for role assignment)
+    # and database-keyed config (many former TOML keys now live in RocksDB).
+    image: stalwartlabs/stalwart:${STALWART_VERSION:-v0.16.10}
+    container_name: fidscript_stalwart
+    restart: unless-stopped
+    # Mail ports published to the host so external MTAs can deliver inbound
+    # (25) and users/clients can submit (465/587) and read mail (143/993).
+    # Without port 25 published, the MX record points at a closed port and
+    # no external mail arrives. The firewall (configure-firewall.sh) must
+    # also allow these — publishing alone is not enough.
+    # 143/587 are the STARTTLS faces (plain port + STARTTLS upgrade);
+    # 993/465 are the implicit-TLS faces. The listeners exist in Stalwart's
+    # registry (x:NetworkListener) for both; publishing is what reaches
+    # third-party clients.
+    ports:
+      - "25:25"     # SMTP  — inbound MX (server-to-server delivery)
+      - "143:143"   # IMAP  — STARTTLS
+      - "587:587"   # SMTP  — submission, STARTTLS
+      - "465:465"   # SMTPS — implicit-TLS submission
+      - "993:993"   # IMAPS — implicit-TLS
+      - "127.0.0.1:8090:8080"  # Admin UI / JMAP (local only; routed via Traefik)
+      - "127.0.0.1:8091:8080"  # Traefik → stalwart via host loopback
+    # Stalwart v0.16 reads a bootstrap config.json that contains ONLY the
+    # data-store location. Every other setting — listeners, hostname,
+    # directory, authentication, DKIM — lives in the data store and is
+    # managed through the JMAP management API by the platform's
+    # email-bootstrap service.
+    #
+    # create_host_path: false makes Compose fail loudly if the config file
+    # is missing, instead of silently creating a directory in its place.
+    environment:
+      # Bootstrap mode recovery admin — use the token from secrets as password.
+      # Format: username:password (password is the raw token, not hashed).
+      - STALWART_RECOVERY_ADMIN=${STALWART_RECOVERY_ADMIN}
+    volumes:
+      - type: bind
+        source: ../config/stalwart/config.json
+        target: /etc/stalwart/config.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - fidscript_stalwart:/var/lib/stalwart
+      - ./secrets/stalwart_admin_token.txt:/run/secrets/stalwart_admin_token:ro
+      - ./secrets/stalwart_credentials.txt:/run/secrets/stalwart_credentials:ro
+    networks:
+      # fidscript-deployment: primary network for SMTP/IMAP/JMAP services
+      # reachable from other core services.
+      # fidscript-mail: dedicated network for Traefik → Stalwart HTTP.
+      # Static IP ensures Docker DNS always resolves to the fidscript-mail
+      # address (10.0.8.2), not the fidscript-deployment address.
+      fidscript-deployment:
+      fidscript-mail:
+        ipv4_address: 10.0.8.2
+    # NOTE: no depends_on — Stalwart uses RocksDB on its own volume
+    # and doesn't need postgres.
+    healthcheck:
+      # The Stalwart image is intentionally minimal: no curl, no
+      # wget, no nc. The only way to do an in-container check is
+      # bash's /dev/tcp. We open a TCP connection to the JMAP HTTP
+      # port (8080), close it, and exit 0 if the open succeeded.
+      test:
+        - "CMD-SHELL"
+        - "timeout 2 bash -c 'exec 3<>/dev/tcp/localhost/8080' >/dev/null 2>&1 || exit 1"
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    secrets:
+      - stalwart_admin_token
+      - stalwart_credentials
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'

@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Reset Registry Password — FIDScript</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { color-scheme: light dark; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    max-width: 720px; margin: 40px auto; padding: 0 20px;
+    color: #222; line-height: 1.5;
+  }
+  @media (prefers-color-scheme: dark) {
+    body { color: #eaeaea; background: #1a1a1a; }
+    input, code, .token-box { background: #2a2a2a !important; color: #eaeaea !important; border-color: #444 !important; }
+    a { color: #6cb6ff; }
+  }
+  h1 { font-size: 1.6em; margin-bottom: 0.2em; }
+  p.sub { color: #777; margin-top: 0; }
+  .card { border: 1px solid #ddd; border-radius: 8px; padding: 24px; margin-top: 24px; background: #fff; }
+  @media (prefers-color-scheme: dark) { .card { background: #242424; border-color: #444; } }
+  label { display: block; font-weight: 600; margin-top: 16px; }
+  input {
+    width: 100%; padding: 10px; border: 1px solid #ccc; border-radius: 4px;
+    box-sizing: border-box; font-size: 14px; margin-top: 4px;
+    font-family: inherit;
+  }
+  button {
+    margin-top: 20px; padding: 10px 20px; border: 0; border-radius: 4px;
+    background: #0a4d8c; color: white; font-weight: 600; font-size: 14px;
+    cursor: pointer;
+  }
+  button:hover { background: #073d70; }
+  button:disabled { background: #aaa; cursor: not-allowed; }
+  .status { padding: 10px; border-radius: 4px; margin-top: 16px; }
+  .status.error { background: #fee; color: #c00; border: 1px solid #fcc; }
+  .status.success { background: #efe; color: #060; border: 1px solid #cfc; }
+  .status.info { background: #eef; color: #006; border: 1px solid #ccf; }
+  code { background: #f0f0f0; padding: 2px 6px; border-radius: 3px; font-size: 12px; }
+  a { color: #0a4d8c; }
+  hr { border: 0; border-top: 1px solid #eee; margin: 24px 0; }
+  small { color: #888; }
+  .token-box {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px; padding: 12px; border: 1px dashed #aaa;
+    background: #f5f5f5; border-radius: 4px; word-break: break-all; user-select: all;
+  }
+  .actions { display: flex; gap: 12px; margin-top: 16px; flex-wrap: wrap; }
+  .actions button { margin-top: 0; padding: 8px 14px; font-size: 13px; }
+</style>
+</head>
+<body>
+
+<h1>Reset Your Registry Password</h1>
+<p class="sub">FIDScript Private Registry &middot; <a href="/-/static/token">back to token page</a></p>
+
+<div class="card">
+  <p>Forgot your registry password? Enter your username and we'll reset it to a new random password, show you the new password <strong>once</strong>, and log you in to get your token.</p>
+  <p><small>This works because the registry admin can reset any user's password. After you get in, change your password with <code>npm adduser --registry=<span id="reg1"></span></code>.</small></p>
+
+  <form id="reset-form">
+    <label>Username
+      <input type="text" id="username" required autocomplete="username" autofocus
+        placeholder="your registry name — the email, with @ read as a dot">
+    </label>
+    <button type="submit" id="submit-btn">Reset My Password</button>
+  </form>
+
+  <div id="status"></div>
+</div>
+
+<div class="card" id="result-card" style="display:none">
+  <h2 style="margin-top:0">Your new password + token</h2>
+  <p>For <code id="result-user"></code>:</p>
+
+  <h3>New temporary password</h3>
+  <div class="token-box" id="new-pass"></div>
+  <small>You'll need this to log in next time. Change it with <code>npm adduser</code> after you log in.</small>
+
+  <h3>New npm token (paste into .npmrc)</h3>
+  <div class="token-box" id="new-token"></div>
+  <p><small>Or set as env var: <code id="new-token-env"></code></small></p>
+
+  <div class="actions">
+    <button id="copy-pass">Copy Password</button>
+    <button id="copy-token">Copy Token</button>
+  </div>
+
+  <hr>
+  <h3>How to use</h3>
+  <ol>
+    <li>Copy the token above</li>
+    <li>Paste it into your <code>.npmrc</code> (or your project's):
+      <div class="token-box" id="snippet-npmrc"></div>
+    </li>
+    <li>Or set the env var: <div class="token-box" id="snippet-env"></div></li>
+    <li>When you want to change the password: <code>npm adduser --registry=<span id="reg2"></span></code></li>
+  </ol>
+</div>
+
+<script>
+const REGISTRY = location.origin;
+const REGISTRY_HOST = location.host;
+
+// The snippets name this registry — whatever host served the page — so they
+// stay true on every deployment of the platform, not just this one.
+document.getElementById('reg1').textContent = REGISTRY;
+document.getElementById('reg2').textContent = REGISTRY;
+
+function setStatus(msg, type) {
+  const s = document.getElementById('status');
+  s.className = 'status ' + (type || 'info');
+  s.textContent = msg;
+  s.style.display = msg ? 'block' : 'none';
+}
+
+function randomPassword() {
+  const arr = new Uint8Array(18);
+  crypto.getRandomValues(arr);
+  return 'Tmp-' + Array.from(arr).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function callAdminReset(username, newPassword) {
+  // Server-side endpoint: POST /-/admin/reset-password
+  // This runs on the VPS (not in the browser) and uses the admin token
+  // to call Verdaccio's user-update API on behalf of the user.
+  const resp = await fetch('/-/admin/reset-password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: username, new_password: newPassword })
+  });
+  const data = await resp.json();
+  if (!resp.ok) throw new Error(data.error || ('HTTP ' + resp.status));
+  return data;
+}
+
+document.getElementById('reset-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const username = document.getElementById('username').value.trim();
+  if (!username) return;
+  const btn = document.getElementById('submit-btn');
+  btn.disabled = true;
+  btn.textContent = 'Working...';
+  setStatus('Generating new password and getting your token...', 'info');
+
+  try {
+    const newPass = randomPassword();
+    const data = await callAdminReset(username, newPass);
+    if (!data.token) throw new Error('Reset succeeded but no token was returned.');
+
+    document.getElementById('reset-form').closest('.card').style.display = 'none';
+    const card = document.getElementById('result-card');
+    card.style.display = 'block';
+    document.getElementById('result-user').textContent = username;
+    document.getElementById('new-pass').textContent = newPass;
+    document.getElementById('new-token').textContent = data.token;
+    document.getElementById('new-token-env').textContent = 'export NPM_TOKEN=' + data.token;
+    document.getElementById('snippet-npmrc').textContent =
+      '@fidscript-deploy:registry=' + REGISTRY + '\n@fidscript:registry=' + REGISTRY + '\n//' + REGISTRY_HOST + '/:_authToken=' + data.token;
+    document.getElementById('snippet-env').textContent =
+      'export NPM_TOKEN=' + data.token + '\nexport NPM_CONFIG_REGISTRY=' + REGISTRY;
+  } catch (err) {
+    setStatus('❌ ' + err.message, 'error');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Reset My Password';
+  }
+});
+
+document.getElementById('copy-pass').addEventListener('click', () => {
+  navigator.clipboard.writeText(document.getElementById('new-pass').textContent);
+});
+document.getElementById('copy-token').addEventListener('click', () => {
+  navigator.clipboard.writeText(document.getElementById('new-token').textContent);
+});
+</script>
+
+</body>
+</html>
