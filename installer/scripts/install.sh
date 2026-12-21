@@ -23,7 +23,7 @@
 #
 set -Eeuo pipefail
 
-INSTALLER_VERSION="2.1.0"
+INSTALLER_VERSION="2.2.0"
 REPO_URL="${FIDSCRIPT_REPO:-https://github.com/Mkid095/fidscript-deploy.git}"
 REPO_DIR="/opt/fidscript-deploy"
 INSTALL_DIR="/opt/fidscript"
@@ -35,6 +35,12 @@ INSTALL_DIR="/opt/fidscript"
 COMPOSE_DIR="${REPO_DIR}/installer/docker"
 SECRETS_DIR="${COMPOSE_DIR}/secrets"
 SCRIPT_BRANCH="${SCRIPT_BRANCH:-main}"
+# P0-6 release pinning: when FIDSCRIPT_TAG is set (e.g. v1.0.0) the installer
+# clones THAT release tag instead of the moving tip of ${SCRIPT_BRANCH}. This
+# is what "install a tested release, not whatever main is right now" means,
+# and what `fidscript update` discovers from the release channel. Empty (the
+# default) preserves the previous behavior: track ${SCRIPT_BRANCH}.
+FIDSCRIPT_TAG="${FIDSCRIPT_TAG:-}"
 
 # ─── Colour helpers ────────────────────────────────────────────────────────────
 RED='\033[0;31m';   GRN='\033[0;32m';   YEL='\033[1;33m'
@@ -181,7 +187,19 @@ docker network create fidscript-app 2>/dev/null || true
 # ─── 5. Clone or pull repo ────────────────────────────────────────────────────
 title "5 — Repository"
 
-if [[ -d "${REPO_DIR}/.git" ]]; then
+if [[ -n "${FIDSCRIPT_TAG}" ]]; then
+  # P0-6: pinned release. A tag is not a branch — fetch it and check it out
+  # detached so the install is exactly the tested release, not moving main.
+  if [[ -d "${REPO_DIR}/.git" ]]; then
+    info "Repo present at ${REPO_DIR} — pinning to release tag ${FIDSCRIPT_TAG}"
+    cd "${REPO_DIR}" && git fetch --tags origin && git checkout --detach "${FIDSCRIPT_TAG}" \
+      || warn "Could not pin ${FIDSCRIPT_TAG} — continuing with existing checkout"
+  else
+    info "Cloning ${REPO_URL} (release tag ${FIDSCRIPT_TAG}) to ${REPO_DIR}..."
+    git clone --depth 1 --branch "${FIDSCRIPT_TAG}" "${REPO_URL}" "${REPO_DIR}"
+  fi
+  info "Pinned to ${FIDSCRIPT_TAG}"
+elif [[ -d "${REPO_DIR}/.git" ]]; then
   info "Repo already present at ${REPO_DIR}"
   info "Pulling latest ${SCRIPT_BRANCH}..."
   cd "${REPO_DIR}" && git fetch origin "${SCRIPT_BRANCH}" && \
@@ -350,6 +368,10 @@ AUTO_SSL=false
 SERVER_IP=${PUBLIC_IP:-}
 PLATFORM_DOMAIN=
 PLATFORM_MAIL_HOST=mail.${PUBLIC_IP:-localhost}
+# The platform's company sender — the From every project mail rides on until
+# the project's own domain is live (the email auto-integration's fallback).
+# Interpolated by the api compose block as ${SMTP_FROM:-noreply@fidscript.com}.
+SMTP_FROM=${SMTP_FROM:-noreply@fidscript.com}
 SMTP_SUBMISSION_USER=${SMTP_SUBMISSION_USER}
 SMTP_SUBMISSION_PASS=${SMTP_SUBMISSION_PASS}
 POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
@@ -610,7 +632,8 @@ echo -e "    docker compose -f ${COMPOSE_DIR}/docker-compose.yml restart"
 echo
 echo -e "  Install dir:  ${INSTALL_DIR}"
 echo -e "  Repo dir:     ${REPO_DIR}"
-echo -e "  Version:      ${INSTALLER_VERSION}"
+echo -e "  Installer:    ${INSTALLER_VERSION}"
+echo -e "  Release:      ${FIDSCRIPT_TAG:-branch ${SCRIPT_BRANCH}}  (platform $(cat "${REPO_DIR}/VERSION" 2>/dev/null || echo 'dev'))"
 echo
 echo -e "${BOLD}${GRN}═══════════════════════════════════════════════════════════════${NC}"
 echo

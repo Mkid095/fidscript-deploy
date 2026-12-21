@@ -1,0 +1,61 @@
+# P0-6 / M6-lite — release channel.
+#
+# A release is a pinned git tag of the source tree (install is a
+# `git clone --branch <tag>` — see install.sh FIDSCRIPT_TAG). This workflow
+# turns a tag into a discoverable, checksummed GitHub Release:
+#   - a tarball of the source (minus build/secret noise) for verification
+#     and for non-git installs,
+#   - SHA-256 checksums,
+#   - the VERSION + release notes.
+# `fidscript update` reads these tags/releases to offer "new platform
+# version available: vX.Y.Z" — it does not itself rewrite the install.
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (full history so the tag resolves)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+
+      - name: Read version
+        id: ver
+        run: |
+          V="$(tr -d '[:space:]' < VERSION)"
+          echo "version=${V}" >> "$GITHUB_OUTPUT"
+          echo "Publishing platform release v${V}"
+
+      - name: Assemble source tarball
+        id: pkg
+        run: |
+          V="${{ steps.ver.outputs.version }}"
+          out="fidscript-deploy-v${V}"
+          tar --exclude='.git' --exclude='node_modules' --exclude='dist' \
+              --exclude='.next' --exclude='apps/webmail/.next' \
+              --exclude='installer/docker/secrets' \
+              -czf "${out}.tar.gz" .
+          sha256sum "${out}.tar.gz" > "${out}.tar.gz.sha256"
+          echo "tarball=${out}.tar.gz" >> "$GITHUB_OUTPUT"
+          echo "sha=${out}.tar.gz.sha256" >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          generate_release_notes: true
+          files: |
+            ${{ steps.pkg.outputs.tarball }}
+            ${{ steps.pkg.outputs.sha }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
