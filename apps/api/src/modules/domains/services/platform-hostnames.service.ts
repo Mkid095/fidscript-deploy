@@ -61,13 +61,20 @@ export class PlatformHostnamesService {
   }
 
   /**
-   * The retired second-generation host `{slug}.deploy.fidscript.com`,
-   * for the 308 that keeps old links alive while the first-level name
-   * becomes the answer. Returns null when the project zone IS the
-   * second-generation one (a self-redirect would loop).
+   * The retired second-generation host `{slug}.deploy.{zone}`, for the 308
+   * that keeps old links alive while the first-level name becomes the
+   * answer. The legacy zone is configurable (`LEGACY_DEPLOY_ZONE`) and
+   * defaults to the platform's own domain, so a foreign install never
+   * hardcodes fidscript.com — it redirects from its OWN retired zone (or,
+   * when that zone equals the project zone, from nothing: a self-redirect
+   * would loop, so null).
    */
   legacyDeployHost(slug: string): string | null {
-    const host = `${slug}.deploy.fidscript.com`;
+    const zone = this.config.get<string>(
+      'LEGACY_DEPLOY_ZONE',
+      this.platformDomain,
+    );
+    const host = `${slug}.deploy.${zone}`;
     return host === this.defaultHost(slug) ? null : host;
   }
 

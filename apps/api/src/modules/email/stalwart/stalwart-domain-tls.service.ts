@@ -19,13 +19,22 @@
  */
 import * as fs from 'fs';
 import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { StalwartJmapService } from './stalwart-core.service';
 
 @Injectable()
 export class StalwartDomainTlsService {
   private readonly logger = new Logger(StalwartDomainTlsService.name);
 
-  constructor(private readonly jmap: StalwartJmapService) {}
+  constructor(
+    private readonly jmap: StalwartJmapService,
+    private readonly config: ConfigService,
+  ) {}
+
+  /** The platform's own domain the ACME account's renewal/notice mail goes to. */
+  private get adminDomain(): string {
+    return this.config.get<string>('PLATFORM_DOMAIN', 'fidscript.com');
+  }
 
   /**
    * The platform-level provider pair: the Let's Encrypt ACME account
@@ -57,7 +66,9 @@ export class StalwartDomainTlsService {
                 challengeType: 'Dns01',
                 // Stalwart registers the ACME account itself on creation;
                 // the contact map is a key-set (value true), not a list.
-                contact: { 'mailto:admin@fidscript.com': true },
+                // The notice address is on the platform's OWN domain, not a
+                // hardcoded one — a foreign install gets its own.
+                contact: { [`mailto:admin@${this.adminDomain}`]: true },
                 directory: 'https://acme-v02.api.letsencrypt.org/directory',
                 renewBefore: 'R23',
               },
