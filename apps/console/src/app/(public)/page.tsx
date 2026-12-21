@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation';
 
-import { sessionUser } from '@/lib/api/platform';
+import { getPlatformDomain, sessionUser } from '@/lib/api/platform';
 import { NewLanding } from '@/components/landing/new-landing';
 
 /**
@@ -10,10 +10,15 @@ import { NewLanding } from '@/components/landing/new-landing';
  * once — and it is the way in. An operator who is **already signed in** has
  * no business on a marketing page: they are in the platform, and the
  * platform's front door is the overview.
+ *
+ * The install line is domain-driven: this instance's own platform domain is
+ * passed down so a self-hosted install points at ITS OWN installer rather
+ * than fidscript.com — the platform is not dependent on that domain.
  */
 export default async function LandingPage() {
   const user = await sessionUser();
   if (user) redirect('/overview');
 
-  return <NewLanding />;
+  const domain = await getPlatformDomain().catch(() => null);
+  return <NewLanding platformDomain={domain} />;
 }

@@ -162,7 +162,15 @@ function docLead(page: DocPage): string {
   return first?.paragraphs?.[0] ?? page.description;
 }
 
-export function NewLanding() {
+export function NewLanding({
+  platformDomain,
+}: {
+  platformDomain?: string | null;
+}) {
+  // The install line + preview hostnames hang off this instance's OWN
+  // platform domain (not fidscript.com) — the platform is domain-independent.
+  // fidscript.com is only the fallback when the domain can't be read.
+  const host = platformDomain ?? 'fidscript.com';
   const [osTab, setOsTab] = React.useState<'ubuntu' | 'debian' | 'docker'>(
     'ubuntu',
   );
@@ -186,10 +194,10 @@ export function NewLanding() {
 
   const installCmd =
     osTab === 'ubuntu'
-      ? 'curl -sSL https://fidscript.com/install.sh | bash'
+      ? `curl -sSL https://${host}/install.sh | bash`
       : osTab === 'debian'
-        ? 'curl -sSL https://fidscript.com/install.sh | bash -s -- --debian'
-        : 'docker compose -f https://fidscript.com/compose.yml up -d';
+        ? `curl -sSL https://${host}/install.sh | bash -s -- --debian`
+        : `docker compose -f https://${host}/compose.yml up -d`;
 
   const copyInstallCmd = () => {
     void navigator.clipboard?.writeText(installCmd);
@@ -358,7 +366,7 @@ export function NewLanding() {
               <div className="overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900/50">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 px-5 py-3.5 dark:border-zinc-800">
                   <div className="font-mono text-xs text-zinc-500 dark:text-zinc-400">
-                    fidscript-host-01 · fidscript.com
+                    fidscript-host-01 · {host}
                   </div>
                   <div className="flex items-center gap-1 rounded-lg border border-zinc-200 bg-zinc-100 p-0.5 dark:border-zinc-800 dark:bg-zinc-900">
                     {(
@@ -503,7 +511,7 @@ export function NewLanding() {
                 sub: 'Install time under 4 minutes on Ubuntu or Debian',
               },
               {
-                metric: '7 core engines',
+                metric: '6 core engines',
                 sub: 'Installed once at the platform layer, shared cleanly',
               },
               {
