@@ -44,6 +44,7 @@ import { die, loadSdk } from '../commands/cli-runtime-helpers';
 import { addLoginCommand } from '../commands/login';
 import { addConfigureCommand } from '../commands/configure';
 import { addGuideCommand } from '../commands/guide';
+import { apiUrlFor } from '../url';
 import { registerWhatsappCommands } from '../commands/whatsapp';
 import { registerSkillCommands } from '../commands/skill';
 import { registerRegistryAccountCommands } from '../commands/registry-account';
@@ -57,11 +58,18 @@ import { registerDomainsCommands } from '../commands/domains';
 import { registerStorageCommands } from '../commands/storage';
 import { registerQueuesCommands } from '../commands/queues';
 import { registerEnvCommands } from '../commands/env';
+import { registerMembersCommands } from '../commands/members';
 import { registerProjectsCommands } from '../commands/projects';
 import { registerDeploymentsCommands } from '../commands/deployments';
+import { registerGithubCommands } from '../commands/github';
+import { registerObservabilityCommands } from '../commands/observability';
+import { registerMonitoringCommands } from '../commands/monitoring';
+import { registerApplicationsCommands } from '../commands/applications';
 import { registerEmailCommands } from '../commands/email';
 import { addInitCommand } from '../commands/init';
 import { addLogsCommand } from '../commands/logs';
+import { addUpdateCommand } from '../commands/update';
+import { registerDoctorCommands } from '../commands/doctor';
 
 function getApiKey(): string | undefined {
   return resolveApiKey(loadCredentials());
@@ -84,32 +92,94 @@ async function run(argv: string[]): Promise<void> {
   // `fidscript login <key>` stores a token the dashboard made.
   addLoginCommand(program, { apiUrl: cfg.apiUrl });
 
-  // logout
-  program.command('logout').description('Remove stored credentials').action(() => {
-    ensureDir();
-    writeFileSync(CREDENTIALS_FILE, JSON.stringify({}), 'utf8');
-    chmodSync(CREDENTIALS_FILE, 0o600);
-    console.log('Logged out.');
-  });
+  // logout — the device face of login, run in reverse: the keys this CLI
+  // minted (the ones that remember their id) are revoked server-side while
+  // they still can, and then everything local is cleared. A raw key pasted
+  // by hand has no id; its revocation stays a dashboard act, and the
+  // message says so.
+  program
+    .command('logout')
+    .description('Revoke this device\'s keys on the platform, then remove stored credentials')
+    .action(async () => {
+      const creds = loadCredentials();
+      const keyIds = creds.keyIds ?? {};
+      const names = Object.keys(creds.keys ?? {});
+      const revocable = names.filter((name) => keyIds[name]);
+      const kept = names.filter((name) => !keyIds[name]);
+      // The address, resolved not read raw: env → saved config → registry
+      // the install was routed to. A bare domain in config.json would be
+      // an "Invalid URL" at request time; the resolver normalizes it.
+      const apiUrl = apiUrlFor();
 
-  // whoami
+      if (revocable.length > 0) {
+        const { FidscriptClient } = await import('@fidscript-deploy/sdk');
+        for (const name of revocable) {
+          const client = new FidscriptClient({
+            apiKey: creds.keys![name],
+            baseURL: apiUrl,
+          });
+          const result = await client
+            .delete<{ success: boolean }>(`/api/v1/auth/api-keys/${keyIds[name]}`)
+            .catch((e) => ({ success: false, error: (e as Error).message }));
+          if (result.success) {
+            console.log(`  ✓ revoked ${name} on the platform`);
+          } else {
+            console.log(
+              `  · ${name}: could not revoke (${String((result as { error?: string }).error ?? 'unknown')}) — it is cleared locally only; revoke it in the dashboard if it was a real key.`,
+            );
+          }
+        }
+      }
+      if (kept.length > 0) {
+        console.log(
+          `  · ${kept.join(', ')}: cleared locally only — a key minted elsewhere is revoked from the dashboard's keys list.`,
+        );
+      }
+      ensureDir();
+      writeFileSync(CREDENTIALS_FILE, JSON.stringify({}), 'utf8');
+      chmodSync(CREDENTIALS_FILE, 0o600);
+      console.log('Logged out.');
+    });
+
+  // whoami — the identity block, from the platform: who the key acts as,
+  // what it reaches, and where the CLI is pointed. Nothing here is a
+  // local guess.
   program.command('whoami').description('Show current identity and project memberships').action(async () => {
     const cfgInner = loadConfig();
     const ctx = { apiUrl: cfgInner.apiUrl, getApiKey, loadConfig };
     const apiKey = ctx.getApiKey();
     if (apiKey) {
-      console.log(`Authenticated via API key`);
-      const sdk = await loadSdk(ctx);
+      // The address is resolved, not read raw: env → saved config → the
+      // registry the install was routed to. A bare domain in config.json
+      // would otherwise be an "Invalid URL" at request time.
+      const api = apiUrlFor();
+      const { FidscriptClient } = await import('@fidscript-deploy/sdk');
+      const client = new FidscriptClient({ apiKey, baseURL: api });
       try {
-        const res = await sdk.projects.list() as any;
-        const projects: any[] = res?.projects ?? [];
+        const me = await client.get<{ user?: { name?: string; email?: string; role?: string } }>(
+          '/api/v1/auth/me',
+        );
+        const user = me.user ?? (me as unknown as { name?: string; email?: string; role?: string });
+        console.log('FIDScript Account');
+        console.log('');
+        if (user.name) console.log(`  User:     ${user.name}`);
+        if (user.email) console.log(`  Email:    ${user.email}`);
+        if (user.role) console.log(`  Role:     ${user.role}`);
+        console.log(`  Status:   Authenticated (API key)`);
+        console.log(`  API:      ${api}`);
+        const res = (await client.get<{ projects?: Array<{ name: string; role?: string; id: string }> }>(
+          '/api/v1/projects',
+        ).catch(() => ({ projects: [] }))) as {
+          projects?: Array<{ name: string; role?: string; id: string }>;
+        };
+        const projects = res.projects ?? [];
         if (projects.length > 0) {
-          console.log(`Projects (${projects.length}):`);
+          console.log(`  Workspaces (${projects.length}):`);
           for (const p of projects) {
-            console.log(`  - ${p.name} (${p.role ?? 'member'}) [${p.id}]`);
+            console.log(`    - ${p.name} (${p.role ?? 'member'})`);
           }
         } else {
-          console.log(`No project memberships found.`);
+          console.log('  No project memberships found.');
         }
       } catch (e) {
         die(`Authentication failed: ${(e as Error).message}`);
@@ -130,6 +200,7 @@ async function run(argv: string[]): Promise<void> {
   // Top-level single commands (extracted to keep entry under 150L)
   addInitCommand(program, ctx);
   addLogsCommand(program, ctx);
+  addUpdateCommand(program);
 
   // The operator story: configure where, log in once, and read the guide.
   addConfigureCommand(program, { apiUrl: cfg.apiUrl });
@@ -146,6 +217,11 @@ async function run(argv: string[]): Promise<void> {
   registerEnvCommands(program, ctx);
   registerProjectsCommands(program, ctx);
   registerDeploymentsCommands(program, ctx);
+  registerGithubCommands(program, ctx);
+  registerObservabilityCommands(program, ctx);
+  registerMonitoringCommands(program, ctx);
+  registerDoctorCommands(program);
+  registerApplicationsCommands(program, ctx);
   registerEmailCommands(program, ctx);
   registerInstantCommands(program, ctx);
   registerWhatsappCommands(program, ctx);
