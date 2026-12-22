@@ -23,6 +23,9 @@ export class StorageService {
   deleteBucket(userId: string, projectId: string, bucketId: string) {
     return this.buckets.deleteBucket(userId, projectId, bucketId);
   }
+  setBucketPublic(userId: string, projectId: string, bucketId: string, isPublic: boolean) {
+    return this.buckets.setBucketPublic(userId, projectId, bucketId, isPublic);
+  }
 
   // Files
   uploadFile(userId: string, projectId: string, bucketId: string, key: string, originalName: string, mimeType: string, data: Buffer) {

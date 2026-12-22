@@ -62,6 +62,21 @@ export class StorageController {
     return this.storageService.deleteBucket(user.userId, projectId, bucketId);
   }
 
+  @Post('buckets/:bucketId/public')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Grant or revoke anonymous (public) read on a bucket. Sets/clears the object-store public-read policy so isPublic actually holds.',
+  })
+  async setBucketPublic(
+    @Req() req: Request,
+    @Param('projectId') projectId: string,
+    @Param('bucketId') bucketId: string,
+    @Body() body: { isPublic: boolean },
+  ) {
+    const user = req.user as { userId: string };
+    return this.storageService.setBucketPublic(user.userId, projectId, bucketId, body.isPublic);
+  }
+
   // ── Files ────────────────────────────────────────────────
 
   @Get('buckets/:bucketId/files')

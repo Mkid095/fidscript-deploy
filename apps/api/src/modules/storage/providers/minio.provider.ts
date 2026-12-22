@@ -10,6 +10,9 @@ export class MinioProvider implements StorageProvider, OnModuleInit {
   private client: any = null;
   private internalEndpoint = '';
   private externalEndpoint = '';
+  private accessKey = '';
+  private secretKey = '';
+  private region?: string;
 
   constructor(
     private configService: ConfigService,
@@ -17,6 +20,9 @@ export class MinioProvider implements StorageProvider, OnModuleInit {
   ) {
     this.internalEndpoint = this.configService.get<string>('MINIO_ENDPOINT', 'minio:9000');
     this.externalEndpoint = this.configService.get<string>('MINIO_EXTERNAL_ENDPOINT', this.internalEndpoint);
+    this.accessKey = this.configService.get<string>('MINIO_ACCESS_KEY', 'minioadmin');
+    this.secretKey = this.configService.get<string>('MINIO_SECRET_KEY', 'minioadmin');
+    this.region = this.configService.get<string>('MINIO_REGION');
   }
 
   onModuleInit() {
@@ -26,8 +32,9 @@ export class MinioProvider implements StorageProvider, OnModuleInit {
         endPoint: host,
         port: parseInt(port),
         useSSL: false,
-        accessKey: this.configService.get<string>('MINIO_ACCESS_KEY', 'minioadmin'),
-        secretKey: this.configService.get<string>('MINIO_SECRET_KEY', 'minioadmin'),
+        accessKey: this.accessKey,
+        secretKey: this.secretKey,
+        ...(this.region ? { region: this.region } : {}),
       });
       this.logger.log(`MinIO client initialized for ${this.internalEndpoint}`);
     }).catch(err => { this.logger.warn('MinIO client init failed: ' + err.message); });
@@ -120,9 +127,79 @@ export class MinioProvider implements StorageProvider, OnModuleInit {
   async getSignedUrl(key: string, expiresInSeconds = 3600, projectSlug?: string, bucketDisplayName?: string): Promise<string> {
     await this.ensureClient();
     const bucket = this.buckets.resolveBucket(projectSlug, bucketDisplayName);
+    // Sign against the PUBLIC endpoint, not the internal one. The signature
+    // (SigV4) is bound to the host + scheme the client will actually fetch,
+    // so presigning against the internal `http://minio:9000` and string-replacing
+    // it to the external host produced a doubled scheme (`http://https://…`)
+    // AND a signature the external store rejected (SignatureDoesNotMatch).
+    // Presigning against the external endpoint yields one clean https:// URL
+    // whose signature validates at the store.
+    const external = this.externalPresignClient();
+    if (external) {
+      return (await external).presignedGetObject(bucket, key, expiresInSeconds);
+    }
+    // Fallback (no distinct external endpoint configured): the old behaviour.
     const url = await this.client.presignedGetObject(bucket, key, expiresInSeconds);
-    // Replace internal endpoint with external so the URL works outside the Docker network
     return url.replace(this.internalEndpoint, this.externalEndpoint);
+  }
+
+  /**
+   * A throwaway client pointed at the PUBLIC endpoint, for presigning.
+   * presignedGetObject is a local signature computation (no network), so this
+   * is cheap. Returns null when there is no distinct external https endpoint
+   * to sign against (caller falls back to the internal-presign path).
+   */
+  private async externalPresignClient(): Promise<any | null> {
+    const ssl = this.externalEndpoint.toLowerCase().startsWith('https');
+    const ext = this.externalEndpoint.replace(/^https?:\/\//, '');
+    // Only presign externally when the external host differs from the internal
+    // one (otherwise the URL would sign against the docker-internal name).
+    const internalHost = this.internalEndpoint.replace(/^https?:\/\//, '');
+    if (!ext || ext === internalHost) return null;
+    const port = ssl ? 443 : 80;
+    try {
+      const { Client } = await import('minio');
+      return new Client({
+        endPoint: ext,
+        port,
+        useSSL: ssl,
+        accessKey: this.accessKey,
+        secretKey: this.secretKey,
+        ...(this.region ? { region: this.region } : {}),
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Grant or revoke anonymous (public) read on a project bucket, so its
+   * objects are reachable at the public S3 host without credentials.
+   * isPublic=true sets a public-read bucket policy; false clears it.
+   */
+  async makeBucketPublic(isPublic: boolean, projectSlug?: string, bucketDisplayName?: string): Promise<boolean> {
+    await this.ensureClient();
+    const rawBucket = projectSlug && bucketDisplayName
+      ? this.buckets.buildBucketName(projectSlug, bucketDisplayName)
+      : (projectSlug ?? bucketDisplayName ?? '');
+    if (!rawBucket) return false;
+    if (isPublic) {
+      await this.client.setBucketPolicy(rawBucket, this.publicReadPolicy(rawBucket));
+      this.logger.log(`Public read enabled on ${rawBucket}`);
+      return true;
+    }
+    await this.client.setBucketPolicy(rawBucket, null);
+    this.logger.log(`Public read revoked on ${rawBucket}`);
+    return true;
+  }
+
+  private publicReadPolicy(rawBucket: string): string {
+    return JSON.stringify({
+      Version: '2012-10-17',
+      Statement: [
+        { Effect: 'Allow', Principal: { AWS: ['*'] }, Action: ['s3:GetObject'], Resource: [`arn:aws:s3:::${rawBucket}/*`] },
+      ],
+    });
   }
 
   getExternalUrl(key: string, projectSlug: string, bucketDisplayName: string): string {
@@ -163,18 +240,7 @@ export class MinioProvider implements StorageProvider, OnModuleInit {
     }
     let policySet = false;
     try {
-      const policy = JSON.stringify({
-        Version: '2012-10-17',
-        Statement: [
-          {
-            Effect: 'Allow',
-            Principal: { AWS: ['*'] },
-            Action: ['s3:GetObject'],
-            Resource: [`arn:aws:s3:::${rawBucket}/*`],
-          },
-        ],
-      });
-      await this.client.setBucketPolicy(rawBucket, policy);
+      await this.client.setBucketPolicy(rawBucket, this.publicReadPolicy(rawBucket));
       policySet = true;
     } catch (err: any) {
       // Not every store answers policy calls; the URL may still be open.
