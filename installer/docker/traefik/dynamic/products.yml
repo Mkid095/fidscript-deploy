@@ -58,6 +58,22 @@ http:
       priority: 100
       entryPoints: [websecure]
       tls: { certResolver: letsencrypt-dns }
+    # The documented maven URL is the Instant console host with a /maven path
+    # (`instant.fidscript.com/maven` — what the Instant SDK docs and "Your
+    # Instance Configuration" show), but the repo actually lives on its own
+    # host (`maven-repository` -> caddy :8081, root /). Without this router
+    # the /maven/* paths fell through to the Instant console SPA and 404'd,
+    # so every Android/Gradle build that followed the docs failed. Forward
+    # /maven/* to the repo and strip the prefix so caddy sees the artifact
+    # path. priority 101 beats the instant-console router (100) for /maven.
+    instant-maven:
+      rule: 'Host(`instant.fidscript.com`) && PathPrefix(`/maven`)'
+      service: maven-repository
+      priority: 101
+      entryPoints: [websecure]
+      tls: { certResolver: letsencrypt-dns }
+      middlewares:
+        - instant-maven-strip
 
     # ── WhatsApp platform ───────────────────────────────────────────────────
     # The nextmavens.com names live in a different Cloudflare zone, so they
@@ -212,6 +228,14 @@ http:
       tls: { certResolver: letsencrypt-dns }
 
   middlewares:
+    # The /maven prefix on the instant console host maps to the maven repo's
+    # root (`/`). Strip the prefix before it reaches caddy, which serves from
+    # `/` on :8081. A bare `/maven` (no artifact path) is left as-is and 404s
+    # in caddy, which is correct — a maven repo never serves at its own root.
+    instant-maven-strip:
+      replacePathRegex:
+        regex: '^/maven(/.*)$'
+        replacement: '$1'
     whatsapp-nextmavens-301:
       redirectRegex:
         regex: '^https?://whatsapp\.nextmavens\.com(/[^?]*)?(\?.*)?$'
