@@ -73,21 +73,41 @@ async function main() {
   const cur = Array.isArray(liveConfig.ingress) ? liveConfig.ingress : [];
 
   // Preserve live entries we do not own (and were not removed); replace/add
-  // our entries; then re-impose the emission order.
+  // our entries; then re-impose the emission order. Each hostname is emitted
+  // EXACTLY ONCE: the desired set wins in place, and only hostnames absent
+  // from the live config are appended. (The pre-fix version appended every
+  // desired entry after the preserved loop, doubling live+desired hosts on
+  // every publish and ballooning the ingress array.)
   const merged = [];
+  const emitted = new Set();
   for (const e of cur) {
     const h = e.hostname || '';
     if (h && removed.has(h)) continue;
-    if (h && entries.has(h)) merged.push({ hostname: h, service: entries.get(h) });
-    else merged.push(e);
+    if (h && entries.has(h)) {
+      merged.push({ hostname: h, service: entries.get(h) });
+      emitted.add(h);
+    } else {
+      merged.push(e);
+      if (h) emitted.add(h);
+    }
   }
-  for (const [h, s] of entries) merged.push({ hostname: h, service: s });
+  for (const [h, s] of entries) {
+    if (!emitted.has(h)) merged.push({ hostname: h, service: s });
+  }
   const specifics = merged.filter((e) => e.hostname && !e.hostname.startsWith('*'));
   const wildcards = merged.filter((e) => e.hostname && e.hostname.startsWith('*'));
   const defaults = merged.filter((e) => !e.hostname);
   const next = [...specifics, ...wildcards, ...defaults];
 
-  if (JSON.stringify(next) === JSON.stringify(cur)) {
+  // Semantic comparison: Cloudflare may normalize/reorder, so compare as a
+  // hostname→service map (plus the default), not a byte-exact array.
+  const canonical = (list) => {
+    const m = new Map();
+    for (const e of list) m.set(e.hostname || '<default>', e.service);
+    return JSON.stringify([...m.entries()].sort(([a], [b]) =>
+      a === '<default>' ? 1 : b === '<default>' ? -1 : a < b ? -1 : a > b ? 1 : 0));
+  };
+  if (canonical(next) === canonical(cur)) {
     atomicWrite(path.join(DIR, 'applied.json'), {
       writer, ts: new Date().toISOString(), ok: true, noChange: true,
       cfVersion: liveRes.result.version, entries: next.length,
@@ -112,9 +132,13 @@ async function main() {
   })).json();
   if (!putRes.success) throw new Error(`CF PUT failed: ${JSON.stringify(putRes.errors || putRes)}`);
 
-  // Confirm before claiming success.
+  // Confirm before claiming success. Compare SEMANTICALLY (hostname→service
+  // map, order-insensitive): Cloudflare may reorder or normalize the ingress
+  // array, so a byte-exact string compare false-positives a mismatch.
   const conf = await (await fetch(BASE, { headers: H })).json();
-  const ok = conf.success && JSON.stringify(conf.result.config.ingress) === JSON.stringify(next);
+  const ok = conf.success &&
+    canonical(Array.isArray(conf.result.config.ingress) ? conf.result.config.ingress : []) ===
+    canonical(next);
   atomicWrite(path.join(DIR, 'applied.json'), {
     writer, ts: new Date().toISOString(), ok,
     cfVersion: putRes.result && putRes.result.version, entries: next.length,
