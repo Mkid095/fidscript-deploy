@@ -29,6 +29,14 @@ http:
       compress: {}
   routers:
     dashboard-root:
+      # Multi-path apex host: Traefik cannot do host+path routing at the
+      # tunnel edge, so the Cloudflare ingress points the apex at this
+      # plain-HTTP `tunnel` entrypoint and the two apex routers
+      # (dashboard-root + fidscript-api) restore the host/path split.
+      # NOTE: this build's Traefik v3.3 only enables TLS-carrying routers on
+      # TLS entrypoints, and entrypoint-level `tls` is unsupported — so these
+      # apex routers carry NO `tls:` block; `websecure` answers with the
+      # default (wildcard) certificate.
       rule: 'Host(`fidscript.com`) || Host(`www.fidscript.com`)'
       service: fidscript-dashboard
       middlewares:
@@ -36,8 +44,7 @@ http:
         - compress
       entryPoints:
         - websecure
-      tls:
-        certResolver: letsencrypt-dns
+        - tunnel
     deployments-wildcard:
       # First-level project hosts `{slug}.fidscript.com` that no explicit
       # router (Docker label or file provider) claims yet: they fall to
@@ -63,8 +70,7 @@ http:
         - compress
       entryPoints:
         - websecure
-      tls:
-        certResolver: letsencrypt-dns
+        - tunnel
     fidscript-api-host:
       rule: 'Host(`api.fidscript.com`) && PathPrefix(`/api`)'
       service: fidscript-api
