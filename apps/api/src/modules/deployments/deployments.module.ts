@@ -6,6 +6,7 @@ import { GitIntegrationController } from './controllers/git-integration.controll
 import { DeploymentsService } from './deployments.service';
 import { DeploymentCrudService } from './services/deployment-crud.service';
 import { DeploymentRoutesService } from './services/deployment-routes.service';
+import { DeploymentTunnelService } from './services/deployment-tunnel.service';
 import { DeploymentDetectService } from './services/deployment-detect.service';
 import { DeploymentDetectController } from './controllers/deployment-detect.controller';
 import { ProjectEnvVarsService } from './services/project-env-vars.service';
@@ -24,6 +25,7 @@ import { DockerLifecycleService } from './runner/docker-lifecycle.service';
 import { DockerBuildArgsService } from './runner/docker-build-args.service';
 import { DockerCommandService } from './runner/docker-command.service';
 import { ShellRunnerService } from './runner/shell-runner.service';
+import { BuildGovernorService } from './runner/build-governor.service';
 import { ImageRegistryService } from './runner/image-registry.service';
 import { BuildConcurrencyService } from './runner/build-concurrency.service';
 import { DeploymentVerificationService } from './runner/deployment-verification.service';
@@ -78,6 +80,9 @@ import { DomainsModule } from '@/modules/domains/domains.module';
     DeploymentsService,
     DeploymentCrudService,
     DeploymentRoutesService,
+    // Tunnel-aware publishing of deployment hosts (the durable "future apps
+    // just work" path). No-ops when the tunnel is not configured on the host.
+    DeploymentTunnelService,
     ProjectEnvVarsService,
     DeploymentDetectService,
     GithubWebhookService,
@@ -95,6 +100,7 @@ import { DomainsModule } from '@/modules/domains/domains.module';
     DockerBuildArgsService,
     DockerCommandService,
     ShellRunnerService,
+    BuildGovernorService,
     ImageRegistryService,
     BuildConcurrencyService,
     DeploymentGcService,
