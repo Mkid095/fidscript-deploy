@@ -291,6 +291,9 @@ export class DeploymentMonitorService implements OnModuleInit, OnModuleDestroy {
         data: { deploymentId: predecessorId },
       });
       await this.routes.sync();
+      // P3: rollback moved production to the predecessor's container —
+      // re-publish the tunnel hosts so the ingress follows it.
+      this.eventService.emit('deployment.tunnel_publish', null, { deploymentId: predecessorId, source: 'rollback' });
       if (predecessor!.release?.commitSha) {
         await this.prisma.project.update({
           where: { id: projectId },

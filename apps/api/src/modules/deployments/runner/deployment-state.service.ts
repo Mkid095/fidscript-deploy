@@ -474,6 +474,12 @@ export class DeploymentStateService implements OnModuleInit, OnModuleDestroy {
       // from the container labels; this covers the rest.
       await this.routes.sync();
 
+      // P3: the Cloudflare tunnel is the second routing plane. This cutover
+      // changed the active deployment's container IP, so re-publish the
+      // deployment's tunnel hosts now — before the predecessor is drained —
+      // or the ingress keeps pointing at a dead IP (502).
+      this.eventService.emit('deployment.tunnel_publish', null, { deploymentId, source: 'cutover' });
+
       // The commit production now runs — the push gate's dedup key.
       if (deployment.release?.commitSha) {
         await this.prisma.project.update({
@@ -813,6 +819,7 @@ export class DeploymentStateService implements OnModuleInit, OnModuleDestroy {
         }`,
       );
       await this.routes.sync();
+      this.eventService.emit('deployment.tunnel_publish', null, { deploymentId, source: 'hostname-release' });
     } catch (err) {
       this.logger.warn(
         `[runner] Releasing the hostnames of ${deploymentId.slice(0, 8)} failed: ${
