@@ -16,7 +16,11 @@
 #   top-level — no pnpm symlinks, no relative path breakage.
 
 FROM node:20-bookworm-slim AS build
-RUN apt-get update -y && apt-get install -y openssl libssl-dev curl git
+RUN apt-get update -y && apt-get install -y openssl libssl-dev curl git python3 make g++
+# python3 + make + g++: pnpm cold-cache installs compile optional native
+# modules (ssh2, cpu-features) whose postinstall gyp scripts need a toolchain.
+# Without them a cache eviction mid-incident turns every rebuild into a
+# hard failure.
 RUN corepack enable && corepack prepare pnpm@9.0.0 --activate
 WORKDIR /app
 
