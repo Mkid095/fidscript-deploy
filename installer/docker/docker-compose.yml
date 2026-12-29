@@ -39,9 +39,13 @@ services:
         limits:
           cpus: '0.2'
           memory: 256M
+    # Loopback-only since the 2026-12-29 Cloudflare Tunnel cutover: all public
+    # HTTP/HTTPS ingress now rides the outbound tunnel (cloudflared-fidscript-edge);
+    # the VPS no longer accepts public inbound 80/443. Mail transport (Stalwart)
+    # keeps its own direct 25/465/587/143/993 publish (Option 1, transitional).
     ports:
-      - "80:80"
-      - "443:443"
+      - "127.0.0.1:80:80"
+      - "127.0.0.1:443:443"
     volumes:
       - ./traefik/traefik.yml:/etc/traefik/traefik.yml:ro
       # The whole dynamic directory, not a single file: Traefik's file
@@ -425,6 +429,11 @@ services:
       # Set SKIP_SEED=1 to skip `prisma db seed` on container start.
       # Default is to run seed (it's idempotent: skips if admin already exists).
       SKIP_SEED: "${SKIP_SEED:-0}"
+      # The API's own fleet watchdog. 0 = off (during host CPU-steal
+      # episodes its 5-min pass kills a still-booting API and re-seeds the
+      # entrypoint, a self-perpetuating restart storm); re-enable with
+      # CONTAINER_WATCHDOG=1 in .env once the host has sustainable CPU.
+      CONTAINER_WATCHDOG: "${CONTAINER_WATCHDOG:-1}"
       # First-run admin seed (consumed by apps/api/prisma/seed.ts via ADMIN_EMAIL/ADMIN_PASSWORD).
       # The seed runs on every container start (entrypoint.sh line 56) and is idempotent —
       # if the admin user already exists, it skips. ponytail: this is the minimum
@@ -517,6 +526,18 @@ services:
       # anonymously declares it here, space- or comma-separated.
       REGISTRY_MANAGED_SCOPES: ${REGISTRY_MANAGED_SCOPES:-}
       CLOUDFLARE_API_TOKEN_FILE: /run/secrets/cf_api_token
+      # P3 tunnel single-writer: the account/tunnel the deployment engine
+      # publishes and shares with the host resync timer. Unset on fresh
+      # installs = engine disabled (no tunnel configured).
+      CLOUDFLARE_ACCOUNT_ID: ${CLOUDFLARE_ACCOUNT_ID:-}
+      CLOUDFLARE_TUNNEL_ID: ${CLOUDFLARE_TUNNEL_ID:-}
+      # Shared lock dir (bound below). When the lock file exists the engine
+      # submits its desired ingress state to the single-writer helper under
+      # flock instead of a direct Cloudflare PUT; absent (fresh installs)
+      # it falls back to the in-process direct-PUT path.
+      TUNNEL_SHARED_LOCK: ${TUNNEL_SHARED_LOCK:-/run/tunnel-lock/ingress.lock}
+      # Operator gate: 'true' = compute + log only, never write.
+      TUNNEL_DRY_RUN: ${TUNNEL_DRY_RUN:-false}
       # Stalwart / Email
       # StalwartJmapService appends '/jmap' to baseURL on every call,
       # so the base must be the HTTP listener root (port 8080),
@@ -633,6 +654,11 @@ services:
     # run as root and keep the Docker-secrets mechanism.
     volumes:
       - ./secrets:/run/secrets:ro
+      # P3: the tunnel single-writer's shared state (desired-*.json, ingress.lock,
+      # apply-reconcile.js, applied.json) — mounted into the api so the engine
+      # and the host timer reconcile through ONE kernel lock. The dir is
+      # 755/uid-1000-owned on the host (the api runs as `node`, uid 1000).
+      - ./tunnel-lock:/run/tunnel-lock
       - /var/run/docker.sock:/var/run/docker.sock
       # Deployed edge-function handler code. The runtime's default
       # FUNCTIONS_PATH is /tmp (ephemeral), so every api recreate wiped

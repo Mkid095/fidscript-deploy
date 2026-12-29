@@ -32,6 +32,13 @@ entryPoints:
           scheme: https
   websecure:
     address: ":443"
+  # Plain-HTTP entrypoint for the outbound Cloudflare Tunnel. The tunnel
+  # terminates TLS at the Cloudflare edge and forwards in the clear; apex
+  # and multi-path routers bind to it so host/path routing survives the
+  # 2026-12-29 closure of public inbound 443. (Inert on fresh installs,
+  # which still publish 443 publicly.)
+  tunnel:
+    address: ":8443"
 # The default certificate for routers that declare `tls: true` without a
 # resolver is NOT set here: in Traefik v3 `tls.stores` is a DYNAMIC config
 # element, and a block in the static file is silently ignored (Traefik

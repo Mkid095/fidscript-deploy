@@ -29,7 +29,7 @@ http:
       compress: {}
   routers:
     dashboard-root:
-      rule: 'Host(`fidscript.com`)'
+      rule: 'Host(`fidscript.com`) || Host(`www.fidscript.com`)'
       service: fidscript-dashboard
       middlewares:
         - security-headers
@@ -56,7 +56,7 @@ http:
     fidscript-api:
       # Host-scoped: a hostless PathPrefix(/api) outranked every customer
       # domain's Host(...) router and swallowed the app's own /api routes.
-      rule: 'Host(`fidscript.com`) && PathPrefix(`/api`) && !Path(`/install.sh`)'
+      rule: 'Host(`fidscript.com`) && PathPrefix(`/api`) && !Path(`/install.sh`) || Host(`www.fidscript.com`) && PathPrefix(`/api`) && !Path(`/install.sh`)'
       service: fidscript-api
       middlewares:
         - security-headers

@@ -376,7 +376,16 @@ export type EventType =
   | 'registry.notice.dismissed'
   | 'registry.notice.ignored'
   | 'registry.sync.completed'
-  | 'registry.sync.failed';
+  | 'registry.sync.failed'
+  // Tunnel events - the durable edge-ingress path that publishes a deployment's
+  // hosts on the Cloudflare Tunnel. The trigger is emitted by the runner on
+  // cutover/rollback; the audit events record what the publisher did.
+  | 'deployment.tunnel_publish'
+  | 'deployment.tunnel_provisioned'
+  | 'deployment.tunnel_dns'
+  | 'deployment.tunnel_dns_failed'
+  | 'deployment.tunnel_dryrun'
+  | 'deployment.tunnel_sync_failed';
 
 export interface PlatformEvent<T = unknown> {
   id: string;

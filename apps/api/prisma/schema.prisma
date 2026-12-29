@@ -1166,6 +1166,38 @@ model Deployment {
   @@schema("projects")
 }
 
+/// Durable tunnel/DNS provisioning state (2026-12-29 review, P2).
+///
+/// The database is authoritative for DESIRED state; Cloudflare holds
+/// APPLIED state. The deployment id is the stable origin identity — the
+/// container IP is resolved at reconciliation time and never stored here.
+///
+/// Lifecycle: PENDING -> ORIGIN_VERIFIED -> TUNNEL_CONFIGURED ->
+/// DNS_CONFIGURED -> VERIFIED. Deletion is a real state, not a query
+/// side-effect: REMOVAL_PENDING -> REMOVED (ingress entry removed, then the
+/// CNAME removed; the row is kept as audit). Any step failing parks the
+/// row in FAILED with an error class + retry count instead of vanishing.
+model TunnelProvisioning {
+  host            String    @id  // canonical host, apex or www.*
+  projectId       String?   @map("project_id")
+  deploymentId    String?   @map("deployment_id")
+  state           String    @default("PENDING") @map("state")
+  desiredService  String?   @map("desired_service") // http://{ip}:{port} last desired
+  desiredDns      String?   @map("desired_dns") // proxied CNAME target
+  ingressVersion  Int?      @map("ingress_version") // CF config version it was last applied at
+  dnsPrevious     Json?     @map("dns_previous") // pre-state snapshot taken BEFORE any destructive DNS write
+  lastError       String?   @map("last_error") @db.Text
+  errorClass      String?   @map("error_class") @db.VarChar(40) // origin | cf_api | dns_api | lock | unknown
+  retryCount      Int       @default(0) @map("retry_count")
+  verifiedAt      DateTime? @map("verified_at") @db.Timestamptz
+  removedAt       DateTime? @map("removed_at") @db.Timestamptz
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("tunnel_provisioning")
+  @@schema("projects")
+}
+
 enum DeploymentStatus {
   PENDING
   QUEUED
