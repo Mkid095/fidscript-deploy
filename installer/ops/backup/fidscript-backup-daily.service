@@ -5,9 +5,11 @@ After=docker.service
 
 [Service]
 Type=oneshot
-# Root: docker control + /home/ken/.backup/age.key + rclone config
+# Root: docker control + the age backup key (see ops/backup.env) + rclone config
 User=root
-Environment=HOME=/home/ken
+# Host-specific overrides (age key path, rclone remote) live in the
+# optional 600-perm env file; nothing personal ships in the unit itself.
+EnvironmentFile=-/opt/fidscript-deploy/ops/backup.env
 # Shared lock with the hourly Telegram-offsite variant: two simultaneous runs
 # would stop Stalwart at the same moment (inconsistent RocksDB snapshot).
 # The daily run WAITS up to 30 min for a busy hourly run, then proceeds; a

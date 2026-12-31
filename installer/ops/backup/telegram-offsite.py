@@ -99,17 +99,19 @@ def die(msg: str) -> None:
 
 
 def load_telegram_cfg() -> tuple[str, int]:
-    """(bot_token, chat_id) from the 600-perm env file + chat-id default."""
+    """(bot_token, chat_id) — both REQUIRED from the 600-perm env file (or
+    the environment); the script ships with no default channel of its own."""
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
-    chat = os.environ.get("TELEGRAM_BACKUP_CHAT_ID", "-1005976326317")
+    chat = os.environ.get("TELEGRAM_BACKUP_CHAT_ID", "")
     if TELEGRAM_ENV.exists():
         for line in TELEGRAM_ENV.read_text().splitlines():
             if line.startswith("TELEGRAM_BOT_TOKEN="):
                 token = line.split("=", 1)[1].strip()
             elif line.startswith("TELEGRAM_BACKUP_CHAT_ID="):
                 chat = line.split("=", 1)[1].strip()
-    if not token:
-        die(f"no TELEGRAM_BOT_TOKEN (set it in {TELEGRAM_ENV} or the environment)")
+    if not token or not chat:
+        die(f"set TELEGRAM_BOT_TOKEN + TELEGRAM_BACKUP_CHAT_ID in {TELEGRAM_ENV} "
+            "(mode 600; see telegram.env.example) — the timer stays un-armed until both are present")
     return token, int(chat)
 
 
@@ -424,9 +426,12 @@ def cmd_list(_argv: list[str]) -> None:
         return
     for line in HISTORY.read_text().splitlines()[-20:]:
         r = json.loads(line)
-        print(f"{r['ts']}  {r['backup_id']}  {r['status']:<7} "
-              f"{r.get('bytes', 0) // (1024*1024):>4} MB  parts={r.get('parts', '-'):>2}  "
-              f"{r.get('duration_s', '-')}s")
+        ident = r.get("backup_id") or r.get("bundle") or "-"
+        extra = (r.get("error") or "")[:40]
+        print(f"{r.get('ts', '-')}  {ident:<32} {r.get('status', '?'):<7} "
+              f"{(r.get('bytes', 0) or 0) // (1024*1024):>4} MB  "
+              f"parts={str(r.get('parts', '-')):>2}  "
+              f"{r.get('duration_s', '-')}s  {extra}")
 
 
 def cmd_notify_test(_argv: list[str]) -> None:

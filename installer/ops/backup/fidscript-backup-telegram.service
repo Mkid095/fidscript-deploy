@@ -20,6 +20,7 @@ User=root
 Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 Environment=PLATFORM_BACKUP_TG=1
 Environment=PLATFORM_BACKUP_NO_B2=1
+EnvironmentFile=-/opt/fidscript-deploy/ops/backup.env
 ExecStart=/usr/bin/flock -n /opt/fidscript-deploy/ops/lock-platform-backup.flock /bin/bash /opt/fidscript-deploy/installer/ops/backup/platform-backup.sh
 # a stuck run (e.g. Telegram API down mid-upload) must not hold the lane
 TimeoutStartSec=45min
