@@ -43,3 +43,6 @@ installer/addons/*/*.env
 # The console's own build output.
 apps/console/.next/
 apps/console/out/
+
+# Python bytecode (ops installers compile-check in place)
+__pycache__/
