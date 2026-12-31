@@ -111,7 +111,7 @@ window (compose `JWT_SECRET_PREV_FILE`, api :479).
   file from `addons.sh`.
 - **observability**: `${OBSERVABILITY_RETENTION:-30d}`,
   `${OBSERVABILITY_CADVISOR_PORT:-8082}`; Grafana env includes the
-  **hardcoded** `GF_SECURITY_ADMIN_USER: kennedygithinjioffice@gmail.com`
+  **hardcoded** `GF_SECURITY_ADMIN_USER: admin@fidscript.local`
   (:166) with the password from the uid-472-owned secret file; Prometheus
   scrape token via `/etc/prometheus/scrape_token`; configs:
   `prometheus/prometheus.yml`, `loki/loki-config.yml`,

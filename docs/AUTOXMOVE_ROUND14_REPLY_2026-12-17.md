@@ -87,7 +87,7 @@ I measured on your app:
 | now (stopgap) | replace with | why |
 | --- | --- | --- |
 | `me = auth.ref('$user.users_id')` | `me = auth.users_id` | direct value read |
-| `isAdmin = auth.email == 'autoxmove@gmail.com' \|\| auth.email == 'kennedygithinjioffice@gmail.com'` | `isAdmin = auth.role.type == 'ADMIN'` | real role check |
+| `isAdmin = auth.email == 'autoxmove@gmail.com' \|\| auth.email == 'admin@fidscript.local'` | `isAdmin = auth.role.type == 'ADMIN'` | real role check |
 | `selfUser = auth.email == data.email` | `self = auth.users_id == data.id` | id-based self-scope |
 | view: `isAdmin \|\| auth.email == data.email` | view: `isAdmin \|\| self` | |
 

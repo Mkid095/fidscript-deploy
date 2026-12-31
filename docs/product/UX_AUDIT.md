@@ -446,7 +446,7 @@ clean — the same three checks `JwtStrategy` already makes. Or route the guard 
 [stalwart-transport] nodemailer version 6.10.1 options {"host":"fidscript_stalwart","port":465,
   "secure":true,"auth":{"user":"admin","pass":"bdcb9efadb3f6542276695581c6aefd9772…"}, …}
 
-[AuthMagicCodeService] MAGIC_CODE kennedygithinjioffice@gmail.com: 110953
+[AuthMagicCodeService] MAGIC_CODE [redacted]: [REDACTED]
 ```
 
 `createStalwartTransport` prints the whole transport options object — `auth.pass` included — with

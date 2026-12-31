@@ -211,7 +211,7 @@ without a bar, and two screens cannot disagree about what a bar looks like.
 
 **What:** the console, Grafana, the mail server (Stalwart) and InstantDB all
 answer to the platform's own identity —
-`kennedygithinjioffice@gmail.com` / the platform's password — and the
+`admin@fidscript.local` / the platform's password — and the
 decision lives in **Settings → Credentials**, not in a secrets file
 somebody finds.
 
