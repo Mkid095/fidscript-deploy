@@ -120,6 +120,9 @@ import { ProviderResolverService } from '@/modules/domains/dns/provider-resolver
     // installs one, and the Cloudflare provider is the only implementation
     // that can do it with the platform's own token.
     CloudflareDnsProvider,
+    // The deployments module's tunnel publisher reads the live ingress config
+    // through the zone service's shared Cloudflare client.
+    CloudflareZoneService,
     PlatformHostnamesService,
     DomainsService,
     DomainCrudService,
