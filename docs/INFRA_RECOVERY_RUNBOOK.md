@@ -103,6 +103,36 @@ the pgbouncer userlist all survive — so no encrypted credential row becomes
 undecryptable and pgbouncer cannot crash-loop on regeneration (the installer's
 volume-guard only caught 3 of these cases before).
 
+### Second offsite: the private Telegram backup channel (hourly)
+
+The same pipeline runs **hourly** with `PLATFORM_BACKUP_TG=1`
+(`fidscript-backup-telegram-hourly.timer`): the encrypted bundle is split
+into 18 MiB parts (Bot-API download ceiling is 20 MB) and posted to the
+private channel as documents. Per part the catalogue records
+`message_id` + `file_id` + `t.me/c` link + sha256; a structured status
+message + the manifest document go to the channel. B2 stays the primary
+offsite — Telegram is the **independent** second destination for the
+"VPS and B2 account both gone" case.
+
+- **Credentials:** `installer/ops/backup/telegram.env` (mode 600,
+  gitignored) — the bot token may post to the backup channel only; it never
+  reaches logs, manifests, or channel messages. The hourly timer arms itself
+  only when the token is present.
+- **Catalogue:** `/opt/fidscript-deploy/ops/telegram-backups/` —
+  `manifests/<id>.json`, `history.jsonl`, `last-success.json` (the marker a
+  future watchdog backup-target reads).
+- **Restore from Telegram:** `telegram-offsite-restore.py restore
+  <id|latest>` re-downloads every part, verifies all sha256s, reassembles,
+  and age-decrypts with the independently-custodied key; add `--scratch` to
+  run the isolated drill end-to-end. `verify <id>` re-downloads every part
+  without decrypting.
+- **Concurrency:** the daily B2 and hourly TG runs share one flock
+  (`/opt/fidscript-deploy/ops/lock-platform-backup.flock`) so Stalwart is
+  never stopped twice at once.
+- **No automatic remote deletion** (by design): retention is manual
+  (`telegram-offsite.py` exposes the catalogue; deleting a channel message
+  is an operator act, recorded).
+
 ## 4. Restore
 
 ```bash

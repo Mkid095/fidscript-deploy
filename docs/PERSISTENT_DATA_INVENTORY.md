@@ -96,6 +96,15 @@ Plus: `../.env` (22 live keys) + `.env.bak-20261214` (14 keys); `apps/webmail/.e
 > daily 04:30 → B2 `fidscript-instantdb-backups/platform/`, age-encrypted,
 > manifest + row-count anchors, weekly verified restore drill). Details:
 > `docs/INFRA_RECOVERY_RUNBOOK.md`.
+>
+> **2026-12-31:** a second, independent off-server copy: the same encrypted
+> bundle is split into 18 MiB parts and uploaded **hourly** to a private
+> Telegram backup channel (`installer/ops/backup/telegram-offsite.py`). The
+> local catalogue (`/opt/fidscript-deploy/ops/telegram-backups/`) keeps the
+> manifest, `message_id`/`file_id` pairs, `t.me/c` links and sha256s — so a
+> restore can pull any backup straight out of Telegram on a fresh host
+> (`telegram-offsite-restore.py restore <id|latest>`). No automatic remote
+> deletion.
 
 1. `fidscript_postgres` volume (platform + proj_* DBs) — **now in the full-platform backup (all DBs + globals)**
 2. `fidscript_stalwart` volume (mail + DKIM) — **now in the full-platform backup (consistent stop-snapshot)**
@@ -107,3 +116,8 @@ Plus: `../.env` (22 live keys) + `.env.bak-20261214` (14 keys); `apps/webmail/.e
 8. `/opt/nextmavens-registry` storage (npm packages) — **now in the B2 mirror**
 9. `fidscript_functions`, `fidscript_nats`, maven-repo, verdaccio, registry data — **functions now in the backup; NATS/JetStream is re-derivable**
 10. Host services + crons (webmail, mcp-http, instantdb backup, space maintenance, **the recovery controller + backup/restore timers**) — re-declare on the new VPS (the timers are installed by `install-recovery.sh` / `install-backup.sh`)
+11. The Telegram offsite channel's records live in the catalogue
+    (`/opt/fidscript-deploy/ops/telegram-backups/`) — **the channel itself
+    (not the catalogue) is the recovery source**: a fresh VPS can restore from
+    the channel with just the bot token + the age key; re-arm the hourly timer
+    via `install-backup.sh` after migrating the `ops/` catalogue
