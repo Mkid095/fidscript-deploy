@@ -1,0 +1,35 @@
+# FIDScript platform watchdog (installed from installer/ops/watchdog/)
+#
+# Long-lived loop: probes each installed stack (Instant data plane,
+# VIVENTURE WhatsApp platform) + host disk space, auto-remediates, and
+# emits incident heads-ups (DOWN / DEGRADED / RESTORED) through the
+# channel spec (email + webhook + optional WhatsApp third leg).
+#
+# Rendered by install-watchdog.sh: @TOKEN@ placeholders are substituted
+# with this host's values before the unit lands in /etc/systemd/system.
+# Targets absent on this host are skipped automatically (container-gated),
+# so one unit serves both a bare fidscript install and the full fleet.
+
+[Unit]
+Description=FIDScript platform watchdog (container + host-space probes, auto-remediation, incident heads-up)
+Documentation=file:///opt/fidscript-deploy/installer/ops/watchdog/README.md
+After=docker.service network-online.target
+Wants=docker.service
+
+[Service]
+Type=simple
+User=@USER@
+Group=@GROUP@
+Environment=HOME=@HOME@
+# Install-time defaults; <OPS_DIR>/watchdog.env (mode 600) overrides these
+# for operator tuning (EnvironmentFile wins over Environment=).
+Environment=FIDSCRIPT_OPS_DIR=@OPS_DIR@
+Environment=FIDSCRIPT_HEADSUP_SPEC=@SPEC_FILE@
+Environment=FIDSCRIPT_WATCHDOG_STATE=@STATE_FILE@
+EnvironmentFile=-@ENV_FILE@
+ExecStart=/usr/bin/python3 @WATCHDOG_PY@
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,29 @@
+{
+  "_comment": "Incident channel spec — the watchdog reads this on EVERY notification (no restart needed to change it). Copy it to <OPS_DIR>/heads-up-recipients.json and fill in your values. Keep this file free of secrets: SMTP creds come from the platform .env, and the WhatsApp send key lives in <OPS_DIR>/viventure-ops.env (mode 600).",
+  "states": [
+    "DOWN",
+    "DEGRADED",
+    "RESTORED"
+  ],
+  "email": {
+    "to": [
+      "you@example.com"
+    ],
+    "subject_prefix": "[FIDScript-incident]"
+  },
+  "webhook": {
+    "url": null,
+    "note": "Optional: any JSON-accepting POST endpoint. The payload is {state, component, timestamp, incident_ref, detail}. While null, this leg is silently skipped."
+  },
+  "whatsapp": {
+    "enabled": false,
+    "instance_public_id": "",
+    "numbers": [],
+    "note": "Optional third leg: texts through the Evolution API. Set enabled + instance_public_id + numbers, and put the least-privilege instance-scoped send key in <OPS_DIR>/viventure-ops.env (mode 600): VIVENTURE_INSTANCE_API_KEY, VIVENTURE_API_BASE, VIVENTURE_INSTANCE_PUBLIC_ID."
+  },
+  "components_monitored": [
+    "data-plane (self-hosting server + postgres) — when installed",
+    "whatsapp-platform (VIVENTURE: platform-api + console) — when installed",
+    "host-space (always)"
+  ]
+}

@@ -1,0 +1,30 @@
+# FIDScript incoming incident webhook receiver (installed from
+# installer/ops/watchdog/)
+#
+# Loopback-only HTTP endpoint that accepts alert POSTs (the VIVENTURE
+# watchdog's JSON, the agreed 3-state channel JSON, or raw bodies) and
+# fans them into the same incident email channel the state-watchdog
+# uses. No public ingress by design.
+#
+# Rendered by install-watchdog.sh: @TOKEN@ placeholders are substituted
+# with this host's values before the unit lands in /etc/systemd/system.
+
+[Unit]
+Description=FIDScript incoming incident webhook receiver (loopback-only; fans alert POSTs into the incident email channel)
+Documentation=file:///opt/fidscript-deploy/installer/ops/watchdog/README.md
+After=network.target
+
+[Service]
+Type=simple
+User=@USER@
+Group=@GROUP@
+Environment=HOME=@HOME@
+Environment=FIDSCRIPT_OPS_DIR=@OPS_DIR@
+Environment=FIDSCRIPT_HEADSUP_SPEC=@SPEC_FILE@
+EnvironmentFile=-@ENV_FILE@
+ExecStart=/usr/bin/python3 @RECEIVER_PY@
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
