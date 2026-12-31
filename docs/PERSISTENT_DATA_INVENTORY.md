@@ -67,7 +67,7 @@ Classification: **PRECIOUS** = customer/platform data, not regenerable · **CRIT
 - **`next-mavens-evolution-api_platform_postgres` — 173.6MB** — Evolution API DB: **4 WhatsApp instances, 1,682 chats** (session credentials, phone numbers, history). **PRECIOUS (top tier)** — no backup anywhere (not in the fidscript dump, not in the Instant B2 job).
 - **`next-mavens-evolution-api_platform_instances` — 0B** (5 empty instance-id dirs). REPRODUCIBLE.
 - **`next-mavens-evolution-api_platform_redis` — 24.58MB**. REPRODUCIBLE.
-- `/home/whatsapp/` — 4KB empty dir (created by the RO bind the API mounts at `/home/whatsapp/backups`). Nothing stored there today.
+- `/home/whatsapp/` — **migrated 2026-12-31 → `/home/ken/projects/viventure/`** (full VIVENTURE source + compose + `.env.phase1` + the team's daily SQL dumps under `backups/` — the ONLY backup of the top-tier DB above, now under ken's tree, with cron re-pointed to run from there). Old home is empty; user `whatsapp` slated for deletion.
 - API keys for this gen: `secrets/evolution_api_key[.txt]` + Evolution's own `AUTHENTICATION_API_KEY`/`PLATFORM_INTERNAL_API_KEY` (container env only — **not on disk in a file**; capture from `docker inspect` before migration, values redacted here).
 
 ## 12. npm registry (Verdaccio)
@@ -87,17 +87,23 @@ Plus: `../.env` (22 live keys) + `.env.bak-20261214` (14 keys); `apps/webmail/.e
 - `/opt/fidscript-deploy/` — 1.4GB checkout (shallow clone, dirty): **REPRODUCIBLE except** the host-only files it contains: `.env`/`.env.bak`, `secrets/`, `acme-wildcard/state/`, `traefik/certs/`, `traefik/dynamic/`, `config/nats-server.conf`, `config/stalwart/config.json`, and the nested stale `docker/docker/` dir (Dec 14 — safe to delete after migration).
 - `/opt/nextmavens-registry/` — see §12.
 - `/opt/fidscript-mcp-runner.mjs` + `/etc/systemd/system/{fidscript-webmail,instant-mcp-http*}` + `/home/ken/scripts/{backup-instantdb.sh,backup-offsite.sh}` + `/home/ken/.backup/age.key` (**CRITICAL** — needed to decrypt offsite tars; lives outside every backup) + `/home/ken/data/backups/` (7-day Instant dumps) + `/home/ken/logs/instantdb-backup.log`.
-- `/home/whatsapp/` — empty.
-- Docker daemon state: **12.5GB images** (incl. `whatsapp-nextmavens` 1.37GB, `platform-api` 2.02GB, `fidscript-api` 1.39GB, 5 customer app images 216–230MB each, 11 stale autoxmove tags) + **25.5GB build cache**. CACHE/REPRODUCIBLE from repos + git — but rebuilding the 3-generation fleet from zero is the one place a "single platform" rebuild diverges, because **two images come from the external `core/instant` repo** and **the evolution-generation images have no source on this host** (images only).
+- `/home/whatsapp/` — empty (VIVENTURE tree migrated 2026-12-31 to `/home/ken/projects/viventure/`).
+- Docker daemon state: **12.5GB images** (incl. `whatsapp-nextmavens` 1.37GB, `platform-api` 2.02GB, `fidscript-api` 1.39GB, 5 customer app images 216–230MB each, 11 stale autoxmove tags) + **25.5GB build cache**. CACHE/REPRODUCIBLE from repos + git — but rebuilding the 3-generation fleet from zero is the one place a "single platform" rebuild diverges, because **two images come from the external `core/instant` repo** (the evolution-generation images' source now exists on this host since 2026-12-31: `/home/ken/projects/viventure/{next-mavens-evolution-api,whatsapp-nextmavens}`).
 
 ## 16. Migration-critical summary (the do-not-lose list)
-1. `fidscript_postgres` volume (platform + proj_* DBs) — no full backup of proj_* exists
-2. `fidscript_stalwart` volume (mail + DKIM)
+> **2026-12-28:** items 1, 2, 4, 5, 6, 7, 8, 9 now have an encrypted off-server
+> copy via the full-platform backup (`installer/ops/backup/platform-backup.sh`,
+> daily 04:30 → B2 `fidscript-instantdb-backups/platform/`, age-encrypted,
+> manifest + row-count anchors, weekly verified restore drill). Details:
+> `docs/INFRA_RECOVERY_RUNBOOK.md`.
+
+1. `fidscript_postgres` volume (platform + proj_* DBs) — **now in the full-platform backup (all DBs + globals)**
+2. `fidscript_stalwart` volume (mail + DKIM) — **now in the full-platform backup (consistent stop-snapshot)**
 3. `self-hosting_backend-db` (Instant DB; has B2 offsite ✓)
-4. `next-mavens-evolution-api_platform_postgres` (WhatsApp instances/chats) — **no backup**
-5. `fidscript_minio` (customer assets + `backups-platform` = the only pg-dump archive) — **no offsite copy of the backups themselves**
-6. `secrets/` + both `.env` files + `/home/…/instant/self-hosting/.env` + age key
-7. `acme-wildcard/state` (LE account + wildcard key) + `fidscript_acme_dns`
-8. `/opt/nextmavens-registry` storage (npm packages) — last manual backup 2.5 months old
-9. `fidscript_functions`, `fidscript_nats`, maven-repo, verdaccio, registry data
-10. Host services + crons (webmail, mcp-http, instantdb backup, space maintenance) — re-declare on the new VPS
+4. `next-mavens-evolution-api_platform_postgres` (WhatsApp instances/chats) — **now in the full-platform backup (evolution-pg/)**
+5. `fidscript_minio` (customer assets + `backups-platform` = the only pg-dump archive) — **now mirrored off-server** (the backup store itself is in the B2 mirror)
+6. `secrets/` + both `.env` files + `/home/…/instant/self-hosting/.env` + age key — **secrets/.env/instant-env in the backup (host-config/); the age key itself stays off every backup by design**
+7. `acme-wildcard/state` (LE account + wildcard key) + `fidscript_acme_dns` — **state now in the backup**
+8. `/opt/nextmavens-registry` storage (npm packages) — **now in the B2 mirror**
+9. `fidscript_functions`, `fidscript_nats`, maven-repo, verdaccio, registry data — **functions now in the backup; NATS/JetStream is re-derivable**
+10. Host services + crons (webmail, mcp-http, instantdb backup, space maintenance, **the recovery controller + backup/restore timers**) — re-declare on the new VPS (the timers are installed by `install-recovery.sh` / `install-backup.sh`)
