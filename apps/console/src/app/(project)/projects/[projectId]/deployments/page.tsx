@@ -17,6 +17,7 @@ import { StrategyCard } from '@/components/project/strategy-card';
 import { EnvironmentGateCard } from '@/components/project/env-gate-card';
 import { ProductionCard } from '@/components/project/deployments-production';
 import { DeploymentHistoryTable } from '@/components/project/deployment-history-table';
+import { DeploymentLiveRefresher } from '@/components/project/deployment-live-refresher';
 import { DeploymentQueueStrip } from '@/components/project/deployment-queue-strip';
 import { DeploymentEnvVarsCard } from '@/components/project/deployment-env-vars-card';
 import { DeploymentsTabs } from '@/components/project/deployments-tabs';
@@ -104,6 +105,10 @@ export default async function ProjectDeploymentsPage({
 
       {active === 'deployment' ? (
         <div className="space-y-6">
+          {/* Keeps the list + production card current while a build moves;
+              no manual reload needed. */}
+          <DeploymentLiveRefresher inFlight={inFlight} />
+
           {/* The queue's own view: what waits, what is moving, who holds
               the lane, and whether the scheduler is clean — read live. */}
           <DeploymentQueueStrip projectId={project.id} />
