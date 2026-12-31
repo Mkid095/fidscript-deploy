@@ -1,0 +1,14 @@
+[Unit]
+Description=Hourly full-platform backup to the private Telegram offsite channel
+Wants=fidscript-backup-telegram.service
+
+[Timer]
+# 05 past the hour, hourly. Randomized delay spreads it off other :05 jobs;
+# Persistent makes a missed hour (reboot) run at boot.
+OnCalendar=*-*-* *:05:00
+RandomizedDelaySec=120
+Persistent=true
+Unit=fidscript-backup-telegram.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,26 @@
+# FIDScript full-platform backup → private Telegram offsite (hourly)
+#
+# Runs the SAME pipeline as the daily B2 backup (platform-backup.sh) with
+# PLATFORM_BACKUP_TG=1 / PLATFORM_BACKUP_NO_B2=1: dump + encrypt locally,
+# split into verifiable parts, upload to the private backup channel,
+# catalogue the message/file ids + t.me links. The B2 daily timer is the
+# independent primary offsite; this is the redundant second destination.
+#
+# flock makes overlapping runs impossible (hourly timer vs a manual run);
+# a 60-minute TimeoutStartSec backstop covers a wedged upload.
+
+[Unit]
+Description=FIDScript full-platform backup to the private Telegram offsite channel
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+User=root
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=PLATFORM_BACKUP_TG=1
+Environment=PLATFORM_BACKUP_NO_B2=1
+ExecStart=/usr/bin/flock -n /opt/fidscript-deploy/ops/lock-platform-backup.flock /bin/bash /opt/fidscript-deploy/installer/ops/backup/platform-backup.sh
+# a stuck run (e.g. Telegram API down mid-upload) must not hold the lane
+TimeoutStartSec=45min
+Nice=10

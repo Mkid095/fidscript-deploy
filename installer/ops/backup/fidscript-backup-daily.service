@@ -8,7 +8,11 @@ Type=oneshot
 # Root: docker control + /home/ken/.backup/age.key + rclone config
 User=root
 Environment=HOME=/home/ken
-ExecStart=/opt/fidscript-deploy/installer/ops/backup/platform-backup.sh
+# Shared lock with the hourly Telegram-offsite variant: two simultaneous runs
+# would stop Stalwart at the same moment (inconsistent RocksDB snapshot).
+# The daily run WAITS up to 30 min for a busy hourly run, then proceeds; a
+# lock still held after that is a wedged run and the daily then fails loudly.
+ExecStart=/usr/bin/flock -w 1800 /opt/fidscript-deploy/ops/lock-platform-backup.flock /opt/fidscript-deploy/installer/ops/backup/platform-backup.sh
 TimeoutStartSec=2h
 StandardOutput=journal
 StandardError=journal

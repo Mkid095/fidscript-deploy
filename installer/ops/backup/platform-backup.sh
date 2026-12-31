@@ -246,13 +246,31 @@ log "bundle staged: $(du -h "$BUNDLE" | cut -f1)"
 
 # ── 7. encrypt + upload ───────────────────────────────────────────────────────
 age -r "$RECIPIENT" -o "$BUNDLE_ENC" "$BUNDLE"
-log "uploaded to ${RCLONE_REMOTE}:${BUCKET}/${PREFIX}/fidscript-platform-${TS}.age"
-rclone copy "$BUNDLE_ENC" "${RCLONE_REMOTE}:${BUCKET}/${PREFIX}/" \
-  || fail "B2 upload failed"
-rm -f "$BUNDLE_ENC" "$BUNDLE"
+if [ "${PLATFORM_BACKUP_NO_B2:-0}" = "1" ]; then
+  log "B2 upload skipped (PLATFORM_BACKUP_NO_B2=1 — this run ships elsewhere)"
+else
+  log "uploaded to ${RCLONE_REMOTE}:${BUCKET}/${PREFIX}/fidscript-platform-${TS}.age"
+  rclone copy "$BUNDLE_ENC" "${RCLONE_REMOTE}:${BUCKET}/${PREFIX}/" \
+    || fail "B2 upload failed"
+  # retention: prune >7d in our prefix (never touch the instant/ prefix)
+  rclone deletefiles --max-age 7d "${RCLONE_REMOTE}:${BUCKET}/${PREFIX}/" 2>/dev/null || true
+fi
 
-# ── 8. retention: prune >7d in our prefix (never touch the instant/ prefix) ─
-rclone deletefiles --max-age 7d "${RCLONE_REMOTE}:${BUCKET}/${PREFIX}/" 2>/dev/null || true
+# ── 7b. optional second offsite: the private Telegram channel ─────────────────
+# Additive, never replaces B2 (keep both recovery destinations independent).
+# The uploader splits the .age into independently verifiable parts, uploads
+# them as channel documents, records message/file ids + links in its local
+# catalogue, and re-downloads a part to prove round-trip integrity. It fails
+# soft: the B2 copy is always the surviving record.
+if [ "${PLATFORM_BACKUP_TG:-0}" = "1" ]; then
+  TG_PY="/opt/fidscript-deploy/installer/ops/backup/telegram-offsite.py"
+  TG_CATALOG="/opt/fidscript-deploy/ops/telegram-backups"
+  mkdir -p "$TG_CATALOG"
+  echo "${DB_LIST}" > "$TG_CATALOG/last-db-list.txt"
+  python3 "$TG_PY" upload "$BUNDLE_ENC" \
+    || log "WARN: telegram offsite upload failed — B2 remains the surviving record"
+fi
+rm -f "$BUNDLE_ENC" "$BUNDLE"
 KEEP=3
 # local: keep only the newest (the current one was removed above; keep staging clean)
 log "=== platform backup ${TS} complete (databases: ${DB_LIST})"

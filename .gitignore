@@ -46,3 +46,7 @@ apps/console/out/
 
 # Python bytecode (ops installers compile-check in place)
 __pycache__/
+
+# Telegram offsite backup credentials (bot token) — copied from
+# telegram.env.example on install; the filled-in file stays on the host.
+installer/ops/backup/telegram.env
