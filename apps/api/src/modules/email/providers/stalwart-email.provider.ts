@@ -157,7 +157,16 @@ export class StalwartEmailProvider implements IEmailProvider {
       const creds = await this.resolveJmapCredentials();
       const credentials = Buffer.from(`${creds.user}:${creds.pass}`).toString('base64');
       const response = await this.client.post<JmapResponse>('', {
-        using: ['urn:ietf:params:jmap:core', 'urn:stalwart:jmap'],
+        // `mail` is required for the Email/* and Mailbox/* methods (listMessages,
+        // saveOutboundMessage); Stalwart answers `unknownMethod` for them when the
+        // capability is not declared. It is additive — the admin session advertises
+        // it — so the domain/account methods that only need `core` + `stalwart`
+        // keep working.
+        using: [
+          'urn:ietf:params:jmap:core',
+          'urn:ietf:params:jmap:mail',
+          'urn:stalwart:jmap',
+        ],
         methodCalls: [[method, args, '0']],
       }, {
         headers: { Authorization: `Basic ${credentials}` },
@@ -583,6 +592,69 @@ export class StalwartEmailProvider implements IEmailProvider {
   async deleteMessages(ids: string[]): Promise<void> {
     if (!ids.length) return;
     await this.call('Email/set', { destroy: ids });
+  }
+
+  /**
+   * Save an outbound copy of a message the platform sent into the owner
+   * account's "Sent Items" mailbox (role `sent`), so it shows up under
+   * "Sent" in webmail exactly like a message sent from the client.
+   *
+   * This runs under the admin JMAP credential but targets `accountId` —
+   * verified against this Stalwart build: the admin session may create
+   * messages in any account's mailbox. The Sent mailbox is created on
+   * demand. Returns the new JMAP message id.
+   */
+  async saveOutboundMessage(input: {
+    accountId: string;
+    from: string;
+    to?: string[];
+    subject?: string;
+    text?: string;
+    html?: string;
+    sentAt?: string;
+  }): Promise<string> {
+    const sentMailboxId = await this.ensureSentMailbox(input.accountId);
+
+    const email: Record<string, unknown> = {
+      from: [{ email: input.from }],
+      subject: input.subject ?? '',
+      mailboxIds: { [sentMailboxId]: true },
+    };
+    if (input.to && input.to.length > 0) email.to = input.to.map((address) => ({ email: address }));
+    if (input.text) email.textBody = input.text;
+    if (input.html) email.htmlBody = input.html;
+    email.sentAt = input.sentAt ?? new Date().toISOString();
+
+    const created = await this.call<{ created: Record<string, { id: string }> }>('Email/set', {
+      accountId: input.accountId,
+      create: { newSentEmail: email },
+      onSuccess: 'reportChanges',
+    });
+    const id = created.created?.newSentEmail?.id;
+    if (!id) throw new InternalServerErrorException('Stalwart did not return the created Sent message id');
+    return id;
+  }
+
+  /**
+   * The account's Sent mailbox id, creating it on demand. Stalwart ships a
+   * standard "Sent Items" mailbox per account, but a freshly-provisioned or
+   * hand-removed one is handled by falling back to a `Mailbox/set` create.
+   */
+  private async ensureSentMailbox(accountId: string): Promise<string> {
+    const query = await this.call<{ ids: string[] }>('Mailbox/query', {
+      accountId,
+      filter: { role: 'sent' },
+      limit: 1,
+    });
+    const existing = query.ids?.[0];
+    if (existing) return existing;
+
+    const created = await this.call<{ created: Record<string, { id: string }> }>('Mailbox/set', {
+      create: { newSent: { accountId, name: 'Sent Items', role: 'sent' } },
+    });
+    const id = created.created?.newSent?.id;
+    if (!id) throw new InternalServerErrorException('Stalwart did not create the Sent mailbox');
+    return id;
   }
 
   // ── Helpers ───────────────────────────────────────────────────────

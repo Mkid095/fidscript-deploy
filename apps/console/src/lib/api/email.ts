@@ -300,8 +300,11 @@ export async function getEmailAliases(
 export async function getEmailMessages(
   projectId: string,
 ): Promise<EmailMessage[]> {
+  // The API's default window is the 50 newest overall; a busy project's older
+  // outbound rows would be pushed out and its "Sent" view would undercount.
+  // Fetch a wider window so what went out stays visible, not just the tail.
   return api
-    .get<EmailMessage[]>(`/projects/${projectId}/email/messages`)
+    .get<EmailMessage[]>(`/projects/${projectId}/email/messages?limit=200`)
     .catch(() => []);
 }
 

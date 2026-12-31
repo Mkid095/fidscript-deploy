@@ -168,6 +168,20 @@ export interface IEmailProvider {
   setMessageRead(id: string, isRead: boolean): Promise<void>;
   setMessageStarred(id: string, starred: boolean): Promise<void>;
   deleteMessages(ids: string[]): Promise<void>;
+  /**
+   * Save an outbound copy of a platform-sent message into the owning
+   * account's "Sent Items" mailbox, so it is visible under "Sent" in
+   * webmail. Returns the new JMAP message id.
+   */
+  saveOutboundMessage(input: {
+    accountId: string;
+    from: string;
+    to?: string[];
+    subject?: string;
+    text?: string;
+    html?: string;
+    sentAt?: string;
+  }): Promise<string>;
 }
 
 export const EMAIL_PROVIDER = Symbol('IEmailProvider');

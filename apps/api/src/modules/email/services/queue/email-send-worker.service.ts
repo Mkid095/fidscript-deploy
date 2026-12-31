@@ -19,6 +19,7 @@ import { EmailTrackingService } from '@/modules/email/services/email-tracking.se
 import { BounceParserService } from '@/modules/email/services/bounce-parser.service';
 import { EmailReputationService } from '@/modules/email/services/email-reputation.service';
 import { EventService } from '@/modules/events/event.service';
+import { EmailOutboxArchiveService } from '@/modules/email/services/email-outbox-archive.service';
 import { NatsConnection } from 'nats';
 
 const EMAIL_SEND_STREAM = 'EMAIL_SEND';
@@ -39,6 +40,7 @@ export class EmailSendWorkerService implements OnModuleInit, OnModuleDestroy {
     private readonly bounceParser: BounceParserService,
     private readonly reputation: EmailReputationService,
     private readonly eventService: EventService,
+    private readonly outboxArchive: EmailOutboxArchiveService,
   ) {}
 
   async onModuleInit() {
@@ -189,6 +191,24 @@ export class EmailSendWorkerService implements OnModuleInit, OnModuleDestroy {
         failureType,
       });
 
+      // File a "Sent" copy for accepted sends, so the message is visible under
+      // "Sent" in webmail exactly like a manually-sent one. Best-effort: a
+      // failure here never fails the (already-delivered) send — it just skips
+      // the copy. The service swallows its own errors and returns null.
+      let jmapMessageId: string | null = null;
+      if (status === 'SENT') {
+        jmapMessageId = await this.outboxArchive
+          .archive({
+            projectId: job.projectId,
+            from: job.from,
+            to: job.to ? [job.to] : undefined,
+            subject: job.subject,
+            text: job.text,
+            html: job.html,
+          })
+          .catch(() => null);
+      }
+
       // Update message status
       const updateData: Record<string, unknown> = {
         status,
@@ -197,6 +217,7 @@ export class EmailSendWorkerService implements OnModuleInit, OnModuleDestroy {
         failureType: failureType !== 'NONE' ? failureType : null,
       };
       if (errorMsg) updateData['error'] = errorMsg;
+      if (jmapMessageId) updateData['jmapMessageId'] = jmapMessageId;
 
       if (status === 'SOFT_BOUNCE') {
         updateData['nextRetryAt'] = this.calcNextRetry(job.attempt);

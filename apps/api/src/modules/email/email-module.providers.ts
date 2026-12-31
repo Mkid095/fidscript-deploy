@@ -89,6 +89,7 @@ import { ConversationService, ConversationStoreService } from './services/conver
 import { RetentionPolicyService } from './services/retention-policy.service';
 import { LegalHoldService } from './services/legal-hold.service';
 import { EmailBrandIdentityService } from './services/brand-identity.service';
+import { EmailOutboxArchiveService } from './services/email-outbox-archive.service';
 
 export const emailProviders = [
   EmailDomainService, EmailMailboxService, MailboxCrudService, MailboxAccessService,
@@ -120,6 +121,7 @@ export const emailProviders = [
   EmailSyncService, EmailSyncPullService, EmailSyncStateService, EmailSyncBroadcastService,
   EmailSyncEmailMapperService, EmailSyncMessageStoreService, EmailSyncPollService,
   EmailSendQueueService, EmailSendWorkerService,
+  EmailOutboxArchiveService,
   EmailIdempotencyService, IdempotencyStoreService,
   EmailReputationService, EmailReputationStoreService,
   AbuseDetectionService, AbuseDetectionStoreService,
