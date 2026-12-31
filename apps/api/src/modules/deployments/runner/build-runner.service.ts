@@ -8,6 +8,7 @@ import { RegistryPackageOverlayService } from './registry-package-overlay.servic
 import { RuntimeEnv } from '../types/deployment-profile';
 import { EnvDiscoveryService } from '../env/discovery.service';
 import { EnvValidationService } from '../env/validation.service';
+import { BuildGovernorService } from './build-governor.service';
 import type { AvailableVar, ValidationSnapshot } from '../env/validation.service';
 import type { EnvEnvironment, EnvGateMode, EnvRequirement, EnvValidationResult } from '../env/types';
 import { envFailureSummary, envReportLines } from '../env/types';
@@ -129,6 +130,7 @@ export class BuildRunnerService {
     private registryPackages: RegistryPackageOverlayService,
     private envDiscovery: EnvDiscoveryService,
     private envValidation: EnvValidationService,
+    private buildGovernor: BuildGovernorService,
   ) {}
 
   async buildAndDeploy(
@@ -208,12 +210,22 @@ export class BuildRunnerService {
       });
 
       // Build
+      //
+      // The governor caps the build's BuildKit container(s) live (CPU +
+      // memory) so a build can never again starve the API and the running
+      // customer apps — it is released the moment the build step ends.
+      await this.buildGovernor.activate();
       this.log(onLog, `[runner] Building image…`);
-      const buildResult = await provider.build({
-        deploymentId, releaseId, projectId: opts.projectId, projectSlug, projectType, releaseVersion,
-        source, ...this.overridesFor(opts), buildTarget: opts.buildTarget,
-        envVars, buildEnvVars: buildEnvVars ?? [], onLog, workspace: ws,
-      });
+      let buildResult: BuildResult;
+      try {
+        buildResult = await provider.build({
+          deploymentId, releaseId, projectId: opts.projectId, projectSlug, projectType, releaseVersion,
+          source, ...this.overridesFor(opts), buildTarget: opts.buildTarget,
+          envVars, buildEnvVars: buildEnvVars ?? [], onLog, workspace: ws,
+        });
+      } finally {
+        await this.buildGovernor.deactivate();
+      }
 
       if (!buildResult.success) {
         return { buildResult, deployResult: { containerId: '', deploymentUrl: '', deployDurationMs: 0, success: false, error: buildResult.error }, envValidation };

@@ -61,6 +61,9 @@ function makeRunner(
     { apply: jest.fn(async () => ({ merged: [] })), markMerged: jest.fn() } as never,
     new EnvDiscoveryService(),
     new EnvValidationService(),
+    // BuildGovernorService (7th ctor arg): no-op caps so the spec never
+    // shells out to `docker update` for the build lane.
+    { activate: jest.fn(async () => undefined), deactivate: jest.fn(async () => undefined) } as never,
   );
   return runner;
 }
