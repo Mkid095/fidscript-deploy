@@ -1,0 +1,10 @@
+[Unit]
+Description=Weekly restore drill timer (Sunday 06:10 UTC, Persistent)
+
+[Timer]
+OnCalendar=Sun *-*-* 06:10:00
+Persistent=true
+Unit=fidscript-restore-test.service
+
+[Install]
+WantedBy=timers.target

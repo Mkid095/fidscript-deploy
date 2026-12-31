@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily full-platform backup timer (04:30 UTC, Persistent)
+
+[Timer]
+OnCalendar=*-*-* 04:30:00
+Persistent=true
+RandomizedDelay=15min
+Unit=fidscript-backup-daily.service
+
+[Install]
+WantedBy=timers.target

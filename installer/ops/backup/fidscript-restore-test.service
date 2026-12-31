@@ -1,0 +1,14 @@
+[Unit]
+Description=Weekly automated restore drill (isolated, verified)
+Wants=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+User=root
+Environment=HOME=/home/ken
+ExecStart=/opt/fidscript-deploy/installer/ops/backup/restore-test.sh
+TimeoutStartSec=2h
+
+[Install]
+WantedBy=multi-user.target

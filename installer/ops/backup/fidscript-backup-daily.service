@@ -1,0 +1,17 @@
+[Unit]
+Description=FIDScript full-platform encrypted backup (B2)
+Wants=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+# Root: docker control + /home/ken/.backup/age.key + rclone config
+User=root
+Environment=HOME=/home/ken
+ExecStart=/opt/fidscript-deploy/installer/ops/backup/platform-backup.sh
+TimeoutStartSec=2h
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

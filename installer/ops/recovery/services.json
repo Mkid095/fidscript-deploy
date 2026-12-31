@@ -1,0 +1,168 @@
+{
+  "_comment": "FIDScript recovery registry. Consumed by installer/ops/recovery/recovery.py (host-level, systemd, independent of the API). JSON instead of YAML so the controller stays Python-stdlib-only. 'tiers' define boot order: tier N+1 is only gated on after tier N is healthy. App containers (fidscript-<project-slug>-*) are deliberately EXCLUDED \u2014 the deployment engine owns their blue-green lifecycle; this controller must never restart a candidate or a draining predecessor.",
+  "tiers": [
+    {
+      "name": "base",
+      "services": [
+        {
+          "name": "fidscript_postgres",
+          "criticality": "critical",
+          "health": "docker",
+          "deadline_seconds": 180,
+          "verify_deadline_seconds": 180,
+          "on_recovery": "data-check"
+        },
+        {
+          "name": "fidscript_redis",
+          "criticality": "critical",
+          "health": "docker",
+          "deadline_seconds": 300,
+          "verify_deadline_seconds": 120
+        },
+        {
+          "name": "fidscript_nats",
+          "criticality": "critical",
+          "health": "docker",
+          "deadline_seconds": 900,
+          "verify_deadline_seconds": 120
+        },
+        {
+          "name": "fidscript_minio",
+          "criticality": "critical",
+          "health": "docker",
+          "deadline_seconds": 300,
+          "verify_deadline_seconds": 120
+        },
+        {
+          "name": "fidscript_docker_tcp",
+          "criticality": "high",
+          "health": "process",
+          "restart_ceiling": 3
+        },
+        {
+          "name": "fidscript_traefik",
+          "criticality": "critical",
+          "health": "docker",
+          "deadline_seconds": 900,
+          "verify_deadline_seconds": 120
+        }
+      ]
+    },
+    {
+      "name": "data-layer",
+      "services": [
+        {
+          "name": "fidscript_pgbouncer",
+          "criticality": "critical",
+          "health": "docker",
+          "deadline_seconds": 180,
+          "verify_deadline_seconds": 120,
+          "on_recovery": "data-check"
+        },
+        {
+          "name": "fidscript_stalwart",
+          "criticality": "critical",
+          "health": "docker",
+          "deadline_seconds": 300,
+          "verify_deadline_seconds": 300,
+          "on_recovery": "data-check"
+        },
+        {
+          "name": "self-hosting-postgres-1",
+          "criticality": "critical",
+          "health": "docker",
+          "deadline_seconds": 180,
+          "verify_deadline_seconds": 180,
+          "on_recovery": "data-check"
+        }
+      ]
+    },
+    {
+      "name": "application",
+      "services": [
+        {
+          "name": "fidscript_api",
+          "criticality": "critical",
+          "health": "docker",
+          "deadline_seconds": 600,
+          "verify_deadline_seconds": 420
+        },
+        {
+          "name": "fidscript_dashboard",
+          "criticality": "high",
+          "health": "docker",
+          "deadline_seconds": 900,
+          "verify_deadline_seconds": 240
+        },
+        {
+          "name": "fidscript_acme_wildcard",
+          "criticality": "high",
+          "health": "process",
+          "restart_ceiling": 3
+        },
+        {
+          "name": "self-hosting-server-1",
+          "criticality": "critical",
+          "health": "http",
+          "probe_path": "/health",
+          "probe_port": 8888,
+          "probe_retries": 3,
+          "deadline_seconds": 600,
+          "verify_deadline_seconds": 300,
+          "note": "JVM \u2014 long warm-up. The API's own watchdog could not see this container; this is the fix for that gap."
+        }
+      ]
+    },
+    {
+      "name": "optional-addons",
+      "services": [
+        {
+          "name": "fidscript_registry",
+          "criticality": "optional",
+          "health": "docker",
+          "deadline_seconds": 300,
+          "verify_deadline_seconds": 180
+        },
+        {
+          "name": "self-hosting-rustfs-1",
+          "criticality": "optional",
+          "health": "process",
+          "restart_ceiling": 3
+        },
+        {
+          "name": "self-hosting-maven-repository-1",
+          "criticality": "optional",
+          "health": "process",
+          "restart_ceiling": 3
+        },
+        {
+          "name": "self-hosting-www-1",
+          "criticality": "optional",
+          "health": "process",
+          "restart_ceiling": 3
+        }
+      ]
+    }
+  ],
+  "excludes": [
+    "fidscript-[0-9a-f]*-",
+    "buildx_build_*",
+    "nextmavens-*"
+  ],
+  "policy": {
+    "interval_seconds": 60,
+    "backoff_ladder_seconds": [
+      60,
+      300,
+      900,
+      3600
+    ],
+    "restart_loop_window_seconds": 600,
+    "restart_loop_threshold": 3,
+    "halt_after_loop_seconds": 3600,
+    "alert_throttle_seconds": 1800,
+    "boot_detection_uptime_seconds": 1800,
+    "boot_tier_deadline_seconds": 900,
+    "boot_report_path": "/opt/fidscript-deploy/ops/boot-report.json"
+  }
+}

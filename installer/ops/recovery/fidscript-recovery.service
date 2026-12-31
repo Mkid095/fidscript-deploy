@@ -1,0 +1,34 @@
+# FIDScript infrastructure recovery controller
+#
+# Host-level, API-independent fleet recovery: tiered boot orchestration,
+# health-deadline restarts with backoff + restart-loop detection, and
+# post-restart data-integrity verification (pgbouncer userlist auto-resync
+# included). See installer/ops/recovery/README and
+# docs/INFRA_RECOVERY_RUNBOOK.md in the FIDScript repository.
+#
+# Installed by installer/scripts/install-recovery.sh (idempotent).
+
+[Unit]
+Description=FIDScript infrastructure recovery controller
+Documentation=file:///opt/fidscript-deploy/installer/ops/recovery/README.md
+After=docker.service network-online.target
+Wants=docker.service
+# The controller must come up BEFORE the API's own boot tasks, and it must
+# keep running no matter what the API does.
+Requires=docker.service
+
+[Service]
+Type=simple
+User=root
+# Root: it drives `docker restart` on data-plane containers and rewrites
+# pgbouncer's userlist. The Docker socket is the only control surface.
+ExecStart=/usr/bin/python3 /opt/fidscript-deploy/installer/ops/recovery/recovery.py
+Restart=always
+RestartSec=10
+# The controller writes its own state file and re-reads it after every
+# restart, so a wedge that systemd kills simply resumes from disk state.
+TimeoutStartSec=120
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+[Install]
+WantedBy=multi-user.target
