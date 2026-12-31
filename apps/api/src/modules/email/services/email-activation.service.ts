@@ -229,7 +229,9 @@ export class EmailActivationService {
     }
 
     if (run.state === 'WAITING_FOR_PROPAGATION' || run.state === 'VERIFYING_DNS') {
-      const checks = await this.mailDns.verifyEmailDns(run.projectId, ed.domain);
+      // This poller's whole job is to catch the moment propagation lands — a
+      // memoized answer would lag it, so check the zone live.
+      const checks = await this.mailDns.verifyEmailDns(run.projectId, ed.domain, { fresh: true });
       const allOk = checks.dkim && checks.spf && checks.dmarc && checks.mx;
       const since = new Date(run.updatedAt).getTime();
       if (allOk) {

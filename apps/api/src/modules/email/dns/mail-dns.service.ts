@@ -73,6 +73,22 @@ export interface EmailDnsVerification {
 export class MailDnsService {
   private readonly logger = new Logger(MailDnsService.name);
 
+  /**
+   * Short-TTL memo of `verifyEmailDns` results, keyed `projectId:domain`.
+   *
+   * A single verification fans out to a Stalwart DKIM listing plus a Cloudflare
+   * zone lookup and up to five record listings — that is ~1s of external
+   * network on every hit, and the dashboard's Email tab asks for it on each
+   * load. DNS records do not change second-to-second, so a fresh answer is
+   * fine to reuse for ~45s: the display path reads the cache, and anything
+   * that just wrote records (setup / an explicit "verify now") either passes
+   * `fresh` to recompute or clears the entry, so no screen is ever stuck on a
+   * stale "pending". Fault states (Stalwart down / no zone) are NOT cached —
+   * they are transient and would otherwise mask a recovery for the whole TTL.
+   */
+  private readonly dnsVerifyCache = new Map<string, { at: number; value: EmailDnsVerification }>();
+  private static readonly DNS_VERIFY_CACHE_TTL_MS = 45_000;
+
   constructor(
     private dkimService: DkimService,
     private cloudflare: CloudflarePrimitive,
@@ -157,10 +173,13 @@ export class MailDnsService {
     } = {},
   ): Promise<EmailDnsSetupResult> {
     const ledgerDomainId = opts.domainId ?? (await this.ledgerDomainIdFor(projectId, domain));
-    if (ledgerDomainId) {
-      return this.engineSetup(projectId, domain, ledgerDomainId, opts.confirmed ?? true, opts.brandOverride);
-    }
-    return this.legacySetupEmailDns(projectId, domain, opts.brandOverride);
+    const result = ledgerDomainId
+      ? await this.engineSetup(projectId, domain, ledgerDomainId, opts.confirmed ?? true, opts.brandOverride)
+      : await this.legacySetupEmailDns(projectId, domain, opts.brandOverride);
+    // Something just rewrote what the zone carries — a memoized verification
+    // is now a lie; drop it so the next read recomputes.
+    this.clearEmailDnsCache(projectId, domain);
+    return result;
   }
 
   /** The engine path: desired records are written and tracked; the apex MX is normalised. */
@@ -432,7 +451,50 @@ export class MailDnsService {
    * needs to explain a failure: which MX host is actually there, and which
    * DKIM selectors Stalwart wants.
    */
-  async verifyEmailDns(projectId: string, domain: string): Promise<EmailDnsVerification> {
+  async verifyEmailDns(
+    projectId: string,
+    domain: string,
+    opts?: { fresh?: boolean },
+  ): Promise<EmailDnsVerification> {
+    const key = `${projectId}:${domain}`;
+    if (!opts?.fresh) {
+      const hit = this.dnsVerifyCache.get(key);
+      if (hit && Date.now() - hit.at < MailDnsService.DNS_VERIFY_CACHE_TTL_MS) {
+        return hit.value;
+      }
+    }
+    const result = await this.computeEmailDnsVerification(projectId, domain);
+    // Only a real answer gets memoized. `unverifiable` is a fault or no-zone
+    // state — caching it would mask a Stalwart/provider recovery for the TTL.
+    if (!result.unverifiable) {
+      this.dnsVerifyCache.set(key, { at: Date.now(), value: result });
+    }
+    return result;
+  }
+
+  /**
+   * Drop memoized verifications, called after something rewrote what the zone
+   * should carry so the next read is honest. `projectId`+`domain` for one, a
+   * bare `projectId` for that project's domains, neither for everything.
+   */
+  clearEmailDnsCache(projectId?: string, domain?: string): void {
+    if (projectId === undefined && domain === undefined) {
+      this.dnsVerifyCache.clear();
+      return;
+    }
+    if (projectId !== undefined && domain !== undefined) {
+      this.dnsVerifyCache.delete(`${projectId}:${domain}`);
+      return;
+    }
+    const isMatch = (k: string) =>
+      projectId !== undefined ? k.startsWith(`${projectId}:`) : k.endsWith(`:${domain}`);
+    for (const k of [...this.dnsVerifyCache.keys()]) if (isMatch(k)) this.dnsVerifyCache.delete(k);
+  }
+
+  private async computeEmailDnsVerification(
+    projectId: string,
+    domain: string,
+  ): Promise<EmailDnsVerification> {
     const mailHost = this.mailHostOf(domain);
     const empty: EmailDnsVerification = {
       dkim: false,

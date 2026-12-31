@@ -222,7 +222,8 @@ export class EmailDomainService {
 
     // Report which are actually confirmed now — the chips stay "pending"
     // until this says otherwise.
-    const checks = await this.mailDnsService.verifyEmailDns(projectId, name);
+    // Just wrote the records — need the live truth, not a memoized answer.
+    const checks = await this.mailDnsService.verifyEmailDns(projectId, name, { fresh: true });
     const allVerified = checks.dkim && checks.spf && checks.dmarc && checks.mx;
     const allRecordsOk =
       dnsResult !== null &&
@@ -325,7 +326,8 @@ export class EmailDomainService {
     }
 
     if (domain.status === 'VERIFIED') {
-      const result = await this.mailDnsService.verifyEmailDns(projectId, domain.domain);
+      // Records were just written above — confirm with a live check.
+      const result = await this.mailDnsService.verifyEmailDns(projectId, domain.domain, { fresh: true });
       const allVerified = result.dkim && result.spf && result.dmarc && result.mx;
 
       await this.prisma.emailDomain.update({
