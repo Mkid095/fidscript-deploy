@@ -127,6 +127,22 @@ SPACE_LABEL = "host-space"
 SPACE_DEGRADED_PCT = int(os.environ.get("SPACE_DEGRADED_PCT", "85"))
 SPACE_DOWN_PCT = int(os.environ.get("SPACE_DOWN_PCT", "90"))
 
+# --- offsite backup stream ---------------------------------------------------
+# The hourly Telegram-offsite job (installer/ops/backup/telegram-offsite.py)
+# drops a last-success marker after every verified upload. A marker that goes
+# stale means the whole offsite stream (timer, channel, or key) has stopped —
+# the one thing a backup system must never do. File-gated: a host without the
+# marker simply doesn't run this target, so a bare install stays clean.
+# No auto-remediation: a failed backup already fires its own incident alert,
+# so the watchdog only reports the gap, it never re-triggers the job.
+BACKUP_MARKER = Path(os.environ.get(
+    "FIDSCRIPT_BACKUP_MARKER", "/opt/fidscript-deploy/ops/telegram-backups/last-success.json"))
+BACKUP_LABEL = "offsite-backup"
+# The hourly cadence means a couple of hours stale is a blip (API hiccup);
+# a full day stale is a genuine outage of the offsite stream.
+BACKUP_DEGRADED_H = int(os.environ.get("BACKUP_DEGRADED_H", "4"))
+BACKUP_DOWN_H = int(os.environ.get("BACKUP_DOWN_H", "24"))
+
 # --- email design -----------------------------------------------------------
 # Logo: hotlink the platform-served address (standing rule — never an
 # embedded blob). fidscript.com serves it directly; most stable source.
@@ -141,12 +157,15 @@ DISPLAY_NAMES = {
     "viv-api": "the VIVENTURE WhatsApp API",
     "viv-console": "the VIVENTURE console website",
     "space": "the host's disk space",
+    "backup": "the offsite backup stream",
 }
 SHORT_NAMES = {
     "pg": "Instant database",
     "server": "Instant data service",
     "viv-api": "VIVENTURE WhatsApp API",
     "viv-console": "VIVENTURE console",
+    "space": "Host disk space",
+    "backup": "Offsite backup stream",
 }
 WHAT_THEY_DO = {
     "pg": "stores all of your apps' data (messages, contacts, events)",
@@ -154,8 +173,39 @@ WHAT_THEY_DO = {
     "viv-api": "handles WhatsApp messaging behind the VIVENTURE console (reading provider message states, sending messages)",
     "viv-console": "the website you use to manage VIVENTURE",
     "space": "is the room everything above runs in — a full disk stops builds and can kill containers",
+    "backup": "keeps an encrypted, off-server copy of the whole platform so it can be rebuilt even if this VPS is lost",
 }
 STATE_COLORS = {"DOWN": "#D93025", "DEGRADED": "#B26B00", "RESTORED": "#188038", "TEST": "#5F6368"}
+
+# Per-target overrides for the plain-language copy. Used only where the global
+# "we are restarting it automatically" wording would be a lie (targets that
+# have no auto-remediation by design).
+COMP_COPY = {
+    "backup": {
+        "DEGRADED": {
+            "what": ("{comp} is running behind — the hourly encrypted offsite backup has not "
+                     "been verified as uploaded for a while."),
+            "action": ("The backup job already alerts on its own failures, so we are not "
+                       "restarting it from the watchdog (that would race the backup timer's lock). "
+                       "A human should check the timer, the channel, and the backup key, then "
+                       "trigger one backup to confirm the stream is healthy again."),
+            "means": ("Your most recent offsite copy is not fresh. The daily on-server backup "
+                      "still runs, but the independent off-server copy is the one you rely on if "
+                      "the whole VPS is lost, so this needs a look soon."),
+        },
+        "DOWN": {
+            "what": ("{comp} is DOWN — no verified offsite backup has been produced or uploaded "
+                     "for a full day or more."),
+            "action": ("The backup job's own alerts are the source of truth for why it stopped "
+                       "(Telegram API, timer, or the age key). The watchdog does not re-run the "
+                       "dump itself, because that would race the backup timer's lock and could "
+                       "stop Stalwart mid-snapshot."),
+            "means": ("You still have the daily on-server backup, but your independent off-server "
+                      "copy is a day or more stale. Until the timer is back, treat the off-server "
+                      "recovery path as not current."),
+        },
+    },
+}
 
 # Plain-language copy per state. {what} = "the service does X" filler.
 STATE_COPY = {
@@ -375,6 +425,44 @@ def space_noop() -> str:
     return "no auto-action for host-space (prune commands are in the alert detail)"
 
 
+def probe_backup() -> tuple[bool, str]:
+    """Freshness of the offsite backup stream, from the uploader's marker.
+    DEGRADED at BACKUP_DEGRADED_H, DOWN at BACKUP_DOWN_H since the last
+    verified upload. A missing marker is not a failure — the target is
+    file-gated in main() and simply doesn't run."""
+    try:
+        marker = json.loads(BACKUP_MARKER.read_text())
+        ts = marker.get("ts") or marker.get("created_utc")
+        if not ts:
+            return False, "backup marker present but unreadable (no timestamp)"
+        last = datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+        age_h = (datetime.now(timezone.utc) - last).total_seconds() / 3600.0
+        bid = marker.get("backup_id", "?")
+        if age_h >= BACKUP_DOWN_H:
+            return False, (f"offsite backup stream DOWN: last verified upload {bid} was "
+                           f"{age_h:.1f}h ago (threshold {BACKUP_DOWN_H}h). The Telegram offsite "
+                           f"is the independent recovery copy — B2 alone is not enough. Check: "
+                           f"`systemctl list-timers | grep fidscript-backup-telegram`, "
+                           f"`journalctl -u fidscript-backup-telegram -n 50`, then "
+                           f"`python3 telegram-offsite.py list`.")
+        if age_h >= BACKUP_DEGRADED_H:
+            return False, (f"offsite backup stream degraded: last verified upload {bid} was "
+                           f"{age_h:.1f}h ago (hourly cadence, threshold {BACKUP_DEGRADED_H}h) — "
+                           f"likely a Telegram API or timer hiccup; confirm the timer is alive.")
+        return True, f"last offsite backup {bid} {age_h:.1f}h ago (hourly cadence)"
+    except FileNotFoundError:
+        return False, "backup marker missing — is the Telegram offsite timer armed?"
+    except Exception as e:
+        return False, f"backup marker probe failed: {type(e).__name__}: {str(e)[:120]}"
+
+
+def backup_noop() -> str:
+    """No auto-action: a failed upload already fired its own incident alert
+    (the uploader posts to the incident receiver); re-running a dump cycle
+    from the watchdog would race the timer's flock and the recovery controller."""
+    return "no auto-action for the backup stream (the uploader's own failure alert is authoritative)"
+
+
 # ---------------------------------------------------------------------------
 # remediation
 # ---------------------------------------------------------------------------
@@ -561,9 +649,12 @@ def build_headsup_mail(state_name: str, label: str, ref: str, ts: str,
     platform = ("the VIVENTURE WhatsApp platform"
                 if component_key in ("viv-api", "viv-console")
                 else "the FIDScript data platform")
-    what = copy["what"].format(comp=comp)
-    action = copy["action"]
-    means = copy["means"]
+    # Targets without auto-remediation override the generic "we are restarting
+    # it" copy, so the email never claims an action that will not happen.
+    comp_copy = COMP_COPY.get(component_key, {}).get(state_name)
+    what = (comp_copy or copy)["what"].format(comp=comp)
+    action = comp_copy["action"] if comp_copy else copy["action"]
+    means = comp_copy["means"] if comp_copy else copy["means"]
     purpose = WHAT_THEY_DO.get(component_key, "")
     intro = f"{comp} is part of {platform}. It {purpose}." if purpose \
             else f"{comp} is part of {platform}."
@@ -877,6 +968,18 @@ def main() -> None:
             space_noop,
             0, SPACE_LABEL,
         )
+        # Offsite backup stream: file-gated on the uploader's last-success
+        # marker — a host that has not armed the Telegram offsite (no marker)
+        # simply does not watch it. Probe-only, same as space: a stale marker
+        # is reported, never "fixed" by re-running the dump.
+        if BACKUP_MARKER.exists():
+            step_component(
+                state, "backup", probe_backup,
+                lambda: True,
+                backup_noop,
+                backup_noop,
+                0, BACKUP_LABEL,
+            )
         time.sleep(LOOP_INTERVAL)
 
 
