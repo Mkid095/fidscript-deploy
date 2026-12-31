@@ -1,6 +1,6 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { execSync, execFileSync } from 'child_process';
+import { exec, execFile } from 'child_process';
 import { InstantClientService } from './instant-client.service';
 import { EventService } from '@/modules/events/event.service';
 
@@ -145,7 +145,7 @@ export class InstantHealthService implements OnModuleInit, OnModuleDestroy {
     }
 
     // 2. What the machine says about the container that carries it.
-    const container = this.containerState();
+    const container = await this.containerState();
 
     // 3. The flap record: a transition is what an operator means by "it
     //    dropped and came back".
@@ -216,7 +216,7 @@ export class InstantHealthService implements OnModuleInit, OnModuleDestroy {
    * INSTANT_DATA_PLANE_AUTO_RESTART=0; the cooldown is
    * INSTANT_DATA_PLANE_RESTART_COOLDOWN_MIN (default 5).
    */
-  private maybeAutoRestart(container?: { name: string; running: boolean; restarts: number }): void {
+  private async maybeAutoRestart(container?: { name: string; running: boolean; restarts: number }): Promise<void> {
     // A persistent down is where the operator looks hardest, and a silent
     // skip is the one answer that reads as "the watchdog is broken". Say
     // why a restart did not happen, every time it is withheld.
@@ -232,6 +232,7 @@ export class InstantHealthService implements OnModuleInit, OnModuleDestroy {
       );
       return;
     }
+    const plane = container; // non-undefined (guarded above); a const so the closure keeps the narrowing
     const now = Date.now();
     if (now - this.lastRestartAt < this.restartCooldownMs()) {
       const waitMin = Math.ceil((this.lastRestartAt + this.restartCooldownMs() - now) / 60_000);
@@ -240,8 +241,12 @@ export class InstantHealthService implements OnModuleInit, OnModuleDestroy {
       );
       return;
     }
-    try {
-      execFileSync('docker', ['restart', container.name], { timeout: 30_000, stdio: 'pipe' } as any);
+    const restarted = await new Promise<boolean>((resolve) => {
+      execFile('docker', ['restart', plane.name], { timeout: 30_000 }, (err) => {
+        resolve(!err);
+      });
+    });
+    if (restarted) {
       this.lastRestartAt = now;
       this.logger.warn(
         `Auto-restarted the Instant data plane (${container.name}) after a persistent health failure`,
@@ -251,8 +256,10 @@ export class InstantHealthService implements OnModuleInit, OnModuleDestroy {
         restarts: container.restarts,
         at: new Date(now).toISOString(),
       }, { actorType: 'system', resourceType: 'instant_data_plane', resourceId: container.name });
-    } catch (err) {
-      this.logger.error(`Could not auto-restart the Instant data plane: ${(err as Error).message}`);
+    } else {
+      this.logger.error(
+        `Could not auto-restart the Instant data plane (${container.name})`,
+      );
     }
   }
 
@@ -261,7 +268,7 @@ export class InstantHealthService implements OnModuleInit, OnModuleDestroy {
    * record. When the API cannot read Docker at all, the field is absent
    * rather than guessed at.
    */
-  private containerState():
+  private containerState(): Promise<
     | {
         name: string;
         running: boolean;
@@ -269,24 +276,32 @@ export class InstantHealthService implements OnModuleInit, OnModuleDestroy {
         restarts: number;
         startedAt: string | null;
       }
-    | undefined {
-    try {
-      const out = execSync(
-        `docker inspect ${DATA_PLANE_CONTAINER} --format '{{.State.Status}}|{{.State.Health.Status}}|{{.RestartCount}}|{{.State.StartedAt}}'`,
-        { timeout: 5_000, stdio: 'pipe' },
-      )
-        .toString()
-        .trim();
-      const [status, health, restarts, startedAt] = out.split('|');
-      return {
-        name: DATA_PLANE_CONTAINER,
-        running: status === 'running',
-        health: health === '<nil>' ? null : health,
-        restarts: Number(restarts) || 0,
-        startedAt: startedAt || null,
-      };
-    } catch {
-      return undefined;
-    }
+    | undefined
+  > {
+    // Callback-based: a blocking execSync here would stall the event loop on
+    // every 60s probe when the docker daemon is slow.
+    return new Promise((resolve) => {
+      exec(
+        `docker inspect ${DATA_PLANE_CONTAINER} --format '{{.State.Status}}|{{.State.Health.Status}}|{{.State.RestartCount}}|{{.State.StartedAt}}'`,
+        { timeout: 5_000 },
+        (err, stdout) => {
+          if (err) {
+            resolve(undefined);
+            return;
+          }
+          const [status, health, restarts, startedAt] = stdout
+            .toString()
+            .trim()
+            .split('|');
+          resolve({
+            name: DATA_PLANE_CONTAINER,
+            running: status === 'running',
+            health: health === '<nil>' ? null : health,
+            restarts: Number(restarts) || 0,
+            startedAt: startedAt || null,
+          });
+        },
+      );
+    });
   }
 }

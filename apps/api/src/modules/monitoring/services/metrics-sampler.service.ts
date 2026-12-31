@@ -1,5 +1,5 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
-import { execFileSync } from 'child_process';
+import { execFile } from 'child_process';
 import { PrismaService } from '@/prisma/prisma.service';
 
 /**
@@ -35,15 +35,17 @@ export class MetricsSamplerService implements OnModuleInit {
     }, 30 * 60_000);
   }
 
-  private docker(args: string[]): string {
-    try {
-      return execFileSync('docker', args, {
-        timeout: 30_000,
-        stdio: 'pipe',
-      }).toString();
-    } catch {
-      return '';
-    }
+  private docker(args: string[]): Promise<string> {
+    // Callback-based: a blocking execFileSync here would stall the whole API
+    // event loop for up to the 30s docker timeout, every minute, per container.
+    return new Promise((resolve) => {
+      execFile(
+        'docker',
+        args,
+        { timeout: 30_000, maxBuffer: 10 * 1024 * 1024 },
+        (err, stdout) => resolve(err ? '' : stdout.toString()),
+      );
+    });
   }
 
   /** "1.4GiB" → bytes. Docker's stats print the size in the friendliest unit;
@@ -78,22 +80,22 @@ export class MetricsSamplerService implements OnModuleInit {
 
       for (const deployment of deployments) {
         const container = `fidscript-${deployment.project.slug}-${deployment.id.slice(0, 8)}`;
-        const running = this.docker([
+        const running = (await this.docker([
           'inspect',
           '-f',
           '{{.State.Running}}',
           container,
-        ]).trim();
+        ])).trim();
         if (running !== 'true') continue;
 
         // docker stats reads the live cgroup numbers: "0.35%  24MiB / 512MiB"
-        const line = this.docker([
+        const line = (await this.docker([
           'stats',
           '--no-stream',
           '--format',
           '{{.CPUPerc}}|{{.MemUsage}}',
           container,
-        ]).trim();
+        ])).trim();
         if (!line.includes('|')) continue;
 
         const [cpuPart, memPart] = line.split('|');

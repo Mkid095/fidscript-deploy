@@ -36,7 +36,13 @@
  */
 import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { execSync } from 'child_process';
+import { exec } from 'child_process';
+import { promisify } from 'util';
+
+// Async on purpose: the sync exec would block the event loop for up to
+// 5 minutes per sweep step while the daemon is slow — on this host that
+// wedged every in-flight request, including the API's own health probe.
+const execAsync = promisify(exec);
 
 @Injectable()
 export class SpaceGuardService implements OnModuleInit, OnModuleDestroy {
@@ -73,7 +79,7 @@ export class SpaceGuardService implements OnModuleInit, OnModuleDestroy {
    * human can decide what to give up.
    */
   async runGuard(): Promise<{ usedPercent: number; reclaimed: boolean; alerted: boolean }> {
-    const before = this.readDiskPercent();
+    const before = await this.readDiskPercent();
     const reclaimPct = Number(this.config.get('DOCKER_SPACE_RECLAIM_PCT') ?? 80);
     const alertPct = Number(this.config.get('DOCKER_SPACE_ALERT_PCT') ?? 90);
     if (before === 0 || before < reclaimPct) {
@@ -106,16 +112,15 @@ export class SpaceGuardService implements OnModuleInit, OnModuleDestroy {
     const results: string[] = [];
     for (const step of sweeps) {
       try {
-        const out = execSync(step.cmd, { timeout: 300_000, stdio: 'pipe' })
-          .toString().trim()
-          .split('\n').pop() || 'done';
+        const { stdout } = await execAsync(step.cmd, { timeout: 300_000 });
+        const out = stdout.toString().trim().split('\n').pop() || 'done';
         results.push(`${step.what}: ${out}`);
       } catch (err) {
         results.push(`${step.what}: failed (${err instanceof Error ? err.message : String(err)})`);
       }
     }
 
-    const after = this.readDiskPercent();
+    const after = await this.readDiskPercent();
     this.logger.log(
       `Space guard: disk ${before}% → ${after}%. ${results.join(' | ')}`,
     );
@@ -129,11 +134,10 @@ export class SpaceGuardService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Root filesystem usage as a whole percentage; 0 when unreadable. */
-  private readDiskPercent(): number {
+  private async readDiskPercent(): Promise<number> {
     try {
-      const lines = execSync('df -B1 -P /', { timeout: 5000, stdio: 'pipe' as any })
-        .toString()
-        .split('\n');
+      const { stdout } = await execAsync('df -B1 -P /', { timeout: 5000 });
+      const lines = stdout.toString().split('\n');
       const cols = (lines[1] ?? '').trim().split(/\s+/);
       const total = Number(cols[1] ?? 0);
       const used = Number(cols[2] ?? 0);

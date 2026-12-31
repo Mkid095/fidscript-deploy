@@ -1,8 +1,25 @@
 import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
-import { execFileSync } from 'child_process';
+import { execFile } from 'child_process';
 import { PrismaService } from '@/prisma/prisma.service';
 import { DeploymentTeardownService } from '@/modules/deployments/services/deployment-teardown.service';
 import { ConfigService } from '@nestjs/config';
+
+/**
+ * One docker call without blocking the event loop. The sync execFileSync
+ * froze the whole API for up to 15s per call (and minutes, over the
+ * per-container inspect loop) while the daemon was slow — on a
+ * CPU-starved host that wedged every in-flight request, including the
+ * API's own health probe, which is what drove the watchdog's restart loop.
+ * Callback form (not promisify) so a test mock of execFile behaves
+ * identically to the real one.
+ */
+function dockerRun(args: string[], timeoutMs: number): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile('docker', args, { timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024 }, (err, stdout) =>
+      err ? reject(err) : resolve(stdout.toString()),
+    );
+  });
+}
 
 /**
  * What the machine is running, and what each of them is using.
@@ -66,7 +83,9 @@ export interface SystemState {
   at: string;
 }
 
-const CACHE_MS = 5_000;
+// 30s — the dashboard polls this; a shorter TTL re-enumerated the docker
+// daemon on every poll, which is the expensive part on a constrained host.
+const CACHE_MS = 30_000;
 
 @Injectable()
 export class SystemService implements OnModuleInit, OnModuleDestroy {
@@ -176,13 +195,11 @@ export class SystemService implements OnModuleInit, OnModuleDestroy {
     const safe = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(name) ? name : '';
     if (!safe) return { ok: false, error: 'Not a valid container name.' };
     try {
-      const exists = execFileSync(
-        'docker',
-        ['inspect', '-f', '{{.Name}}', safe],
-        { timeout: 5_000, stdio: 'pipe' } as any,
-      ).toString();
+      const exists = (
+        await dockerRun(['inspect', '-f', '{{.Name}}', safe], 5_000)
+      ).trim();
       if (!exists) return { ok: false, error: `No container named ${safe}.` };
-      execFileSync('docker', ['restart', safe], { timeout: 30_000, stdio: 'pipe' } as any);
+      await dockerRun(['restart', safe], 30_000);
       return { ok: true };
     } catch (err) {
       return { ok: false, error: (err as Error).message };
@@ -198,11 +215,7 @@ export class SystemService implements OnModuleInit, OnModuleDestroy {
     const safe = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(name) ? name : '';
     if (!safe) return { ok: false, lines: [], error: 'Not a valid container name.' };
     try {
-      const out = execFileSync(
-        'docker',
-        ['logs', '--tail', String(tail), safe],
-        { timeout: 10_000, stdio: ['ignore', 'pipe', 'pipe'] } as any,
-      ).toString();
+      const out = await dockerRun(['logs', '--tail', String(tail), safe], 10_000);
       return { ok: true, lines: out.split('\n').filter((l) => l.trim()).slice(-40) };
     } catch (err) {
       return { ok: false, lines: [], error: (err as Error).message };
@@ -223,7 +236,7 @@ export class SystemService implements OnModuleInit, OnModuleDestroy {
     const restarted: string[] = [];
     const skipped: string[] = [];
     const now = Date.now();
-    for (const c of this.read().filter((x) => x.faulty)) {
+    for (const c of (await this.read()).filter((x) => x.faulty)) {
       checked.push(c.name);
       const key = c.name;
       const last = this.watchCooldown.get(key) ?? 0;
@@ -263,11 +276,10 @@ export class SystemService implements OnModuleInit, OnModuleDestroy {
     const counts = new Map<string, SiteTraffic>();
 
     try {
-      const output = execFileSync(
-        'docker',
+      const output = await dockerRun(
         ['logs', '--since', since, '--tail', '50000', 'fidscript_traefik'],
-        { timeout: 20_000, stdio: 'pipe' } as any,
-      ).toString();
+        20_000,
+      );
 
       for (const line of output.split('\n')) {
         if (!line.trim().startsWith('{')) continue;
@@ -299,10 +311,10 @@ export class SystemService implements OnModuleInit, OnModuleDestroy {
       return this.cached.state;
     }
 
-    const containers = this.read();
+    const [containers, disk] = await Promise.all([this.read(), this.readDisk()]);
     const state: SystemState = {
       containers,
-      disk: this.readDisk(),
+      disk,
       at: new Date().toISOString(),
     };
     this.cached = { state, at: Date.now() };
@@ -315,12 +327,14 @@ export class SystemService implements OnModuleInit, OnModuleDestroy {
    * The API container's root is the machine's root, so `df` here is the
    * machine's disk — which is what the operator is asking about.
    */
-  private readDisk(): DiskState {
+  private async readDisk(): Promise<DiskState> {
     try {
-      const output = execFileSync('df', ['-B1', '/'], { timeout: 5000, stdio: 'pipe' } as any)
-        .toString()
-        .split('\n');
-      const columns = (output[1] ?? '').trim().split(/\s+/);
+      const out = await new Promise<string>((resolve, reject) => {
+        execFile('df', ['-B1', '/'], { timeout: 5000 }, (err, stdout) =>
+          err ? reject(err) : resolve(stdout.toString()),
+        );
+      });
+      const columns = out.split('\n')[1]?.trim().split(/\s+/) ?? [];
       const total = Number(columns[1] ?? 0);
       const used = Number(columns[2] ?? 0);
       return { used, total };
@@ -329,15 +343,11 @@ export class SystemService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private read(): ContainerStat[] {
+  private async read(): Promise<ContainerStat[]> {
     let stats: Map<string, { cpu: string; memory: string; memoryPercent: string; net: string }>;
 
     try {
-      const output = execFileSync(
-        'docker',
-        ['stats', '--no-stream', '--format', '{{json .}}'],
-        { timeout: 20_000, stdio: 'pipe' } as any,
-      ).toString();
+      const output = await dockerRun(['stats', '--no-stream', '--format', '{{json .}}'], 20_000);
 
       stats = new Map(
         output
@@ -361,7 +371,9 @@ export class SystemService implements OnModuleInit, OnModuleDestroy {
 
     // The health verdict, restart count and OOM flag are not in `docker ps`
     // — they are the daemon's own record of each container's state. One
-    // inspect per container, batched: the fleet is dozens, not thousands.
+    // inspect for the whole fleet in a single call: the sync version ran one
+    // execFileSync per container, and that serial loop was the minutes of
+    // blocked event loop that wedged the health probe.
     const state = new Map<string, {
       health: 'healthy' | 'unhealthy' | 'starting' | 'none';
       restarts: number;
@@ -370,38 +382,33 @@ export class SystemService implements OnModuleInit, OnModuleDestroy {
       startedAt: string;
     }>();
     try {
-      const names = execFileSync(
-        'docker',
-        ['ps', '-a', '--format', '{{.Names}}'],
-        { timeout: 15_000, stdio: 'pipe' } as any,
-      ).toString().split('\n').filter(Boolean);
-      for (const name of names) {
-        try {
-          const out = execFileSync(
-            'docker',
-            [
-              'inspect',
-              '-f',
-              [
-                '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}',
-                '{{.RestartCount}}',
-                '{{.State.OOMKilled}}',
-                '{{.State.Running}}',
-                '{{.State.StartedAt}}',
-              ].join('|'),
-              name,
-            ],
-            { timeout: 5_000, stdio: 'pipe' } as any,
-          ).toString().trim().split('|');
-          state.set(name, {
-            health: (out[0] as 'healthy' | 'unhealthy' | 'starting' | 'none') ?? 'none',
-            restarts: Number(out[1] ?? 0),
-            oomKilled: out[2] === 'true',
-            running: out[3] === 'true',
-            startedAt: out[4] ?? '',
+      const names = (await dockerRun(['ps', '-a', '--format', '{{.Names}}'], 15_000))
+        .split('\n')
+        .filter(Boolean);
+      if (names.length > 0) {
+        const fmt = [
+          '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}',
+          '{{.RestartCount}}',
+          '{{.State.OOMKilled}}',
+          '{{.State.Running}}',
+          '{{.State.StartedAt}}',
+        ].join('|');
+        // One call, one line of "a|b|c|d|e" per container, in the same
+        // order the names were passed. Any container that vanished makes
+        // the whole call fail — degrading to the all-defaults map, the
+        // same state the per-container catch produced for that one.
+        const out = await dockerRun(['inspect', '-f', fmt, ...names], 15_000);
+        const lines = out.split('\n').filter(Boolean);
+        for (let i = 0; i < names.length; i++) {
+          const fields = (lines[i] ?? '').split('|');
+          if (fields.length < 5) continue; // a vanished container
+          state.set(names[i], {
+            health: (fields[0] as 'healthy' | 'unhealthy' | 'starting' | 'none') ?? 'none',
+            restarts: Number(fields[1] ?? 0),
+            oomKilled: fields[2] === 'true',
+            running: fields[3] === 'true',
+            startedAt: fields[4] ?? '',
           });
-        } catch {
-          /* a container that vanished between the list and the inspect */
         }
       }
     } catch (err) {
@@ -409,11 +416,7 @@ export class SystemService implements OnModuleInit, OnModuleDestroy {
     }
 
     try {
-      const output = execFileSync(
-        'docker',
-        ['ps', '-s', '--format', '{{json .}}'],
-        { timeout: 15_000, stdio: 'pipe' } as any,
-      ).toString();
+      const output = await dockerRun(['ps', '-s', '--format', '{{json .}}'], 15_000);
 
       return output
         .split('\n')

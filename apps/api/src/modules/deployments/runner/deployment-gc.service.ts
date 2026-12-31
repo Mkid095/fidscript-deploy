@@ -13,7 +13,7 @@
  */
 import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { execSync } from 'child_process';
+import { exec } from 'child_process';
 import { DockerLifecycleService } from './docker-lifecycle.service';
 import { DeploymentPromotionService } from './deployment-promotion.service';
 import { RegistryGcService } from './registry-gc.service';
@@ -176,16 +176,19 @@ export class DeploymentGcService implements OnModuleInit, OnModuleDestroy {
   private async alertIfDiskHigh(): Promise<void> {
     const threshold = Number(this.config.get<string>('DOCKER_SPACE_ALERT_PCT', '90'));
     let percent = 0;
-    try {
-      const lines = execSync('df -B1 -P /', { timeout: 5000, stdio: 'pipe' } as any)
-        .toString()
-        .split('\n');
+    // Callback-based: a blocking execSync here would stall the event loop on
+    // every GC tick when the shell/disk is slow.
+    const out = await new Promise<string>((resolve) => {
+      exec('df -B1 -P /', { timeout: 5000 }, (err, stdout) =>
+        resolve(err ? '' : stdout.toString()),
+      );
+    });
+    if (out) {
+      const lines = out.split('\n');
       const cols = (lines[1] ?? '').trim().split(/\s+/);
       const total = Number(cols[1] ?? 0);
       const used = Number(cols[2] ?? 0);
       percent = total ? Math.round((used / total) * 100) : 0;
-    } catch {
-      return; // no disk to measure, nothing to say
     }
     if (percent < threshold) return;
 

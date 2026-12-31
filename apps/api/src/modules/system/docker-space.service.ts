@@ -18,7 +18,22 @@
  * running containers. The GC's rollback-retained images are data.
  */
 import { Injectable, Logger } from '@nestjs/common';
-import { execSync } from 'child_process';
+import { exec } from 'child_process';
+
+/**
+ * One shell command without blocking the event loop. The sync form blocked
+ * the whole event loop for up to 15s per call while the daemon was slow —
+ * on a CPU-starved host that wedged the API's health probe and the
+ * container fleet with it. Callback form (not promisify) so a test mock
+ * of `exec` behaves identically to the real one.
+ */
+function runShell(cmd: string, timeoutMs: number): Promise<string> {
+  return new Promise((resolve, reject) => {
+    exec(cmd, { timeout: timeoutMs }, (err, stdout) =>
+      err ? reject(err) : resolve(stdout as string),
+    );
+  });
+}
 
 export interface SpaceDisk {
   used: number;
@@ -65,12 +80,14 @@ export class DockerSpaceService {
    * answer is held for a few seconds — a live panel that asks every 5 s
    * must not make the machine be asked every 5 s.
    */
-  report(): SpaceReport {
-    if (this.cached && Date.now() - this.cached.at < 5_000) {
+  async report(): Promise<SpaceReport> {
+    // 30s — held so a live panel polling this doesn't make the host walk the
+    // docker daemon's storage on every request.
+    if (this.cached && Date.now() - this.cached.at < 30_000) {
       return this.cached.report;
     }
-    const disk = this.readDisk();
-    const docker = this.readDockerSpace();
+    const disk = await this.readDisk();
+    const docker = await this.readDockerSpace();
     const report: SpaceReport = { disk, docker, at: new Date().toISOString() };
     this.cached = { report, at: Date.now() };
     return report;
@@ -86,14 +103,14 @@ export class DockerSpaceService {
    * container uses — so it can slow the next build, but it cannot take
    * anything down.
    */
-  reclaim(deep = false): ReclaimResult {
+  async reclaim(deep = false): Promise<ReclaimResult> {
     this.cached = null; // the sweep changes the truth underneath the cache
-    const before = this.readDisk();
+    const before = await this.readDisk();
     const steps: string[] = [];
 
-    const run = (step: string, cmd: string, timeoutMs = 300_000): void => {
+    const run = async (step: string, cmd: string, timeoutMs = 300_000): Promise<void> => {
       try {
-        const out = execSync(cmd, { timeout: timeoutMs, stdio: 'pipe' }).toString().trim();
+        const out = (await runShell(cmd, timeoutMs)).trim();
         steps.push(`${step} — ${out.split('\n').pop() || 'done'}`);
       } catch (err) {
         // A step failing must not stop the rest: each is independent, and
@@ -103,29 +120,29 @@ export class DockerSpaceService {
       }
     };
 
-    run('dangling images, stopped containers, unused networks', 'docker system prune -f');
+    await run('dangling images, stopped containers, unused networks', 'docker system prune -f');
     // Cap the build cache instead of sweeping everything: `--all` on a
     // containerd-backed host is a no-op for the live-referenced part and
     // evicts everything else in one blow. Capping keeps a few GB of the
     // recent layer cache so the next deployment build is not a cold run.
-    run('the build cache, keeping the most-recently-used few GB', 'docker buildx prune -f --max-used-space 4G');
+    await run('the build cache, keeping the most-recently-used few GB', 'docker buildx prune -f --max-used-space 4G');
     if (deep) {
-      run('unused images of any age (never one a running container uses)', 'docker image prune -a -f');
+      await run('unused images of any age (never one a running container uses)', 'docker image prune -a -f');
       // Only deployment orphans — the LABEL filter is what keeps the
       // platform's own infra containers out of reach. Every app
       // deployment container is created with fidscript.deployment=true;
       // nothing the platform itself runs (fidscript_nats, grafana, ...)
       // carries that label. An unfiltered sweep removed live infra after
       // a daemon restart and had to be re-created by hand.
-      run('stopped deployment orphans (never platform infra)', 'docker container prune -f --filter "until=1h" --filter "label=fidscript.deployment"');
-      run('unused networks', 'docker network prune -f');
+      await run('stopped deployment orphans (never platform infra)', 'docker container prune -f --filter "until=1h" --filter "label=fidscript.deployment"');
+      await run('unused networks', 'docker network prune -f');
     }
 
-    const after = this.readDisk();
+    const after = await this.readDisk();
     const result: ReclaimResult = {
       reclaimedBytes: Math.max(0, before.used - after.used),
       steps,
-      report: this.report(),
+      report: await this.report(),
     };
     this.logger.log(
       `[space] ${deep ? 'deep ' : ''}reclaim freed ${Math.round(result.reclaimedBytes / 1024 ** 2)}MB; disk now ${result.report.disk.usedPercent}%`,
@@ -134,11 +151,9 @@ export class DockerSpaceService {
   }
 
   /** Root filesystem usage — the machine's disk, in bytes. */
-  private readDisk(): SpaceDisk {
+  private async readDisk(): Promise<SpaceDisk> {
     try {
-      const lines = execSync('df -B1 -P /', { timeout: 5000, stdio: 'pipe' })
-        .toString()
-        .split('\n');
+      const lines = (await runShell('df -B1 -P /', 5000)).split('\n');
       const cols = (lines[1] ?? '').trim().split(/\s+/);
       const total = Number(cols[1] ?? 0);
       const used = Number(cols[2] ?? 0);
@@ -154,7 +169,7 @@ export class DockerSpaceService {
    * The sizes are Docker's own human units, so they are read back with
    * Docker's own unit table.
    */
-  private readDockerSpace(): SpaceReport['docker'] {
+  private async readDockerSpace(): Promise<SpaceReport['docker']> {
     const out: { images: SpaceCategory; buildCache: SpaceCategory; containers: SpaceCategory; volumes: SpaceCategory } = {
       images: { total: 0, reclaimable: 0 },
       buildCache: { total: 0, reclaimable: 0 },
@@ -162,8 +177,7 @@ export class DockerSpaceService {
       volumes: { total: 0, reclaimable: 0 },
     };
     try {
-      const lines = execSync("docker system df --format '{{json .}}'", { timeout: 15_000, stdio: 'pipe' })
-        .toString()
+      const lines = (await runShell("docker system df --format '{{json .}}'", 15_000))
         .split('\n')
         .filter(Boolean);
       for (const line of lines) {

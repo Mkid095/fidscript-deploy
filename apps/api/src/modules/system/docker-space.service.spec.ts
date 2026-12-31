@@ -2,11 +2,11 @@ import { DockerSpaceService } from './docker-space.service';
 
 jest.mock('child_process', () => ({
   ...jest.requireActual('child_process'),
-  execSync: jest.fn(),
+  exec: jest.fn(),
 }));
-import { execSync } from 'child_process';
+import { exec } from 'child_process';
 
-const execMock = execSync as unknown as jest.Mock;
+const execMock = exec as unknown as jest.Mock;
 
 /**
  * The reclaim ladder only ever touches what the daemon calls
@@ -28,18 +28,29 @@ function makeService({
   // `df` is asked twice by a reclaim: before (used falls) and after.
   const dfOutputs = [dfBefore, dfAfter, ...(dfLines ? [dfLines] : [])];
   let dfCall = 0;
-  execMock.mockImplementation((cmd: string) => {
-    if (cmd === 'df -B1 -P /') {
-      return Buffer.from(dfOutputs[Math.min(dfCall++, dfOutputs.length - 1)] ?? dfAfter);
-    }
-    if (cmd.includes('docker system df')) {
-      return Buffer.from(spaceLines ?? '');
-    }
-    if (cmd.includes('docker system prune') || cmd.includes('docker builder prune') || cmd.includes('docker buildx prune') || cmd.includes('docker image prune') || cmd.includes('docker container prune') || cmd.includes('docker network prune')) {
-      return Buffer.from('Total reclaimed space: 0B');
-    }
-    return Buffer.from('');
-  });
+  // The service calls exec with a callback — the mock must answer one.
+  execMock.mockImplementation(
+    (cmd: string, _opts: unknown, cb: (err: unknown, out: string) => void) => {
+      let out = '';
+      if (cmd === 'df -B1 -P /') {
+        out = dfOutputs[Math.min(dfCall++, dfOutputs.length - 1)] ?? dfAfter;
+      }
+      if (cmd.includes('docker system df')) {
+        out = spaceLines ?? '';
+      }
+      if (
+        cmd.includes('docker system prune') ||
+        cmd.includes('docker builder prune') ||
+        cmd.includes('docker buildx prune') ||
+        cmd.includes('docker image prune') ||
+        cmd.includes('docker container prune') ||
+        cmd.includes('docker network prune')
+      ) {
+        out = 'Total reclaimed space: 0B';
+      }
+      cb(null, out);
+    },
+  );
   return new DockerSpaceService();
 }
 
@@ -54,13 +65,13 @@ function spaceLinesJson() {
 }
 
 describe('reading the space report', () => {
-  it('reads the daemon’s own numbers, reclaimable included', () => {
+  it('reads the daemon’s own numbers, reclaimable included', async () => {
     const service = makeService({
       dfBefore: 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 80000000000 80000000000 0 100% /',
       dfAfter: 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 80000000000 80000000000 0 100% /',
       spaceLines: spaceLinesJson(),
     });
-    const report = service.report();
+    const report = await service.report();
     expect(report.docker.images).toEqual({ total: 15.09e9, reclaimable: 1.159e9 });
     expect(report.docker.buildCache).toEqual({ total: 21.1e9, reclaimable: 0 });
     expect(report.docker.volumes).toEqual({ total: 2.686e9, reclaimable: 0 });
@@ -69,16 +80,16 @@ describe('reading the space report', () => {
     expect(report.disk.usedPercent).toBeGreaterThanOrEqual(80);
   });
 
-  it('does not crash when the daemon answers nothing', () => {
+  it('does not crash when the daemon answers nothing', async () => {
     const service = makeService({ dfBefore: '', dfAfter: '', spaceLines: '' });
-    const report = service.report();
+    const report = await service.report();
     expect(report.docker.images.total).toBe(0);
     expect(report.disk.total).toBe(0);
   });
 });
 
 describe('the reclaim ladder', () => {
-  it('touches only the safe steps, and measures against the machine’s own disk', () => {
+  it('touches only the safe steps, and measures against the machine’s own disk', async () => {
     const service = makeService({
       // 80GB before, 77GB after → 3GB actually came back to the operator.
       dfBefore: 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 80000000000 80000000000 0 100% /',
@@ -86,7 +97,7 @@ describe('the reclaim ladder', () => {
       spaceLines: spaceLinesJson(),
     });
 
-    const result = service.reclaim();
+    const result = await service.reclaim();
 
     expect(result.reclaimedBytes).toBe(3e9);
     const commands = execMock.mock.calls.map((c) => String(c[0])).filter((c) => c.includes('docker'));
@@ -107,9 +118,9 @@ describe('the reclaim ladder', () => {
     }
   });
 
-  it('reports zero (not a negative) when nothing was free', () => {
+  it('reports zero (not a negative) when nothing was free', async () => {
     const same = 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 80000000000 80000000000 0 100% /';
     const service = makeService({ dfBefore: same, dfAfter: same, spaceLines: spaceLinesJson() });
-    expect(service.reclaim().reclaimedBytes).toBe(0);
+    expect((await service.reclaim()).reclaimedBytes).toBe(0);
   });
 });
