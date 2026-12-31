@@ -1,7 +1,6 @@
 import 'server-only';
 
 import { serverApi as api } from './server';
-import { getProjectActivity } from './metrics';
 import type { Project, ProjectShape } from './types';
 
 /**
@@ -52,37 +51,17 @@ export interface ProjectSummary {
 export async function getProjectSummaries(
   limit = 24,
 ): Promise<ProjectSummary[]> {
-  const projects = await listProjects().catch(() => []);
-
-  return Promise.all(
-    projects.slice(0, limit).map(async (project) => {
-      const [deployments, domains, databases, activity] = await Promise.all([
-        api
-          .get<{
-            deployments: Array<{ status?: string }>;
-          }>(`/projects/${project.id}/deployments`)
-          .catch(() => ({ deployments: [] })),
-        api
-          .get<{ domains: unknown[] }>(`/projects/${project.id}/domains`)
-          .catch(() => ({ domains: [] })),
-        api
-          .get<{ databases: unknown[] }>(`/projects/${project.id}/databases`)
-          .catch(() => ({ databases: [] })),
-        getProjectActivity(project.slug),
-      ]);
-
-      return {
-        project,
-        deployments: deployments.deployments.length,
-        running: deployments.deployments.filter(
-          (deployment) =>
-            (deployment.status ?? '').toUpperCase() === 'SUCCESS',
-        ).length,
-        domains: domains.domains.length,
-        databases: databases.databases.length,
-        lastDeployAt: project.lastDeployAt ?? null,
-        activity,
-      };
-    }),
-  );
+  // One batched call instead of a per-project fan-out. The old shape issued
+  // ~4 requests per project (deployments + domains + databases + a Loki
+  // activity read), which on the constrained host stalled post-login loads.
+  // The per-project request "activity" sparkline is not in this batch — it is
+  // an on-demand read, deliberately off the landing page's critical path.
+  try {
+    const summaries = await api.get<ProjectSummary[]>(
+      `/projects/summaries?limit=${limit}`,
+    );
+    return summaries ?? [];
+  } catch {
+    return [];
+  }
 }

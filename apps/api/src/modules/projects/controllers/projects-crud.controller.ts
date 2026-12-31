@@ -53,6 +53,18 @@ export class ProjectsCrudController {
     return this.projects.create(user.userId, dto);
   }
 
+  @Get('summaries')
+  @UseGuards(ApiKeyOrJwtGuard, ScopeGuard)
+  @RequireScope('projects:read')
+  async summaries(@Req() req: Request, @Query('limit') limit?: string) {
+    const user = req.user as AuthUser;
+    // One aggregate call instead of a per-project fan-out — the landing pages
+    // (/overview, /projects) used to issue ~4N requests and stall the whole
+    // post-login load on the constrained host. A project key summarizes its
+    // own row; a person sees their projects.
+    return this.projects.summaries(user.userId, limit ? parseInt(limit) : undefined);
+  }
+
   @Get(':id')
   @UseGuards(ApiKeyOrJwtGuard, ScopeGuard, ProjectMemberGuard)
   @RequireScope('projects:read')

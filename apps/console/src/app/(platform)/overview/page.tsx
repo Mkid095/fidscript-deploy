@@ -3,11 +3,7 @@ import {
 } from '@/lib/api/platform';
 import { getProjectSummaries, listProjects } from '@/lib/api/projects';
 import { getDeployments } from '@/lib/api/resources';
-import {
-  getMachineState,
-  getSpace,
-  getSystemState,
-} from '@/lib/api/metrics';
+import { getMachineState } from '@/lib/api/metrics';
 import {
   OverviewLive,
   type OverviewLiveData,
@@ -41,11 +37,15 @@ function prettyDay(key: string): string {
 }
 
 export default async function OverviewPage() {
-  const [apps, machine, space, system, projects] = await Promise.all([
+  // Only the data the landing section actually renders first is awaited here.
+  // The machine telemetry (/system/containers + /system/space) is deliberately
+  // NOT awaited: it is the slow docker enumeration, and OverviewLive already
+  // fetches it on the client the instant it mounts (its tick()). SSR-ing it
+  // would just double-fetch AND hold up the entire post-login page. Those cards
+  // hydrate a beat after first paint.
+  const [apps, machine, projects] = await Promise.all([
     applications().catch(() => []),
     getMachineState().catch(() => null),
-    getSpace().catch(() => null),
-    getSystemState().catch(() => null),
     listProjects().catch(() => []),
   ]);
 
@@ -117,8 +117,8 @@ export default async function OverviewPage() {
       cpuCores: machine?.cpuCores ?? 0,
       memoryTotalBytes: machine?.memoryTotal ?? 0,
     },
-    initialSpace: space,
-    initialContainers: system?.containers ?? [],
+    initialSpace: null,
+    initialContainers: [],
     installedApps: apps.filter((app) => app.installed).map((app) => app.title),
     velocity,
     deployments: allDeployments,

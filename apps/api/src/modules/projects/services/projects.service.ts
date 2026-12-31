@@ -20,6 +20,7 @@ export class ProjectsService {
   // CRUD
   create(userId: string, dto: any) { return this.crud.create(userId, dto); }
   list(userId: string, options?: any) { return this.crud.list(userId, options); }
+  summaries(userId: string, limit?: number) { return this.crud.summaries(userId, limit); }
   get(userId: string, projectId: string, keyProjectId?: string) { return this.crud.get(userId, projectId, keyProjectId); }
   update(userId: string, projectId: string, dto: any, keyProjectId?: string) { return this.crud.update(userId, projectId, dto, keyProjectId); }
   delete(userId: string, projectId: string, keyProjectId?: string) { return this.crud.delete(userId, projectId, keyProjectId); }

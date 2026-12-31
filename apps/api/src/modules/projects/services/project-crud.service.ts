@@ -63,6 +63,76 @@ export class ProjectCrudService {
     };
   }
 
+  /**
+   * The dashboard's landing-view summaries, batched.
+   *
+   * The console used to derive these by fanning out one request per project
+   * (deployments + domains + databases + a per-project Loki activity read),
+   * which on the constrained host is dozens of concurrent round-trips that
+   * stall the whole post-login page. This collapses the per-project DB counts
+   * into a handful of aggregate queries. The per-project request "activity"
+   * sparkline is deliberately NOT part of this batch — it is an on-demand
+   * observability read, kept off the landing page's critical path.
+   */
+  async summaries(userId: string, limit = 24) {
+    const workspaceIds = await this.workspace.workspaceIds(userId);
+    const where: any = {
+      OR: [
+        { ownerId: userId },
+        { members: { some: { userId } } },
+        ...(workspaceIds.length ? [{ organizationId: { in: workspaceIds } }] : []),
+      ],
+      deletedAt: null,
+    };
+
+    const projects = await this.prisma.project.findMany({
+      where,
+      select: { id: true, name: true, slug: true, status: true, description: true, lastDeployAt: true },
+      orderBy: { updatedAt: 'desc' },
+      take: limit,
+    });
+    const ids = projects.map((p) => p.id);
+
+    const [depRows, domainRows, dbRows] = await Promise.all([
+      this.prisma.deployment.groupBy({
+        by: ['projectId', 'status'],
+        where: { projectId: { in: ids } },
+        _count: true,
+      }),
+      this.prisma.domain.groupBy({
+        by: ['projectId'],
+        where: { projectId: { in: ids } },
+        _count: true,
+      }),
+      this.prisma.managedDatabase.groupBy({
+        by: ['projectId'],
+        where: { projectId: { in: ids } },
+        _count: true,
+      }),
+    ]);
+
+    const depTotal = new Map<string, number>();
+    const depRunning = new Map<string, number>();
+    for (const row of depRows) {
+      depTotal.set(row.projectId, (depTotal.get(row.projectId) ?? 0) + row._count);
+      if (row.status === 'SUCCESS') {
+        depRunning.set(row.projectId, (depRunning.get(row.projectId) ?? 0) + row._count);
+      }
+    }
+    const domainsByProject = new Map(domainRows.map((r) => [r.projectId, r._count]));
+    const databasesByProject = new Map(dbRows.map((r) => [r.projectId, r._count]));
+
+    return projects.map((p) => ({
+      project: p,
+      deployments: depTotal.get(p.id) ?? 0,
+      running: depRunning.get(p.id) ?? 0,
+      domains: domainsByProject.get(p.id) ?? 0,
+      databases: databasesByProject.get(p.id) ?? 0,
+      lastDeployAt: p.lastDeployAt,
+      activity: [] as number[],
+    }));
+  }
+
   async get(userId: string, projectId: string, callerKeyProjectId?: string) {
     const project = await this.access.findProjectWithAccess(userId, projectId, callerKeyProjectId);
     // For API-key callers, findProjectWithAccess returns only { id } — fetch full data.
